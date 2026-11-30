@@ -979,7 +979,13 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
         <div className={`absolute inset-0 ${printMode ? "bg-white" : "bg-[#0a1120]"}`} style={printMode ? { filter: "invert(1) hue-rotate(180deg)" } : undefined}>
           {plan && (
             <div className="absolute left-2 top-2 z-10 flex items-center gap-0.5 rounded-lg border border-white/[0.08] bg-[#0a1120]/85 p-0.5 backdrop-blur">
-              {([["planta", "📐 Planta"], ["corte", "✂️ Corte"], ["fachadas", "🏞️ Fachadas"], ["lamina", "🗂️ Lámina"], ["pasaporte", "🌱 Pasaporte"], ["split", "🧩 2D+3D"], ["three", "🌐 3D"], ["conocimiento", "📚 Conocimiento"]] as const).map(([id, label]) => (
+              {([
+                ["planta", "📐 Planta"], ["corte", "✂️ Corte"], ["fachadas", "🏞️ Fachadas"],
+                ["lamina", "🗂️ Lámina"], ["pasaporte", "🌱 Pasaporte"], ["conocimiento", "📚 Conocimiento"],
+                // El 3D sólo tras Estructura: antes alucina cerramientos en
+                // voladizos (muros donde no hay columna).
+                ...(plan?.structure ? ([["split", "🧩 2D+3D"], ["three", "🌐 3D"]] as Array<["split" | "three", string]>) : []),
+              ] as const).map(([id, label]) => (
                 <button key={id} type="button" onClick={() => setView(id)}
                   className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${view === id ? "bg-blue-500/20 text-blue-200 ring-1 ring-blue-400/30" : "text-slate-400 hover:bg-white/[0.06]"}`}>
                   {label}
@@ -1030,7 +1036,15 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
                   <PlanSvg plan={plan} onlyLevel={levelView} onEdit={applyPlan} />
                 </div>
                 <div className="relative min-h-[45%] flex-1">
-                  <IfcLive plan={levelView == null ? plan : { ...plan, levels: 1, rooms: plan.rooms.filter((r) => r.level === levelView), doors: plan.doors.filter((d) => d.level === levelView), windows: plan.windows.filter((w) => w.level === levelView) }} />
+                  {plan.structure ? (
+                    <IfcLive plan={levelView == null ? plan : { ...plan, levels: 1, rooms: plan.rooms.filter((r) => r.level === levelView), doors: plan.doors.filter((d) => d.level === levelView), windows: plan.windows.filter((w) => w.level === levelView) }} />
+                  ) : (
+                    <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
+                      <span className="text-3xl">🏗️</span>
+                      <p className="text-sm font-semibold text-slate-300">El 3D llega con la Estructura</p>
+                      <p className="max-w-xs text-[11px] leading-relaxed text-slate-500">Antes de fijar la retícula del ingeniero, el 3D genera cerramientos donde habrá voladizos y columnas mal ubicadas. Pasa la etapa 🏗️ Estructura y el modelo real aparece aquí.</p>
+                    </div>
+                  )}
                 </div>
               </div>
             ) : view === "planta" ? <PlanSvg plan={plan} onlyLevel={levelView} onEdit={applyPlan} />
