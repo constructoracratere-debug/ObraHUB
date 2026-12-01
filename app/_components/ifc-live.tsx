@@ -68,7 +68,7 @@ export function IfcLive({ plan, mode = "all" }: { plan: FloorPlan; mode?: "all" 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const [status, setStatus] = useState<"init" | "loading" | "ok" | "error">("init");
-  const [view, setView] = useState<ViewMode>(mode === "structural" ? "xray" : "realista");
+  const [view, setView] = useState<ViewMode>(mode === "structural" ? "estructura" : "realista");
   const [ready2, setReady2] = useState(false); // dispara reintento manual
   const apiRef = useRef<IfcAPI | null>(null);
   const modelRef = useRef(-1);
@@ -112,20 +112,27 @@ export function IfcLive({ plan, mode = "all" }: { plan: FloorPlan; mode?: "all" 
     const m = modo === "ladrillo" || modo === "capas" ? "realista" : modo;
     // AISLAR por disciplina: la que manda va a COLOR COMPLETO, el resto
     // queda en fantasma mínimo (se apaga el que no toca).
-    if (m === "estructura" || m === "hidro" || m === "electrico") {
-      const manda = m === "estructura" ? cat === "estructura" : cat === "mep";
-      return manda
-        ? new THREE.MeshStandardMaterial({
-            color: look.hex,
-            roughness: look.roughness,
-            metalness: look.metalness,
-            // MEP BRILLA y se ve: los puntos son pequeños (11-16 cm) y a
-            // escala de edificio se pierden — emisión fuerte + opacidad 1
-            emissive: look.emissive ?? (cat === "mep" ? look.hex : 0x000000),
-            emissiveIntensity: cat === "mep" ? 1.0 : 0,
-            side: THREE.DoubleSide,
-          })
-        : new THREE.MeshStandardMaterial({ color: 0x9db8cc, transparent: true, opacity: 0.06, roughness: 1, metalness: 0, side: THREE.DoubleSide, depthWrite: false });
+    if (m === "estructura" || m === "armadura" || m === "hidro" || m === "electrico" || m === "cerramiento") {
+      const manda =
+        m === "estructura" ? cat === "estructura"
+        : m === "armadura" ? cat === "armadura"
+        : m === "hidro" ? cat === "hidro" || cat === "mep"
+        : m === "electrico" ? cat === "electrico" || cat === "mep"
+        : cat === "cerramiento";
+      if (manda) {
+        const isRebar = m === "armadura";
+        const isMep = m === "hidro" || m === "electrico";
+        return new THREE.MeshStandardMaterial({
+          color: isRebar ? 0xff8c2b : look.hex,
+          roughness: isRebar ? 0.35 : look.roughness,
+          metalness: isRebar ? 0.65 : look.metalness,
+          // Acero y MEP brillan para leerse nítidos a escala de edificio
+          emissive: isRebar ? 0xcc5500 : look.emissive ?? (isMep ? look.hex : 0x000000),
+          emissiveIntensity: isRebar ? 0.55 : isMep ? 1.0 : 0,
+          side: THREE.DoubleSide,
+        });
+      }
+      return new THREE.MeshStandardMaterial({ color: 0x9db8cc, transparent: true, opacity: m === "armadura" ? 0.05 : 0.06, roughness: 1, metalness: 0, side: THREE.DoubleSide, depthWrite: false });
     }
     if (m === "xray" && ghost) {
       // Rayos X: envolvente translúcida — estructura, MEP y vidrio sólidos.
@@ -726,18 +733,13 @@ export function IfcLive({ plan, mode = "all" }: { plan: FloorPlan; mode?: "all" 
            ["armadura", "🔩", "3 · ARMADURA — TODO el acero: canastas de zapatas, flejes, DAL, ganchos"],
            ["hidro", "💧", "4 · INST. HIDROSANITARIAS — holograma con aparatos y tuberías RAS"],
            ["electrico", "⚡", "5 · INST. ELÉCTRICAS — holograma con tomas, cables, tablero RETIE"],
-           ["cerramiento", "🧱", "6 · CERRAMIENTO — muros, drywall, pañete, cubiertas"],
-           ["xray", "🩻", "Rayos X — envolvente fantasma, estructura sólida"],
-           ["ladrillo", "🔍", "LADRILLO x LADRILLO (LOD 400)"],
-           ["bn", "⬛", "Plot B/N (lámina)"],
-           ["capas", "🔬", "Capas del sistema constructivo"]] as const).map(([m, icon, title]) => (
+           ["cerramiento", "🧱", "6 · CERRAMIENTO — muros, drywall, pañete, cubiertas"]] as const).map(([m, icon, title]) => (
           <button
             key={m} type="button" onClick={() => setView(m)} title={title}
             className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-semibold leading-none transition ${view === m ? "bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/40" : "bg-white/[0.04] text-slate-300 ring-1 ring-white/[0.06] hover:bg-white/[0.1]"}`}
           >
             <span className="text-[13px] leading-none">{icon}</span>
-            <span className="hidden sm:inline">{({ realista: "Realista", estructura: "Estructura", armadura: "Armadura", hidro: "Hidrosanitarias", electrico: "Eléctricas", cerramiento: "Cerramiento", xray: "Rayos X", ladrillo: "Ladrillo×Ladrillo", bn: "B/N", capas: "Capas" } as const)[m]}</span>
-            {m === "ladrillo" && !["mamposteria_confinada", "concreto", "mixto"].includes(plan.structure?.system ?? "concreto") && <span className="text-[8px] text-slate-500">(sin mampostería)</span>}
+            <span className="hidden sm:inline">{({ realista: "Realista", estructura: "Estructura", armadura: "Armadura", hidro: "Hidrosanitarias", electrico: "Eléctricas", cerramiento: "Cerramiento" } as const)[m]}</span>
           </button>
         ))}
       </div>

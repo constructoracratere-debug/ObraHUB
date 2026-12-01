@@ -496,11 +496,19 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
     // en caja es de los sistemas RC.
     const steelFrame = system === "acero_estructural";
     const timberFrame = system === "madera" || system === "guadua";
+    const clampAxes = (vals: number[], lo: number, hi: number): number[] => {
+      const out: number[] = [];
+      for (const v of vals) {
+        const c = Math.max(lo, Math.min(hi, v));
+        if (!out.some((u) => Math.abs(u - c) < 0.05)) out.push(c);
+      }
+      return out;
+    };
+    const colXs = clampAxes(vs.length ? vs : [te / 2, W - te / 2], colDim.w / 2, W - colDim.w / 2);
+    const colYs = clampAxes(hs.length ? hs : [te / 2, D - te / 2], colDim.d / 2, D - colDim.d / 2);
     const nodes: Array<[number, number]> = [];
-    for (const x of vs.length ? vs : [te, W - te]) {
-      if (x < 0.05 || x > W - 0.05) continue;
-      for (const y of hs.length ? hs : [te, D - te]) {
-        if (y < 0.05 || y > D - 0.05) continue;
+    for (const x of colXs) {
+      for (const y of colYs) {
         nodes.push([x, y]);
         if (!steelFrame && !timberFrame) columnAt(x, y);
       }
@@ -594,11 +602,11 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
           const spacing = z < 0.60 || z > fft - 0.60 ? 0.10 : 0.15;
           const fw = colW - 2 * COVER + 0.006; // ancho del fleje (perímetro ext)
           const fd = colD - 2 * COVER + 0.006;
-          // 4 lados del fleje como barras delgadas
-          rebar(x, y - fd / 2, z, "x", fw, `Fleje Ø1/4" N Col (${f(x)},${f(y)}) N${lvl + 1} z=${f(z)}S`, 0.0032);
-          rebar(x, y + fd / 2, z, "x", fw, `Fleje Ø1/4" N Col (${f(x)},${f(y)}) N${lvl + 1} z=${f(z)}N`, 0.0032);
-          rebar(x - fw / 2, y, z, "y", fd, `Fleje Ø1/4" N Col (${f(x)},${f(y)}) N${lvl + 1} z=${f(z)}O`, 0.0032);
-          rebar(x + fw / 2, y, z, "y", fd, `Fleje Ø1/4" N Col (${f(x)},${f(y)}) N${lvl + 1} z=${f(z)}E`, 0.0032);
+          // 4 lados del fleje como barras delgadas (member extruye desde inicio hacia +len)
+          rebar(x - fw / 2, y - fd / 2, z, "x", fw, `Fleje Ø1/4" N Col (${f(x)},${f(y)}) N${lvl + 1} z=${f(z)}S`, 0.0032);
+          rebar(x - fw / 2, y + fd / 2, z, "x", fw, `Fleje Ø1/4" N Col (${f(x)},${f(y)}) N${lvl + 1} z=${f(z)}N`, 0.0032);
+          rebar(x - fw / 2, y - fd / 2, z, "y", fd, `Fleje Ø1/4" N Col (${f(x)},${f(y)}) N${lvl + 1} z=${f(z)}O`, 0.0032);
+          rebar(x + fw / 2, y - fd / 2, z, "y", fd, `Fleje Ø1/4" N Col (${f(x)},${f(y)}) N${lvl + 1} z=${f(z)}E`, 0.0032);
           z += spacing;
           flejeN++;
         }
@@ -607,37 +615,45 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
       }
 
       // ── B. CADENA DE AMARRE (viga superior): 4Ø3/8" LONG + FLEJES ──
-      // La cadena corre en TODO el perímetro a nivel de techo (fft - 0.25)
-      const cadZ = fft - 0.25; // altura de la cadena
-      const cadW = 0.30, cadD = 0.25; // sección de la cadena
-      const cX = cadW / 2 - COVER;
-      const cY = cadD / 2 - COVER;
+      // La cadena corre en TODO el perímetro a nivel de techo (fft - 0.25 .. fft)
+      const cadZ = fft - 0.125; // centro vertical de la cadena
+      const cadW = 0.20, cadH = 0.25; // sección de la cadena
+      const cOff = cadW / 2 - COVER;
+      const cZ = cadH / 2 - COVER;
       const perim: Array<{ x1: number; y1: number; x2: number; y2: number; horiz: boolean }> = [
-        { x1: te, y1: te / 2, x2: W - te, y2: te / 2, horiz: true },
-        { x1: te, y1: D - te / 2, x2: W - te, y2: D - te / 2, horiz: true },
-        { x1: te / 2, y1: te, x2: te / 2, y2: D - te, horiz: false },
-        { x1: W - te / 2, y1: te, x2: W - te / 2, y2: D - te, horiz: false },
+        { x1: te / 2, y1: te / 2, x2: W - te / 2, y2: te / 2, horiz: true },
+        { x1: te / 2, y1: D - te / 2, x2: W - te / 2, y2: D - te / 2, horiz: true },
+        { x1: te / 2, y1: te / 2, x2: te / 2, y2: D - te / 2, horiz: false },
+        { x1: W - te / 2, y1: te / 2, x2: W - te / 2, y2: D - te / 2, horiz: false },
       ];
       for (let pi = 0; pi < perim.length; pi++) {
         const p = perim[pi];
         const len = p.horiz ? p.x2 - p.x1 : p.y2 - p.y1;
-        const cx = p.horiz ? (p.x1 + p.x2) / 2 : p.x1;
-        const cy = p.horiz ? p.y1 : (p.y1 + p.y2) / 2;
-        // 4 barras longitudinales de la cadena
-        for (const [dx, dy] of [[-cX, -cY], [cX, -cY], [-cX, cY], [cX, cY]] as Array<[number, number]>) {
+        // 4 barras longitudinales de la cadena (empiezan en x1/y1, NO en el centro)
+        for (const [dTrans, dVert] of [[-cOff, -cZ], [cOff, -cZ], [-cOff, cZ], [cOff, cZ]] as Array<[number, number]>) {
           if (p.horiz) {
-            rebar(cx + dx, cy + dy, cadZ, "x", len, `Ø3/8" Cadena ${pi === 0 ? "Sur" : pi === 1 ? "Norte" : pi === 2 ? "Oeste" : "Este"} N${lvl + 1}${dx > 0 ? "E" : "O"}${dy > 0 ? "N" : "S"}`, 0.0048);
+            rebar(p.x1, p.y1 + dTrans, cadZ + dVert, "x", len, `Ø3/8" Cadena ${pi === 0 ? "Sur" : "Norte"} N${lvl + 1}${dTrans > 0 ? "N" : "S"}${dVert > 0 ? "Sup" : "Inf"}`, 0.0048);
           } else {
-            rebar(cx + dx, cy + dy, cadZ, "y", len, `Ø3/8" Cadena ${pi === 2 ? "Oeste" : "Este"} N${lvl + 1}${dx > 0 ? "E" : "O"}${dy > 0 ? "N" : "S"}`, 0.0048);
+            rebar(p.x1 + dTrans, p.y1, cadZ + dVert, "y", len, `Ø3/8" Cadena ${pi === 2 ? "Oeste" : "Este"} N${lvl + 1}${dTrans > 0 ? "E" : "O"}${dVert > 0 ? "Sup" : "Inf"}`, 0.0048);
           }
         }
         // Flejes de la cadena @ 0.20m
+        const fw2 = cadW - 2 * COVER;
+        const fh2 = cadH - 2 * COVER;
         for (let d = 0.15; d < len - 0.10; d += 0.20) {
-          const fx = p.horiz ? p.x1 + d : cx;
-          const fy = p.horiz ? cy : p.y1 + d;
-          const fw2 = p.horiz ? cadD : cadW;
-          rebar(fx, fy - cY, cadZ, p.horiz ? "y" : "x", fw2 - 2 * COVER, `Fleje Cad ${pi} N${lvl + 1} d=${f(d)}S`, 0.0032);
-          rebar(fx, fy + cY, cadZ, p.horiz ? "y" : "x", fw2 - 2 * COVER, `Fleje Cad ${pi} N${lvl + 1} d=${f(d)}N`, 0.0032);
+          const fx = p.horiz ? p.x1 + d : p.x1;
+          const fy = p.horiz ? p.y1 : p.y1 + d;
+          if (p.horiz) {
+            rebar(fx, fy - fw2 / 2, cadZ - cZ, "y", fw2, `Fleje Cad ${pi} N${lvl + 1} d=${f(d)}Inf`, 0.0032);
+            rebar(fx, fy - fw2 / 2, cadZ + cZ, "y", fw2, `Fleje Cad ${pi} N${lvl + 1} d=${f(d)}Sup`, 0.0032);
+            rebar(fx, fy - fw2 / 2, cadZ - cZ, "z", fh2, `Fleje Cad ${pi} N${lvl + 1} d=${f(d)}S`, 0.0032);
+            rebar(fx, fy + fw2 / 2, cadZ - cZ, "z", fh2, `Fleje Cad ${pi} N${lvl + 1} d=${f(d)}N`, 0.0032);
+          } else {
+            rebar(fx - fw2 / 2, fy, cadZ - cZ, "x", fw2, `Fleje Cad ${pi} N${lvl + 1} d=${f(d)}Inf`, 0.0032);
+            rebar(fx - fw2 / 2, fy, cadZ + cZ, "x", fw2, `Fleje Cad ${pi} N${lvl + 1} d=${f(d)}Sup`, 0.0032);
+            rebar(fx - fw2 / 2, fy, cadZ - cZ, "z", fh2, `Fleje Cad ${pi} N${lvl + 1} d=${f(d)}O`, 0.0032);
+            rebar(fx + fw2 / 2, fy, cadZ - cZ, "z", fh2, `Fleje Cad ${pi} N${lvl + 1} d=${f(d)}E`, 0.0032);
+          }
         }
       }
 
@@ -647,14 +663,15 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
         const zapW = CONCRETE.footing.pad; // 1.10
         const zapT = CONCRETE.footing.thickness; // 0.30
         const meshCover = 0.05;
+        const meshLen = zapW - 2 * meshCover;
         for (const [x, y] of nodes) {
-          // Barras en X (dirección del ancho)
-          for (let off = -zapW / 2 + meshCover; off <= zapW / 2 - meshCover + 0.01; off += 0.20) {
-            rebar(x, y + off, -1.50 + meshCover, "x", zapW - 2 * meshCover, `Malla Zap Ø3/8" X (${f(x)},${f(y)}) y=${f(off)}`, 0.0048);
+          // Barras en X (empiezan en x - meshLen/2)
+          for (let off = -meshLen / 2; off <= meshLen / 2 + 0.01; off += 0.20) {
+            rebar(x - meshLen / 2, y + off, -1.50 + meshCover, "x", meshLen, `Malla Zap Ø3/8" X (${f(x)},${f(y)}) y=${f(off)}`, 0.0048);
           }
-          // Barras en Y (dirección del fondo)
-          for (let off = -zapW / 2 + meshCover; off <= zapW / 2 - meshCover + 0.01; off += 0.20) {
-            rebar(x + off, y, -1.50 + meshCover + 0.05, "y", zapW - 2 * meshCover, `Malla Zap Ø3/8" Y (${f(x)},${f(y)}) x=${f(off)}`, 0.0048);
+          // Barras en Y (empiezan en y - meshLen/2)
+          for (let off = -meshLen / 2; off <= meshLen / 2 + 0.01; off += 0.20) {
+            rebar(x + off, y - meshLen / 2, -1.50 + meshCover + 0.05, "y", meshLen, `Malla Zap Ø3/8" Y (${f(x)},${f(y)}) x=${f(off)}`, 0.0048);
           }
           // 4Ø1/2" del pedestal que sube a NPT
           for (const [dx, dy] of [[-0.08, -0.08], [0.08, -0.08], [-0.08, 0.08], [0.08, 0.08]] as Array<[number, number]>) {
@@ -667,12 +684,23 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
       // Los dinteles ya existen como segmentos de muro (wallWithOpenings);
       // aquí agregamos el ACERO dentro de ellos.
       for (const d of doorsN.filter((x) => x.level === lvl)) {
-        const alongD = d.axis === "y";
+        const alongY = d.axis === "y";
         const dl = d.width + 0.30; // longitud del dintel (vano + 15cm a cada lado)
-        const dcx = alongD ? d.x : d.x;
-        const dcy = alongD ? d.y : d.y;
-        rebar(dcx, dcy - 0.06, 2.10 - 0.25, alongD ? "x" : "y", dl, `Ø3/8" Dintel inf (${f(dcx)},${f(dcy)})`, 0.0048);
-        rebar(dcx, dcy + 0.06, 2.10 - 0.25, alongD ? "x" : "y", dl, `Ø3/8" Dintl sup (${f(dcx)},${f(dcy)})`, 0.0048);
+        if (alongY) {
+          const yStart = Math.max(te / 2, d.y - dl / 2);
+          const yLen = Math.min(D - te / 2, yStart + dl) - yStart;
+          if (yLen > 0.1) {
+            rebar(d.x - 0.03, yStart, 2.15, "y", yLen, `Ø3/8" Dintel inf (${f(d.x)},${f(d.y)})`, 0.0048);
+            rebar(d.x + 0.03, yStart, 2.25, "y", yLen, `Ø3/8" Dintel sup (${f(d.x)},${f(d.y)})`, 0.0048);
+          }
+        } else {
+          const xStart = Math.max(te / 2, d.x - dl / 2);
+          const xLen = Math.min(W - te / 2, xStart + dl) - xStart;
+          if (xLen > 0.1) {
+            rebar(xStart, d.y - 0.03, 2.15, "x", xLen, `Ø3/8" Dintel inf (${f(d.x)},${f(d.y)})`, 0.0048);
+            rebar(xStart, d.y + 0.03, 2.25, "x", xLen, `Ø3/8" Dintel sup (${f(d.x)},${f(d.y)})`, 0.0048);
+          }
+        }
       }
     }
 
@@ -720,11 +748,9 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
         const horiz = Math.abs(w.y1 - w.y2) < 0.01; // muro corre en X
         const len = horiz ? w.x2 - w.x1 : w.y2 - w.y1;
         for (let z = DAL_H; z < fft - 0.15; z += DAL_H) {
-          const cx = horiz ? (w.x1 + w.x2) / 2 : w.x1;
-          const cy = horiz ? w.y1 : (w.y1 + w.y2) / 2;
           const dal = horiz
-            ? member(profileC(`DAL${dalN}`, 0.0064), cx, cy, z, "x", len, `DALx:${dalN}`)
-            : member(profileC(`DAL${dalN}`, 0.0064), cx, cy, z, "y", len, `DALy:${dalN}`);
+            ? member(profileC(`DAL${dalN}`, 0.0064), w.x1, w.y1, z, "x", len, `DALx:${dalN}`)
+            : member(profileC(`DAL${dalN}`, 0.0064), w.x1, w.y1, z, "y", len, `DALy:${dalN}`);
           part(dal, "IFCREINFORCINGBAR", `DAL Ø1/4" N${lvl + 1} @${DAL_H}m — NSR-10 E.3.2`, dalMatName, `$,${f(0.0127)},$,${f(len)},.MAIN.,$`);
           dalN++;
         }
@@ -793,8 +819,7 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
     // madera: contradicción 5D señalada por el review).
     const beamMat = colMat;
     const hayVigasRC = !steelFrame && !timberFrame;
-    for (const y of hayVigasRC && hs.length ? hs : []) {
-      if (y < 0.05 || y > D - 0.05) continue;
+    for (const y of hayVigasRC ? colYs : []) {
       const solid = solidBox(W / 2, y, fft - CONCRETE.beam.d, W - 2 * te, CONCRETE.beam.w, CONCRETE.beam.d, "x");
       styled(solid, colMatName);
       const prd = shapeRep(solid, `BMx${y},${z0}`);
@@ -810,8 +835,7 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
       qto(prod, [["L", "Longitud", W - 2 * te], ["V", "Concreto m3", bv], ["W", "Acero kg", bv * 100]], `Q5BMx:${z0}`);
       products.push(prod);
     }
-    for (const x of hayVigasRC && vs.length ? vs : []) {
-      if (x < 0.05 || x > W - 0.05) continue;
+    for (const x of hayVigasRC ? colXs : []) {
       const solid = solidBox(x, D / 2, fft - CONCRETE.beam.d, CONCRETE.beam.w, D - 2 * te, CONCRETE.beam.d, "y");
       styled(solid, colMatName);
       const prd = shapeRep(solid, `BMy${x},${z0}`);

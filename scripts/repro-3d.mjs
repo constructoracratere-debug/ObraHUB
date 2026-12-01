@@ -22,6 +22,17 @@ const plan = sanitizeFloorPlan({
   ],
   doors: [{ from: "Sala", to: "Cocina", width: 0.9 }, { from: "Sala", to: "Habitación 1", width: 0.9 }],
   windows: [{ room: "Sala", wall: "sur", x: 1, width: 1.4, sill: 1, height: 1.2 }],
+  structure: {
+    system: "mamposteria_confinada",
+    axes: [
+      { label: "A", orientation: "vertical", at: 0 },
+      { label: "B", orientation: "vertical", at: 3.9 },
+      { label: "C", orientation: "vertical", at: W },
+      { label: "1", orientation: "horizontal", at: 0 },
+      { label: "2", orientation: "horizontal", at: 4.0 },
+      { label: "3", orientation: "horizontal", at: D },
+    ],
+  },
 });
 
 const ifcText = planToIfc(plan, { includeFoundations: false }); // IGUAL que IfcLive
@@ -75,10 +86,10 @@ const all = above.reduce((a, b) => ({
 const fmt = (b) => `(${b.min.x.toFixed(2)},${b.min.y.toFixed(2)},${b.min.z.toFixed(2)})..(${b.max.x.toFixed(2)},${b.max.y.toFixed(2)},${b.max.z.toFixed(2)})`;
 console.log("BBOX mundo total:", fmt(all));
 const sx = Math.abs(all.max.x - all.min.x), sy = all.max.y - all.min.y, sz = Math.abs(all.max.z - all.min.z);
-console.log(`tamaños: X=${sx.toFixed(2)} Y=${sy.toFixed(2)} Z=${sz.toFixed(2)} (esperado ~${W} × ~${fft} × ~${D})`);
-check(`extensión X ≈ ${W} (±0.4)`, Math.abs(sx - W) < 0.6);
-check(`extensión Y ≈ ${fft} altura (±0.4)`, Math.abs(sy - fft) < 0.4);
-check(`extensión Z ≈ ${D} (±0.4)`, Math.abs(sz - D) < 0.6);
+console.log(`tamaños: X=${sx.toFixed(2)} Y=${sy.toFixed(2)} Z=${sz.toFixed(2)} (huella ${W}×${D} + alero 0.40, altura ${fft} + cubierta)`);
+check(`extensión X ≈ ${W} + aleros (±1.0)`, Math.abs(sx - W) < 1.0);
+check(`extensión Y ≥ ${fft} altura y ≤ ${fft + 2.5} con cubierta`, sy >= fft - 0.1 && sy <= fft + 2.5);
+check(`extensión Z ≈ ${D} + aleros (±1.0)`, Math.abs(sz - D) < 1.0);
 check(`edificio SOBRE el suelo: min.y ≥ -0.01 (excluye cimentación)`, all.min.y >= -0.01);
 check(`X dentro de rango ±alero (0-0.6 .. W+0.6)`, all.min.x > -0.6 && all.max.x <= W + 0.6);
 const WALL = 3512223829;
@@ -98,6 +109,21 @@ check(`sin muros cruzados (largo ≈ eje equivocado): ${crossers.length}`, cross
 for (const c of crossers.slice(0, 4)) console.log("   CRUZADO:", fmt(c));
 const multi = boxes.filter((b) => b.nGeom > 1);
 check(`meshes con >1 geometría (${multi.length}) — el viewer solo dibuja la 1ª`, multi.length === 0);
+
+// Columnas: TODAS las intersecciones de ejes (incluidos los perimetrales 0 y W/D) deben existir.
+const COLUMN = 843113511;
+const cols = boxes.filter((b) => b.type === COLUMN);
+check(`columnas completas (3×3 = 9, incluidos ejes perimetrales): ${cols.length}/9`, cols.length === 9);
+
+// Acero (REBAR): NINGUNA barra puede flotar fuera de la huella del edificio (0..W, -D..0 en Z web-ifc).
+const rebars = boxes.filter((b) => b.type === REBAR);
+const badRebars = rebars.filter((b) =>
+  b.min.x < -0.25 || b.max.x > W + 0.25 ||
+  b.min.z < -(D + 0.25) || b.max.z > 0.25 ||
+  b.min.y < -0.10 || b.max.y > fft + 0.25
+);
+check(`acero dentro de la huella del edificio (${rebars.length - badRebars.length}/${rebars.length} ok, ${badRebars.length} flotando)`, rebars.length > 0 && badRebars.length === 0);
+for (const r of badRebars.slice(0, 4)) console.log("   REBAR FLOTANTE:", fmt(r));
 
 api.CloseModel(mid);
 console.log(`\n${pass} ✓ · ${fail} ✗`);
