@@ -758,7 +758,7 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
                 ? "🌿 SKILL 0.0 · FREESTYLE ESTRUCTURAL — GUADUA (G.12) · TIMBERFRAME (G) · STEELFRAME (F) · UMBRALES, PARADEROS, KIOSKOS, GRADAS"
                 : skill === 1
                   ? "🎯 SKILL 1 · CASAS DE 1–2 PISOS · NSR-10 TÍTULO E — MAMPOSTERÍA CONFINADA (E.3) · BAHAREQUE ENCEMENTADO (E.4)"
-                  : "🏙️ SKILL 2 · VIVIENDA VIS 5–20 PISOS · NSR-10 TÍTULO C (PÓRTICOS RC) / TÍTULO F (ACERO)"}
+                  : "🏘️ SKILL 2 · MAMPOSTERÍA CONFINADA EN MASA (≤ 1,900 m² · SIN STI) · NSR-10 TÍTULO E — 9 FASES NATURALES"}
         </p>
         <div className="flex shrink-0 items-center gap-2">
           <label className="flex items-center gap-1.5 text-[10px] font-semibold text-slate-400">
@@ -768,8 +768,8 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
               onChange={(e) => onChangeSkill(e.target.value as "0" | "1" | "2")}
               className="rounded-lg border border-white/15 bg-[#0a1224] px-2.5 py-1 text-[10.5px] font-bold text-emerald-200 outline-none focus:border-emerald-400/50"
             >
-              <option value="1">🎯 Skill 1 · Casas 1–2 pisos (NSR-10 Título E)</option>
-              <option value="2">🏙️ Skill 2 · VIS 5–20 pisos (Título C / F)</option>
+              <option value="1">🎯 Skill 1 · Casa individual 1–2 pisos (NSR-10 Título E)</option>
+              <option value="2">🏘️ Skill 2 · Conjunto en Masa ≤ 1,900 m² (Mampostería Confinada · Sin STI)</option>
               <option value="0">🌿 Skill 0.0 · Freestyle (Guadua · Timber · Steel)</option>
             </select>
           </label>
