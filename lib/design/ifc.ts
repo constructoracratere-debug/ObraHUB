@@ -645,6 +645,32 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
         }
       }
 
+      // Vigas interiores (ejes internos colXs / colYs): 4Ø3/8" + flejes Ø1/4" @0.20m
+      const innerYs = colYs.filter((y) => y > te + 0.1 && y < D - te - 0.1);
+      const innerXs = colXs.filter((x) => x > te + 0.1 && x < W - te - 0.1);
+      for (const iy of innerYs) {
+        const lenX = W - 2 * te;
+        for (const [dTrans, dVert] of [[-cOff, -cZ], [cOff, -cZ], [-cOff, cZ], [cOff, cZ]] as Array<[number, number]>) {
+          rebar(te, iy + dTrans, cadZ + dVert, "x", lenX, `Ø3/8" Viga int y=${f(iy)} N${lvl + 1}${dTrans > 0 ? "N" : "S"}${dVert > 0 ? "Sup" : "Inf"}`, 0.0048);
+        }
+        const fw2 = cadW - 2 * COVER;
+        for (let d = 0.20; d < lenX - 0.15; d += 0.20) {
+          rebar(te + d, iy - fw2 / 2, cadZ - cZ, "y", fw2, `Fleje VigIntY y=${f(iy)} N${lvl + 1} d=${f(d)}I`, 0.0032);
+          rebar(te + d, iy - fw2 / 2, cadZ + cZ, "y", fw2, `Fleje VigIntY y=${f(iy)} N${lvl + 1} d=${f(d)}S`, 0.0032);
+        }
+      }
+      for (const ix of innerXs) {
+        const lenY = D - 2 * te;
+        for (const [dTrans, dVert] of [[-cOff, -cZ], [cOff, -cZ], [-cOff, cZ], [cOff, cZ]] as Array<[number, number]>) {
+          rebar(ix + dTrans, te, cadZ + dVert, "y", lenY, `Ø3/8" Viga int x=${f(ix)} N${lvl + 1}${dTrans > 0 ? "E" : "O"}${dVert > 0 ? "Sup" : "Inf"}`, 0.0048);
+        }
+        const fw2 = cadW - 2 * COVER;
+        for (let d = 0.20; d < lenY - 0.15; d += 0.20) {
+          rebar(ix - fw2 / 2, te + d, cadZ - cZ, "x", fw2, `Fleje VigIntX x=${f(ix)} N${lvl + 1} d=${f(d)}I`, 0.0032);
+          rebar(ix - fw2 / 2, te + d, cadZ + cZ, "x", fw2, `Fleje VigIntX x=${f(ix)} N${lvl + 1} d=${f(d)}S`, 0.0032);
+        }
+      }
+
       // ── C. ZAPATAS: malla Ø3/8" @ 0.20 ambos sentidos (sólo nivel 0 Y
       //    con fundaciones — includeFoundations: false las excluye) ──
       if (lvl === 0 && FOUND) {
@@ -867,7 +893,7 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
       const theta = Math.atan(pitch);
       const slopeLen = Math.round(Math.hypot(run, rise) * 100) / 100;
       const roofMatName = roofMatOf(system);
-      const cerchaMatName = system === "bahareque_encamisado" || system === "guadua" ? MATERIALS.guaduaMat : MATERIALS.maderaMat;
+      const cerchaMatName = system === "bahareque_encamisado" || system === "guadua" ? MATERIALS.guaduaMat : MATERIALS.acero;
       const pushRoof = (solid: number, matName: string, prod: number, name: string) => {
         styled(solid, matName);
         relAssoc(prod, material(matName), `RM:${name}`);
@@ -895,6 +921,24 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
       const cumbP = id();
       lines.push(`#${cumbP}= IFCBEAM('${guid(`CB${lvl}`)}',#${owner},'Cumbrera — ${cerchaMatName}',$,$,#${cumbPl},#${cumbPrd},$,.BEAM.);`);
       pushRoof(cumb, cerchaMatName, cumbP, "cumbrera");
+      // Tímpanos triangulares en ladrillo (cerramiento del ático en extremos oeste y este)
+      const nCourses = 5;
+      const dh = rise / nCourses;
+      for (const [sideLabel, gx] of [["Oeste", te / 2], ["Este", W - te / 2]] as Array<[string, number]>) {
+        for (let ci = 0; ci < nCourses; ci++) {
+          const frac = 1 - (ci + 0.5) / nCourses;
+          const spanY = Math.max(0.4, (D - 2 * te) * frac);
+          const gz = fft + ci * dh;
+          const gs = solidBox(gx, D / 2, gz, te, spanY, dh, "y");
+          styled(gs, wallMatExtName);
+          const gPrd = shapeRep(gs, `TIMP${sideLabel}${ci},${z0}`);
+          const gPl = ent(`TIMPPL:${sideLabel}${ci},${z0}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
+          const gP = id();
+          lines.push(`#${gP}= IFCWALLSTANDARDCASE('${guid(`TM${sideLabel}${ci}${lvl}`)}',#${owner},'Tímpano ático ${sideLabel} h${ci + 1} N${lvl + 1}',$,$,#${gPl},#${gPrd},$,.STANDARD.);`);
+          relAssoc(gP, extSet, `TMM${sideLabel}${ci}${lvl}`, true);
+          products.push(gP);
+        }
+      }
       products.push(cumbP);
       const nCerchas = Math.max(2, Math.floor((W - 0.6) / 1.2) + 1);
       for (let k = 0; k < nCerchas; k++) {

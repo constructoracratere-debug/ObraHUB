@@ -84,6 +84,8 @@ export function IfcLive({ plan, mode = "all" }: { plan: FloorPlan; mode?: "all" 
     const system = plan.structure?.system ?? "concreto";
     // Muros = mampostería o bahareque según sistema
     if (tId === IFCWALLSTANDARDCASE) return mat3d(wallMatOf(system, /interior|divisi/i.test(name) ? "int" : "ext"));
+    // Cerchas y cumbrera metálicas de cubierta = ACERO
+    if (tId === IFCBEAM && /cercha|cumbrera|par|metálic/i.test(name)) return mat3d(MATERIALS.acero);
     // Columnas/vigas/zapatas/escaleras de CONFINAMIENTO o pórtico = CONCRETO
     if (tId === IFCCOLUMN || tId === IFCBEAM || tId === IFCFOOTING || tId === IFCSTAIRFLIGHT) return mat3d(MATERIALS.concreto);
     // Acero estructural: pletinas, riostras, pernos, refuerzo

@@ -348,7 +348,7 @@ check("CUBIERTA CERCHADA (norma E.3/E.6): A-05 a dos aguas con cumbrera, cerchas
 check("IFC cubierta cerchada: faldones .ROOF. inclinados + cerchas IFCBEAM + cumbrera — sin losa plana en la corona", (() => {
   const cerchada = sanitizeFloorPlan({ ...rawPlan, levels: 1, structure: { ...rawPlan.structure, system: "mamposteria_confinada" } });
   const ifcR = planToIfcFn(cerchada);
-  return ((ifcR.match(/\.ROOF\./g) ?? []).length === 2) && /Cercha Madera aserrada tratada — (tirante|par)/.test(ifcR) && ifcR.includes("Cumbrera —") && !/Losa N1 — concreto/.test(ifcR);
+  return ((ifcR.match(/\.ROOF\./g) ?? []).length === 2) && /Cercha [^']*— (tirante|par)/.test(ifcR) && ifcR.includes("Cumbrera —") && !/Losa N1 — concreto/.test(ifcR);
 })());
 
 check("anti-alucinación: normalizeSystem lleva CUALQUIER forma de pedirlo al sistema canónico", (() => {

@@ -94,7 +94,7 @@ check(`extensión Z ≈ ${D} + aleros (±1.0)`, Math.abs(sz - D) < 1.0);
 check(`edificio SOBRE el suelo: min.y ≥ -0.01 (excluye cimentación)`, all.min.y >= -0.01);
 check(`X dentro de rango ±alero (0-0.6 .. W+0.6)`, all.min.x > -0.6 && all.max.x <= W + 0.6);
 const WALL = 3512223829;
-const walls = boxes.filter((b) => b.type === WALL);
+const walls = boxes.filter((b) => b.type === WALL && !/Tímpano/i.test(b.name));
 // Un muro es un TABLÓN VERTICAL: su eje largo es X o Z, y su altura en Y es
 // la de SU segmento (tramo full fft, antepecho = sill, dintel = fft-head).
 // Un muro "acostado" tendría altura en Y ≈ espesor (<0.3) — eso sí es bug.
