@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { IfcAPI } from "web-ifc";
 import type { FreestyleModel } from "@/lib/freestyle/schema";
 import { FREESTYLE_TEMPLATES } from "@/lib/freestyle/templates";
+import { FREESTYLE_BLOCKS, type BlockParams } from "@/lib/freestyle/blocks";
 import { freestyleToIfc } from "@/lib/freestyle/ifc";
 import { checkFreestyle } from "@/lib/freestyle/check";
 import { freestyleTakeoff } from "@/lib/freestyle/takeoff";
@@ -143,6 +144,9 @@ function FreestyleIfc3D({ ifcText }: { ifcText: string }) {
 
 export function FreestyleTool() {
   const [model, setModel] = useState<FreestyleModel>(() => FREESTYLE_TEMPLATES[0].build());
+  const [externalIfc, setExternalIfc] = useState<{ name: string; text: string } | null>(null);
+  const [activeBlock, setActiveBlock] = useState<string | null>(null);
+  const [blockParams, setBlockParams] = useState<BlockParams>({ span: 8, height: 3.2, bays: 6 });
   const [prompt, setPrompt] = useState("");
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -152,7 +156,7 @@ export function FreestyleTool() {
   const [overrides, setOverrides] = useState<Record<string, { qty?: number; unitCop?: number; source?: string; verified?: boolean }>>({});
   const [priceMsg, setPriceMsg] = useState<string | null>(null);
 
-  const ifcText = useMemo(() => freestyleToIfc(model), [model]);
+  const ifcText = useMemo(() => externalIfc?.text ?? freestyleToIfc(model), [externalIfc, model]);
   const check = useMemo(() => checkFreestyle(model), [model]);
   const takeoff = useMemo(() => freestyleTakeoff(model), [model]);
   const baseBudget = useMemo(() => quoteFreestyle(takeoff, city), [takeoff, city]);
@@ -289,19 +293,52 @@ export function FreestyleTool() {
 
   return (
     <div className="flex h-full flex-col gap-2 overflow-hidden bg-[#060b16] p-3 text-slate-100">
-      {/* Barra de plantillas con propósito + descarga IFC */}
+      {/* Barra de plantillas + bloques paramétricos + importar .IFC externo */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           {FREESTYLE_TEMPLATES.map((t) => (
             <button
-              key={t.id} type="button" onClick={() => setModel(t.build())}
+              key={t.id} type="button" onClick={() => { setExternalIfc(null); setActiveBlock(null); setModel(t.build()); }}
               className="rounded-lg bg-white/[0.05] px-2.5 py-1 text-[11px] font-semibold text-slate-200 ring-1 ring-white/10 hover:bg-emerald-500/20"
             >
               {t.label} <span className="ml-1 text-[9.5px] text-emerald-300">· {t.badge}</span>
             </button>
           ))}
+          {FREESTYLE_BLOCKS.map((b) => (
+            <button
+              key={b.id} type="button"
+              onClick={() => {
+                setExternalIfc(null);
+                setActiveBlock(b.id);
+                setBlockParams(b.defaults);
+                setModel(b.build(b.defaults));
+              }}
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ring-1 transition ${activeBlock === b.id ? "bg-amber-500/25 text-amber-200 ring-amber-400/40" : "bg-amber-500/10 text-amber-200/90 ring-amber-400/20 hover:bg-amber-500/20"}`}
+            >
+              🧩 {b.label}
+            </button>
+          ))}
+          <label className="cursor-pointer rounded-lg bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 ring-1 ring-sky-400/30 hover:bg-sky-500/25">
+            📥 Importar .IFC
+            <input
+              type="file"
+              accept=".ifc"
+              className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                const text = await file.text();
+                setExternalIfc({ name: file.name, text });
+              }}
+            />
+          </label>
         </div>
         <div className="flex items-center gap-2">
+          {externalIfc && (
+            <span className="rounded-lg bg-sky-500/20 px-2 py-1 text-[10.5px] font-bold text-sky-200">
+              IFC externo: {externalIfc.name}
+            </span>
+          )}
           <span className={`rounded-lg px-2 py-1 text-[10.5px] font-bold ${check.status === "critico" ? "bg-rose-500/20 text-rose-300" : check.status === "revisar" ? "bg-amber-500/20 text-amber-200" : "bg-emerald-500/20 text-emerald-300"}`}>
             NSR-10: {check.summary.ok} OK · {check.summary.revisar} rev · {check.summary.critico} crit
           </span>
@@ -310,6 +347,34 @@ export function FreestyleTool() {
           </button>
         </div>
       </div>
+
+      {/* Controles paramétricos en vivo cuando hay un bloque activo */}
+      {activeBlock && (() => {
+        const blk = FREESTYLE_BLOCKS.find((b) => b.id === activeBlock);
+        if (!blk) return null;
+        const update = (patch: Partial<BlockParams>) => {
+          const next = { ...blockParams, ...patch };
+          setBlockParams(next);
+          setModel(blk.build(next));
+        };
+        return (
+          <div className="flex flex-wrap items-center gap-4 rounded-xl bg-amber-500/[0.07] px-3 py-1.5 text-[11px] ring-1 ring-amber-400/25">
+            <span className="font-bold text-amber-200">🧩 {blk.label} paramétrico:</span>
+            <label className="flex items-center gap-1.5 text-slate-300">
+              Luz (m):
+              <input type="number" step="0.5" min={3} max={18} value={blockParams.span} onChange={(e) => update({ span: Number(e.target.value) || 6 })} className="w-16 rounded bg-[#060b16] px-1.5 py-0.5 font-mono text-amber-200 ring-1 ring-white/10" />
+            </label>
+            <label className="flex items-center gap-1.5 text-slate-300">
+              Altura (m):
+              <input type="number" step="0.2" min={2.2} max={8} value={blockParams.height} onChange={(e) => update({ height: Number(e.target.value) || 3 })} className="w-16 rounded bg-[#060b16] px-1.5 py-0.5 font-mono text-amber-200 ring-1 ring-white/10" />
+            </label>
+            <label className="flex items-center gap-1.5 text-slate-300">
+              Módulos:
+              <input type="number" step="1" min={2} max={12} value={blockParams.bays} onChange={(e) => update({ bays: Number(e.target.value) || 4 })} className="w-14 rounded bg-[#060b16] px-1.5 py-0.5 font-mono text-amber-200 ring-1 ring-white/10" />
+            </label>
+          </div>
+        );
+      })()}
 
       {/* Área principal 2D + 3D */}
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-2 lg:grid-cols-12">
