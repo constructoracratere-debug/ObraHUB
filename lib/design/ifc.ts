@@ -17,6 +17,7 @@ import type { FloorPlan, Room } from "./schema";
 import { WALL_ASSEMBLIES, CONCRETE, MEP_BLOCKS, MATERIALS } from "./materials";
 import { mat3d, wallMatOf, roofMatOf, furnitureMatOf } from "./materials3d";
 import { furniture3D } from "./symbols";
+import { structureOf, chainPerimeter } from "./geometry";
 
 type Line = string;
 
@@ -357,7 +358,10 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
         if (b - a < d.width + 0.24) return;
         const q = axis === "x" ? d.y : d.x;
         const t = Math.min(Math.max(q, a), b);
-        const d2 = axis === "x" ? (d.x - c) ** 2 + (d.y - t) ** 2 : (d.y - c) ** 2 + (d.x - t) ** 2;
+        // Distancia al segmento: PERPENDICULAR (la coordenada fija del muro) +
+        // longitudinal al tramo clamped. Antes se cruzaban (muro "x" usaba
+        // d.x-c) y las puertas saltaban al muro equivocado (y=4 → y=0).
+        const d2 = axis === "x" ? (d.y - c) ** 2 + (d.x - t) ** 2 : (d.x - c) ** 2 + (d.y - t) ** 2;
         segs.push({ axis, c, a, b, d2 });
       };
       for (const r of plan.rooms.filter((r) => r.level === lvl)) {
@@ -496,23 +500,12 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
     // en caja es de los sistemas RC.
     const steelFrame = system === "acero_estructural";
     const timberFrame = system === "madera" || system === "guadua";
-    const clampAxes = (vals: number[], lo: number, hi: number): number[] => {
-      const out: number[] = [];
-      for (const v of vals) {
-        const c = Math.max(lo, Math.min(hi, v));
-        if (!out.some((u) => Math.abs(u - c) < 0.05)) out.push(c);
-      }
-      return out;
-    };
-    const colXs = clampAxes(vs.length ? vs : [te / 2, W - te / 2], colDim.w / 2, W - colDim.w / 2);
-    const colYs = clampAxes(hs.length ? hs : [te / 2, D - te / 2], colDim.d / 2, D - colDim.d / 2);
-    const nodes: Array<[number, number]> = [];
-    for (const x of colXs) {
-      for (const y of colYs) {
-        nodes.push([x, y]);
-        if (!steelFrame && !timberFrame) columnAt(x, y);
-      }
-    }
+    // SSOT: mismos nodos que dibuja el 2D y que cuenta el takeoff.
+    const geo = structureOf(plan);
+    const colXs = geo.xs;
+    const colYs = geo.ys;
+    const nodes: Array<[number, number]> = geo.nodes.map((n) => [n.x, n.y]);
+    if (!steelFrame && !timberFrame) for (const [x, y] of nodes) columnAt(x, y);
 
     // ══ TÍTULO F · ACERO ESTRUCTURAL: pórticos I + RIOSTRAS + PLETINAS +
     // ══ PERNOS + placas base con anclajes (uniones articuladas — F.4).
@@ -620,12 +613,7 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
       const cadW = 0.20, cadH = 0.25; // sección de la cadena
       const cOff = cadW / 2 - COVER;
       const cZ = cadH / 2 - COVER;
-      const perim: Array<{ x1: number; y1: number; x2: number; y2: number; horiz: boolean }> = [
-        { x1: te / 2, y1: te / 2, x2: W - te / 2, y2: te / 2, horiz: true },
-        { x1: te / 2, y1: D - te / 2, x2: W - te / 2, y2: D - te / 2, horiz: true },
-        { x1: te / 2, y1: te / 2, x2: te / 2, y2: D - te / 2, horiz: false },
-        { x1: W - te / 2, y1: te / 2, x2: W - te / 2, y2: D - te / 2, horiz: false },
-      ];
+      const perim = chainPerimeter(W, D, te);
       for (let pi = 0; pi < perim.length; pi++) {
         const p = perim[pi];
         const len = p.horiz ? p.x2 - p.x1 : p.y2 - p.y1;
@@ -686,19 +674,23 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
       for (const d of doorsN.filter((x) => x.level === lvl)) {
         const alongY = d.axis === "y";
         const dl = d.width + 0.30; // longitud del dintel (vano + 15cm a cada lado)
+        // Puertas de acceso: el plano da la ARISTA del muro (0 o W/D); la
+        // barra vive en el EJE MEDIO del muro (te/2 · W-te/2) — guardián de contención.
+        const mid = (v: number, size: number) => (v < te ? te / 2 : v > size - te ? size - te / 2 : v);
+        const mx = mid(d.x, W), my = mid(d.y, D);
         if (alongY) {
           const yStart = Math.max(te / 2, d.y - dl / 2);
           const yLen = Math.min(D - te / 2, yStart + dl) - yStart;
           if (yLen > 0.1) {
-            rebar(d.x - 0.03, yStart, 2.15, "y", yLen, `Ø3/8" Dintel inf (${f(d.x)},${f(d.y)})`, 0.0048);
-            rebar(d.x + 0.03, yStart, 2.25, "y", yLen, `Ø3/8" Dintel sup (${f(d.x)},${f(d.y)})`, 0.0048);
+            rebar(mx - 0.03, yStart, 2.15, "y", yLen, `Ø3/8" Dintel inf (${f(d.x)},${f(d.y)})`, 0.0048);
+            rebar(mx + 0.03, yStart, 2.25, "y", yLen, `Ø3/8" Dintel sup (${f(d.x)},${f(d.y)})`, 0.0048);
           }
         } else {
           const xStart = Math.max(te / 2, d.x - dl / 2);
           const xLen = Math.min(W - te / 2, xStart + dl) - xStart;
           if (xLen > 0.1) {
-            rebar(xStart, d.y - 0.03, 2.15, "x", xLen, `Ø3/8" Dintel inf (${f(d.x)},${f(d.y)})`, 0.0048);
-            rebar(xStart, d.y + 0.03, 2.25, "x", xLen, `Ø3/8" Dintel sup (${f(d.x)},${f(d.y)})`, 0.0048);
+            rebar(xStart, my - 0.03, 2.15, "x", xLen, `Ø3/8" Dintel inf (${f(d.x)},${f(d.y)})`, 0.0048);
+            rebar(xStart, my + 0.03, 2.25, "x", xLen, `Ø3/8" Dintel sup (${f(d.x)},${f(d.y)})`, 0.0048);
           }
         }
       }

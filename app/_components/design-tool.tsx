@@ -29,6 +29,7 @@ import { penWidth, plotMm, scaleBarMm, ANNOT, HATCH, PEN_BY_LAYER } from "@/lib/
 import { planToDxf, planToDxfSheets, planToDxfStructural, planToDxfInstalaciones } from "@/lib/design/dxf";
 import { planToPdfSet, pdfBytes } from "@/lib/design/plot";
 import { planToIfc } from "@/lib/design/ifc";
+import { structureOf } from "@/lib/design/geometry";
 import { buildLicenseExpediente } from "@/lib/design/expediente";
 import { sectionPrimitives, facadePrimitives, sheetPrimitives, primsBounds, fitSheetScale, plantaPrimitives, areaTablePrimitives, type Prim } from "@/lib/design/views";
 import { buildSheets, sheetContents } from "@/lib/design/sheets";
@@ -2048,10 +2049,12 @@ function PlanSvg({ plan, onEdit, onlyLevel }: { plan: FloorPlan; onEdit: (next: 
             )}
             {/* Estructura visible: columnas macizas + vigas doble línea (retícula real) */}
             {(() => {
-              const axes = plan.structure?.axes ?? [];
-              const vsX = axes.filter((x) => x.orientation === "vertical").map((x) => x.at);
-              const hsY = axes.filter((x) => x.orientation === "horizontal").map((x) => x.at);
-              const col = 0.3, vb = 0.25;
+              // SSOT: los MISMOS nodos clampados que levanta el IFC (antes el
+              // 2D pintaba 16 columnas crudas y el 3D sólo 6).
+              const geo = structureOf(plan);
+              const vsX = geo.xs;
+              const hsY = geo.ys;
+              const col = geo.colW, vb = 0.25;
               return (
                 <g>
                   {vsX.flatMap((x) => hsY.map((y) => (

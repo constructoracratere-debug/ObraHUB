@@ -4,7 +4,7 @@
 import { execSync } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
-execSync("npx tsc lib/design/ifc.ts lib/design/schema.ts lib/design/materials.ts lib/design/materials3d.ts lib/design/symbols.ts lib/design/views.ts lib/design/knowledge.ts lib/design/validate.ts --outDir .tmp-r3d --module commonjs --target es2020 --skipLibCheck --esModuleInterop", { stdio: "inherit" });
+execSync("npx tsc lib/design/ifc.ts lib/design/schema.ts lib/design/materials.ts lib/design/materials3d.ts lib/design/symbols.ts lib/design/views.ts lib/design/knowledge.ts lib/design/validate.ts lib/design/geometry.ts --outDir .tmp-r3d --module commonjs --target es2020 --skipLibCheck --esModuleInterop", { stdio: "inherit" });
 const req = createRequire(import.meta.url);
 const { planToIfc } = req(path.join(process.cwd(), ".tmp-r3d", "ifc.js"));
 const { sanitizeFloorPlan } = req(path.join(process.cwd(), ".tmp-r3d", "schema.js"));
@@ -60,10 +60,11 @@ api.StreamAllMeshes(mid, (mesh) => {
     min = { x: Math.min(min.x, v.x), y: Math.min(min.y, v.y), z: Math.min(min.z, v.z) };
     max = { x: Math.max(max.x, v.x), y: Math.max(max.y, v.y), z: Math.max(max.z, v.z) };
   }
-  let tId = 0;
+  let tId = 0, nm = "";
   try { tId = api.GetLineType(mid, mesh.expressID); } catch {}
+  try { const n0 = api.GetLine(mid, mesh.expressID).Name; nm = String(n0?.value ?? n0 ?? ""); } catch {}
   geom.delete?.();
-  boxes.push({ id: mesh.expressID, type: tId, min, max, nGeom: mesh.geometries.size() });
+  boxes.push({ id: mesh.expressID, type: tId, name: nm, min, max, nGeom: mesh.geometries.size() });
 });
 console.log("meshes:", boxes.length);
 
@@ -110,10 +111,13 @@ for (const c of crossers.slice(0, 4)) console.log("   CRUZADO:", fmt(c));
 const multi = boxes.filter((b) => b.nGeom > 1);
 check(`meshes con >1 geometría (${multi.length}) — el viewer solo dibuja la 1ª`, multi.length === 0);
 
-// Columnas: TODAS las intersecciones de ejes (incluidos los perimetrales 0 y W/D) deben existir.
+// Columnas: TODAS las intersecciones de ejes deben existir — y ser EXACTAMENTE
+// las que dibuja el 2D y cuenta el takeoff (SSOT: lib/design/geometry).
 const COLUMN = 843113511;
 const cols = boxes.filter((b) => b.type === COLUMN);
-check(`columnas completas (3×3 = 9, incluidos ejes perimetrales): ${cols.length}/9`, cols.length === 9);
+const { structureOf } = req(path.join(process.cwd(), ".tmp-r3d", "geometry.js"));
+const nExpected = structureOf(plan).nodes.length;
+check(`columnas IFC (${cols.length}) == retícula SSOT 2D/takeoff (${nExpected})`, cols.length === nExpected && nExpected > 0);
 
 // Acero (REBAR): NINGUNA barra puede flotar fuera de la huella del edificio (0..W, -D..0 en Z web-ifc).
 const rebars = boxes.filter((b) => b.type === REBAR);
@@ -124,6 +128,35 @@ const badRebars = rebars.filter((b) =>
 );
 check(`acero dentro de la huella del edificio (${rebars.length - badRebars.length}/${rebars.length} ok, ${badRebars.length} flotando)`, rebars.length > 0 && badRebars.length === 0);
 for (const r of badRebars.slice(0, 4)) console.log("   REBAR FLOTANTE:", fmt(r));
+
+// CONTENCIÓN ESTRICTA del acero (geometría REAL de web-ifc): cada barra debe
+// tener sus DOS extremos DENTRO de un anfitrión (columna, viga, zapata, muro,
+// losa, pañete) con tolerancia 2 cm. Una barra a medias fuera = alucinación.
+const BEAM = 753842376, FOOTING = 900683007, SLAB = 1529196076;
+const hosts = boxes.filter((b) => [COLUMN, BEAM, FOOTING, WALL, SLAB, COVERING].includes(b.type) && b.nGeom > 0);
+const TOL = 0.02;
+const axisEnds = (b) => {
+  const c = [(b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2];
+  const dims = [b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z];
+  const i = dims.indexOf(Math.max(...dims));
+  const a = [...c], e = [...c];
+  a[i] = [b.min.x, b.min.y, b.min.z][i];
+  e[i] = [b.max.x, b.max.y, b.max.z][i];
+  return [a, e];
+};
+const inside = (p, h) => p[0] >= h.min.x - TOL && p[0] <= h.max.x + TOL && p[1] >= h.min.y - TOL && p[1] <= h.max.y + TOL && p[2] >= h.min.z - TOL && p[2] <= h.max.z + TOL;
+const unhosted = rebars.filter((b) => axisEnds(b).some((p) => !hosts.some((h) => inside(p, h))));
+check(`acero CONTENIDO en su anfitrión de concreto/mampostería (${rebars.length - unhosted.length}/${rebars.length})`, rebars.length > 0 && unhosted.length === 0);
+for (const r of unhosted.slice(0, 5)) console.log("   SIN ANFITRIÓN:", r.name, fmt(r));
+
+// APOYO: cada columna arranca en z=0 (ninguna nace en el aire).
+const aired = cols.filter((b) => b.min.y > 0.05);
+check(`columnas apoyadas en el suelo (base z=0): ${cols.length - aired.length}/${cols.length}`, cols.length > 0 && aired.length === 0);
+// ESTRUCTURA dentro de la huella (columnas, vigas, muros): tolerancia 5 cm.
+// La CUBIERTA (y > nivel: cerchas, faldones, cumbrera) lleva alero por diseño — se excluye.
+const outFoot = boxes.filter((b) => [COLUMN, BEAM, WALL].includes(b.type) && b.max.y <= fft + 0.01 && (b.min.x < -0.05 || b.max.x > W + 0.05 || b.min.z < -(D + 0.05) || b.max.z > 0.05));
+check(`columnas/vigas/muros dentro de la huella ${W}×${D}: ${outFoot.length} fuera`, outFoot.length === 0);
+for (const r of outFoot.slice(0, 5)) console.log("   FUERA DE HUELLA:", r.type, fmt(r));
 
 api.CloseModel(mid);
 console.log(`\n${pass} ✓ · ${fail} ✗`);
