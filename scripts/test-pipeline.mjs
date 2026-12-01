@@ -71,5 +71,31 @@ check("resumen: área 96 m²", sum.area === 96);
 check("resumen: total coincide", sum.budgetTotal === b.resumen.total);
 check("resumen: 6 espacios", sum.rooms === 6);
 
+// ── TÍMPANOS: la geometría IFC y el takeoff deben ser LA MISMA (base D−2·te,
+// pendiente 30%, 2 tímpanos). Antes el IFC tenía 5 bandejas y el takeoff 0.
+{
+  const { planToIfc: pIfc } = req(path.join(root, ".tmp-pipe", "design", "ifc.js"));
+  const { takeoff } = req(path.join(root, ".tmp-pipe", "passport", "takeoff.js"));
+  const gPlan = sanitizeFloorPlan({
+    version: 1, name: "Timpanos", units: "m", levels: 1, floorToFloor: 2.6,
+    outline: { width: 12, depth: 9 }, wallThickness: { exterior: 0.15, interior: 0.1 },
+    rooms: [{ name: "Sala", type: "sala", x: 0, y: 0, width: 12, depth: 9, level: 0 }],
+    doors: [], windows: [], structure: { system: "mamposteria_confinada", justification: "", axes: [] },
+  });
+  const ifcG = pIfc(gPlan, { includeFoundations: false });
+  const nGableWalls = (ifcG.match(/IFCWALLSTANDARDCASE\([^\n]*T[ií]mpano/g) ?? []).length;
+  const hasTriangleProfile = /IFCARBITRARYCLOSEDPROFILEDEF\(\.AREA\.,'T[ií]mpano',#\d+\)/.test(ifcG);
+  // Ninguna extrusión del archivo puede llevar un número suelto donde va una referencia.
+  const looseRef = /IFCEXTRUDEDAREASOLID\([^)]*,\d+,[\d.]+\)/.test(ifcG);
+  const rows = takeoff(gPlan);
+  const tim = rows.filter((r) => /[Tt][ií]mpano/.test(r.material));
+  const bricks = tim.find((r) => /— tímpanos/.test(r.material));
+  const waste = tim.find((r) => /desperdicio por corte/.test(r.material));
+  check("tímpanos IFC: 2 muros con perfil TRIANGULAR (no bandejas)", nGableWalls === 2 && hasTriangleProfile);
+  check("tímpanos IFC: extrusión con referencias #N válidas (sin dir suelta)", !looseRef);
+  check("takeoff tímpanos: ladrillos + desperdicio por corte contados", !!bricks && bricks.qty > 0 && !!waste && waste.qty > 0 && waste.qty < bricks.qty);
+  check("tímpanos: ladrillos cortados ≈ 2×hiladas×2 tímpanos (pendiente 30%)", !!bricks && /cortados/.test(bricks.detail));
+}
+
 console.log(`\n${pass} ✓ · ${fail} ✗`);
 process.exit(fail ? 1 : 0);

@@ -921,23 +921,33 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
       const cumbP = id();
       lines.push(`#${cumbP}= IFCBEAM('${guid(`CB${lvl}`)}',#${owner},'Cumbrera — ${cerchaMatName}',$,$,#${cumbPl},#${cumbPrd},$,.BEAM.);`);
       pushRoof(cumb, cerchaMatName, cumbP, "cumbrera");
-      // Tímpanos triangulares en ladrillo (cerramiento del ático en extremos oeste y este)
-      const nCourses = 5;
-      const dh = rise / nCourses;
+      // Tímpanos del ático (cerramiento en ladrillo en extremos oeste y este):
+      // UN muro de PERFIL TRIANGULAR real — base horizontal sobre la viga de
+      // amarre y dos lados a la pendiente exacta del faldón. Antes eran 5
+      // bandejas horizontales y la cumbrera quedaba en escalera de ladrillo.
+      const gableBase = D - 2 * te;
+      const gableRise = (gableBase / 2) * pitch; // cúspide en la cumbrera
+      const gableProfile = (() => {
+        const p1 = pt3(-gableBase / 2, 0, 0), p2 = pt3(gableBase / 2, 0, 0), p3 = pt3(0, gableRise, 0);
+        const loop = ent("PROF:TIMPANO:LOOP", (m) => `#${m}= IFCPOLYLINE((${[p1, p2, p3, p1].map((id) => `#${id}`).join(",")}));`);
+        return ent("PROF:TIMPANO", (n) => `#${n}= IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,'Tímpano',#${loop});`);
+      })();
       for (const [sideLabel, gx] of [["Oeste", te / 2], ["Este", W - te / 2]] as Array<[string, number]>) {
-        for (let ci = 0; ci < nCourses; ci++) {
-          const frac = 1 - (ci + 0.5) / nCourses;
-          const spanY = Math.max(0.4, (D - 2 * te) * frac);
-          const gz = fft + ci * dh;
-          const gs = solidBox(gx, D / 2, gz, te, spanY, dh, "y");
-          styled(gs, wallMatExtName);
-          const gPrd = shapeRep(gs, `TIMP${sideLabel}${ci},${z0}`);
-          const gPl = ent(`TIMPPL:${sideLabel}${ci},${z0}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
-          const gP = id();
-          lines.push(`#${gP}= IFCWALLSTANDARDCASE('${guid(`TM${sideLabel}${ci}${lvl}`)}',#${owner},'Tímpano ático ${sideLabel} h${ci + 1} N${lvl + 1}',$,$,#${gPl},#${gPrd},$,.STANDARD.);`);
-          relAssoc(gP, extSet, `TMM${sideLabel}${ci}${lvl}`, true);
-          products.push(gP);
-        }
+        // El perfil vive en el plano XY LOCAL y se extruye por Z local. Para
+        // que quede DE PIE en el plano Y-Z mundo: Z local = +X mundo
+        // (extrusión = espesor), X local = +Y mundo (base del triángulo a lo
+        // largo de Y), y Z = X × Y local queda en +Z mundo (la cúspide sube).
+        const gPl3 = ent(`TIMPPL3:${sideLabel},${z0}`, (n) => `#${n}= IFCAXIS2PLACEMENT3D(#${pt3(gx - te / 2, D / 2, fft)},#${dir3(1, 0, 0)},#${dir3(0, 1, 0)});`);
+        const gs = ent(`TIMPSOL:${sideLabel},${z0}`, (n) => `#${n}= IFCEXTRUDEDAREASOLID(#${gableProfile},#${gPl3},#${dir3(0, 0, 1)},${f(te)});`);
+        styled(gs, wallMatExtName);
+        const gPrd = shapeRep(gs, `TIMP${sideLabel},${z0}`);
+        const gPl = ent(`TIMPPL:${sideLabel},${z0}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
+        const gP = id();
+        const gableArea = (gableBase * gableRise) / 2;
+        lines.push(`#${gP}= IFCWALLSTANDARDCASE('${guid(`TM${sideLabel}${lvl}`)}',#${owner},'Tímpano ático ${sideLabel} N${lvl + 1} — ladrillo cortado a pendiente ${Math.round(pitch * 100)}%',$,$,#${gPl},#${gPrd},$,.STANDARD.);`);
+        relAssoc(gP, extSet, `TMM${sideLabel}${lvl}`, true);
+        qto(gP, [["A", "Área tímpano", Math.round(gableArea * 100) / 100], ["V", "Volumen mampostería", Math.round(gableArea * te * 1000) / 1000]], `QTM${sideLabel}${lvl}`);
+        products.push(gP);
       }
       products.push(cumbP);
       const nCerchas = Math.max(2, Math.floor((W - 0.6) / 1.2) + 1);

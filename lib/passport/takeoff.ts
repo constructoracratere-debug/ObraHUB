@@ -63,6 +63,56 @@ export function takeoff(plan: FloorPlan): TakeoffLine[] {
   const pga = extArea + intArea * 2; // pañete 2 caras en interiores
   out.push({ category: "mamposteria", material: "Pañete mortero 1:4", unit: "m2", qty: r2(pga), detail: "Dos caras, e=2cm (Plazola)" });
 
+  // ── TÍMPANOS DEL ÁTICO: mampostería cortada a pendiente (misma geometría
+  // que el IFC: base D−2·te, pendiente 30%, 2 tímpanos). De aquí sale el
+  // DESPERDICIO POR CORTE: las hiladas superiores se cortan en obra siguiendo
+  // la pendiente y la mitad de cada ladrillo cortado normalmente se pierde.
+  // Mismos sistemas con cubierta cerchada a dos aguas que el escritor IFC.
+  const sysName = plan.structure?.system ?? "";
+  const esCerchada = ["mamposteria_confinada", "bahareque_encamisado", "madera", "guadua", "tierra", "acero_liviano"].includes(sysName);
+  if (esCerchada) {
+    const pitch = 0.30;
+    const gableBase = Math.max(0.4, D - 2 * te);
+    const gableRise = (gableBase / 2) * pitch;
+    const gableArea = (gableBase * gableRise) / 2; // m² de UN tímpano (triángulo)
+    const nGables = 2;
+    const brickLayer = asm.ext.layers.find((l) => /ladrillo|mamposter/i.test(l.name));
+    const brickT = brickLayer?.thickness ?? te;
+    // Hiladas de 0.10 m (H-10): la última hilada de cada escalón se corta.
+    const courses = Math.max(1, Math.round(gableRise / 0.10));
+    // Ladrillos ENTEROS en el triángulo: área / cara del ladrillo (0.30×0.10)
+    const brickFace = 0.30 * 0.10;
+    const wholeBricks = (gableArea * nGables) / brickFace;
+    // Ladrillos CORTADOS: uno por hilada por cada lado del triángulo, por tímpano
+    const cutBricks = courses * 2 * nGables;
+    const wasteBricks = Math.round(cutBricks * 0.5); // ~50% del ladrillo cortado se pierde
+    const totalBricks = Math.round(wholeBricks + cutBricks);
+    if (brickLayer) {
+      out.push({
+        category: "mamposteria",
+        material: `${brickLayer.name} — tímpanos de ático`,
+        unit: "und",
+        qty: totalBricks,
+        detail: `${nGables} tímpanos ${r2(gableBase)}×${r2(gableRise)} m a pendiente 30%: ${Math.round(wholeBricks)} enteros + ${cutBricks} cortados (${courses} hiladas/lado)`,
+      });
+      out.push({
+        category: "mamposteria",
+        material: `${brickLayer.name} — desperdicio por corte de tímpanos`,
+        unit: "und",
+        qty: wasteBricks,
+        detail: `≈50% de los ${cutBricks} ladrillos cortados a pendiente se pierde en obra`,
+      });
+    }
+    const gableVol = gableArea * brickT * nGables;
+    out.push({
+      category: "mamposteria",
+      material: "Mortero de pega 1:4 — tímpanos de ático",
+      unit: "m3",
+      qty: r2(gableVol * 0.025 / Math.max(brickT, 0.01)),
+      detail: `${r2(gableArea * nGables)} m² de tímpano × 0.025 m³/m²`,
+    });
+  }
+
   // ── ESTRUCTURA: concreto por elemento + acero por cuantía ────────────────
   // SSOT (lib/design/geometry): el MISMO conteo y posición que el 2D y el IFC.
   const geo = structureOf(plan);

@@ -1,7 +1,11 @@
 {
   "compilerOptions": {
     "baseUrl": "..",
-    "paths": { "@/*": ["./*"] },
+    "paths": {
+      "@/*": [
+        "./*"
+      ]
+    },
     "outDir": "../.tmp-pipe",
     "module": "commonjs",
     "target": "es2020",
@@ -11,5 +15,8 @@
     "strict": false,
     "declaration": false
   },
-  "files": ["../lib/pipeline.ts"]
+  "files": [
+    "../lib/pipeline.ts",
+    "../lib/design/ifc.ts"
+  ]
 }
