@@ -190,7 +190,16 @@ export function sectionPrimitives(plan: FloorPlan, opts: { transverse?: boolean 
     if (acrossSt <= cutY && acrossSt + acrossStW >= cutY) {
       const n = Math.max(6, Math.floor(fft / 0.18));
       const half = Math.floor(n / 2);
-      const span = opts.transverse ? st.d : st.w;
+      // El largo del vuelo depende de la ORIENTACIÓN de la caja: si es más
+      // profunda que ancha, el vuelo corre en Y (se ve en B-B'); si no, en X.
+      const runsAlongY = st.d >= st.w;
+      // Sólo se dibuja el vuelo en el corte que lo contiene de verdad (el
+      // otro corte ve la caja en corto: peldaños comprimidos = escalera espiga).
+      if (runsAlongY !== opts.transverse) {
+        // Corte perpendicular al vuelo: sólo se rotula la caja (sin peldaños).
+        out.push({ t: "T", l: "TEXTOS", x: Math.min(W - 0.6, along0 + 0.3), y: fft / 2, h: 0.12, s: "ESCALERA" });
+      } else {
+      const span = runsAlongY ? st.d : st.w;
       const maxRun = Math.max(0.8, Math.min(span, W - along0 - 0.05));
       const run = Math.min(maxRun, n * 0.26 + 0.75);
       const landLen = Math.min(0.90, run * 0.26);
@@ -211,6 +220,7 @@ export function sectionPrimitives(plan: FloorPlan, opts: { transverse?: boolean 
       }
       out.push({ t: "L", l: "MOBILIARIO", x1: along0, y1: 0.95, x2: along0 + run, y2: fft + 0.05, thin: true });
       out.push({ t: "T", l: "TEXTOS", x: Math.min(W - 0.6, lx0 + landLen / 2), y: ly - 0.22, h: 0.12, s: "DESCANSO" });
+      }
     }
   }
 
