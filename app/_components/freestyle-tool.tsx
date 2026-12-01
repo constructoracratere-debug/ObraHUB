@@ -149,12 +149,108 @@ export function FreestyleTool() {
   const [err, setErr] = useState<string | null>(null);
   const [tab2d, setTab2d] = useState<"planta" | "frontal" | "lateral" | "uniones">("frontal");
   const [city, setCity] = useState<ColombianCity>("Bogotá");
+  const [overrides, setOverrides] = useState<Record<string, { qty?: number; unitCop?: number; source?: string; verified?: boolean }>>({});
+  const [priceMsg, setPriceMsg] = useState<string | null>(null);
 
   const ifcText = useMemo(() => freestyleToIfc(model), [model]);
   const check = useMemo(() => checkFreestyle(model), [model]);
   const takeoff = useMemo(() => freestyleTakeoff(model), [model]);
-  const budget = useMemo(() => quoteFreestyle(takeoff, city), [takeoff, city]);
+  const baseBudget = useMemo(() => quoteFreestyle(takeoff, city), [takeoff, city]);
+  const budget = useMemo(() => {
+    const rows = baseBudget.rows.map((r) => {
+      const ov = overrides[r.item];
+      const qty = ov?.qty ?? r.qty;
+      const unitCop = ov?.unitCop ?? r.unitCop;
+      return {
+        ...r,
+        qty,
+        unitCop,
+        subtotalCop: Math.round(qty * unitCop),
+        source: ov?.source ?? r.source,
+        verified: ov?.verified ?? false,
+      };
+    });
+    const directCop = rows.reduce((s, r) => s + r.subtotalCop, 0);
+    const adminCop = Math.round(directCop * 0.10);
+    const imprevCop = Math.round(directCop * 0.03);
+    const utilCop = Math.round(directCop * 0.10);
+    const ivaUtilCop = Math.round(utilCop * 0.19);
+    return { ...baseBudget, rows, directCop, adminCop, imprevCop, utilCop, ivaUtilCop, totalCop: directCop + adminCop + imprevCop + utilCop + ivaUtilCop };
+  }, [baseBudget, overrides]);
   const proj = useMemo(() => freestyleProjections(model), [model]);
+
+  const applyOfficialList = (items: Array<{ description: string; totalCop: number; source: string }>, label: string) => {
+    let matched = 0;
+    const next = { ...overrides };
+    for (const r of baseBudget.rows) {
+      const words = r.item.toLowerCase().split(/\s+/).filter((w) => w.length > 3);
+      const hit = items.find((it) => {
+        const d = it.description.toLowerCase();
+        return words.some((w) => d.includes(w));
+      });
+      if (hit) {
+        next[r.item] = { ...next[r.item], unitCop: hit.totalCop, source: hit.source, verified: true };
+        matched++;
+      }
+    }
+    setOverrides(next);
+    setPriceMsg(`${label}: ${matched}/${baseBudget.rows.length} ítems actualizados con fuente verificada.`);
+  };
+
+  const onSyncDatosGov = async () => {
+    setPriceMsg("Consultando datos.gov.co (ae7u-y7m2)…");
+    try {
+      const r = await fetch("/api/prices/official?q=concreto&limit=60");
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || "Error consultando datos.gov.co");
+      applyOfficialList(data.items ?? [], "datos.gov.co");
+    } catch (e) {
+      setPriceMsg(e instanceof Error ? e.message : "Error consultando datos.gov.co");
+    }
+  };
+
+  const onUploadPriceList = async (file: File | null) => {
+    if (!file) return;
+    setPriceMsg(`Importando ${file.name}…`);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("sourceLabel", file.name);
+      const r = await fetch("/api/prices/official", { method: "POST", body: fd });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || "Error importando archivo");
+      applyOfficialList(data.items ?? [], file.name);
+    } catch (e) {
+      setPriceMsg(e instanceof Error ? e.message : "Error importando");
+    }
+  };
+
+  const onExportOfficialXlsx = async () => {
+    const r = await fetch("/api/budgets/official-export", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        projectName: model.name,
+        city,
+        normNotes: check.findings.slice(0, 6).map((f) => `[${f.severity.toUpperCase()}] ${f.norm} — ${f.target}: ${f.metric}`),
+        rows: budget.rows.map((row) => ({
+          category: row.category,
+          item: row.item,
+          unit: row.unit,
+          qty: row.qty,
+          unitCop: row.unitCop,
+          source: row.source,
+          verified: row.verified,
+        })),
+      }),
+    });
+    if (!r.ok) return;
+    const blob = await r.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${model.name.replace(/[^a-zA-Z0-9_-]+/g, "_")}_Presupuesto_5D.xlsx`;
+    a.click();
+  };
 
   const onGenerate = async (iterate: boolean) => {
     if (!prompt.trim() && !imageDataUrl) return;
@@ -252,28 +348,59 @@ export function FreestyleTool() {
             )}
           </div>
 
-          {/* Takeoff + Estimación referencial (sin fuente verificada aún) */}
-          <div className="max-h-44 overflow-auto rounded-lg bg-[#060b16] p-2 text-[10.5px]">
-            <div className="mb-1.5 flex items-center justify-between gap-2">
-              <p className="font-bold text-slate-200">⚠️ Estimación referencial ({budget.city} · sin fuente verificada)</p>
-              <select
-                value={city}
-                onChange={(e) => setCity(e.target.value as ColombianCity)}
-                className="rounded bg-white/[0.08] px-1.5 py-0.5 text-[10px] text-emerald-200 outline-none"
-              >
-                {COLOMBIAN_CITIES.map((c) => <option key={c} value={c} className="bg-[#0a1224]">{c}</option>)}
-              </select>
+          {/* Takeoff + Presupuesto 5D editable + fuentes oficiales + export Excel */}
+          <div className="max-h-52 overflow-auto rounded-lg bg-[#060b16] p-2 text-[10.5px]">
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5">
+              <p className="font-bold text-slate-200">
+                💰 5D Costos ({budget.rows.filter((r) => r.verified).length}/{budget.rows.length} verificados)
+              </p>
+              <div className="flex flex-wrap items-center gap-1">
+                <select
+                  value={city}
+                  onChange={(e) => setCity(e.target.value as ColombianCity)}
+                  className="rounded bg-white/[0.08] px-1.5 py-0.5 text-[10px] text-emerald-200 outline-none"
+                >
+                  {COLOMBIAN_CITIES.map((c) => <option key={c} value={c} className="bg-[#0a1224]">{c}</option>)}
+                </select>
+                <button type="button" onClick={onSyncDatosGov} className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[9.5px] font-semibold text-sky-200 hover:bg-sky-500/30">
+                  🏛️ datos.gov.co
+                </button>
+                <label className="cursor-pointer rounded bg-white/[0.08] px-1.5 py-0.5 text-[9.5px] font-semibold text-slate-200 hover:bg-white/15">
+                  📂 CSV/XLSX
+                  <input type="file" accept=".csv,.xlsx" className="hidden" onChange={(e) => onUploadPriceList(e.target.files?.[0] ?? null)} />
+                </label>
+                <button type="button" onClick={onExportOfficialXlsx} className="rounded bg-emerald-500/25 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-200 hover:bg-emerald-500/35">
+                  📊 Excel Oficial
+                </button>
+              </div>
             </div>
-            <div className="space-y-0.5">
+            {priceMsg && <p className="mb-1 text-[9.5px] text-sky-300">{priceMsg}</p>}
+            <div className="space-y-1">
               {budget.rows.map((r, i) => (
-                <div key={i} className="flex justify-between gap-2 text-slate-300" title={r.source}>
-                  <span className="truncate">{r.item} ({r.qty} {r.unit})</span>
-                  <span className="shrink-0 font-mono text-emerald-300">${r.subtotalCop.toLocaleString("es-CO")}</span>
+                <div key={i} className="flex items-center justify-between gap-1.5 text-slate-300" title={r.source}>
+                  <span className="min-w-0 flex-1 truncate">
+                    <span className={r.verified ? "text-emerald-400" : "text-amber-400"}>{r.verified ? "✓" : "~"}</span> {r.item}
+                  </span>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={r.qty}
+                    onChange={(e) => setOverrides((o) => ({ ...o, [r.item]: { ...o[r.item], qty: Math.max(0, Number(e.target.value) || 0) } }))}
+                    className="w-14 rounded bg-white/[0.06] px-1 py-0.5 text-right font-mono text-[10px] text-slate-100 outline-none"
+                  />
+                  <span className="w-7 text-[9.5px] text-slate-400">{r.unit}</span>
+                  <input
+                    type="number"
+                    step="500"
+                    value={r.unitCop}
+                    onChange={(e) => setOverrides((o) => ({ ...o, [r.item]: { ...o[r.item], unitCop: Math.max(0, Number(e.target.value) || 0), source: "Editado por usuario", verified: true } }))}
+                    className="w-20 rounded bg-white/[0.06] px-1 py-0.5 text-right font-mono text-[10px] text-emerald-200 outline-none"
+                  />
                 </div>
               ))}
             </div>
             <div className="mt-1.5 flex items-center justify-between border-t border-white/10 pt-1 text-[11px] font-bold text-amber-200">
-              <span>Total c/ AIU + IVA ({budget.regionFactor.toFixed(2)}×)</span>
+              <span>Total c/ AIU + IVA ({budget.city})</span>
               <span className="font-mono">${budget.totalCop.toLocaleString("es-CO")} COP</span>
             </div>
           </div>
