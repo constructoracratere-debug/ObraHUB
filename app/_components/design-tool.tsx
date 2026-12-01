@@ -1082,8 +1082,33 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
                 </div>
               </div>
             ) : view === "planta" ? <PlanSvg plan={plan} onlyLevel={levelView} onEdit={applyPlan} />
-            : view === "corte" ? <PrimsSvg prims={sectionPrimitives(plan)} title="Cortes" />
-            : view === "fachadas" ? <PrimsSvg prims={(["sur", "oeste", "este", "norte"] as const).flatMap((side) => facadePrimitives(plan, side))} title="Fachadas" />
+            : view === "corte" ? (() => {
+                const shift = (ps: Prim[], dx: number, dy: number): Prim[] => ps.map((p) =>
+                  p.t === "L" ? { ...p, x1: p.x1 + dx, y1: p.y1 + dy, x2: p.x2 + dx, y2: p.y2 + dy }
+                  : { ...p, x: p.x + dx, y: p.y + dy }
+                );
+                const dy = -(plan.levels * plan.floorToFloor + 4.8);
+                return <PrimsSvg prims={[...sectionPrimitives(plan), ...shift(sectionPrimitives(plan, { transverse: true }), 0, dy)]} title="Cortes A-A' y B-B'" />;
+              })()
+            : view === "fachadas" ? (() => {
+                const shift = (ps: Prim[], dx: number, dy: number): Prim[] => ps.map((p) =>
+                  p.t === "L" ? { ...p, x1: p.x1 + dx, y1: p.y1 + dy, x2: p.x2 + dx, y2: p.y2 + dy }
+                  : { ...p, x: p.x + dx, y: p.y + dy }
+                );
+                const dx = Math.max(plan.outline.width, plan.outline.depth) + 4.5;
+                const dy = -(plan.levels * plan.floorToFloor + 4.8);
+                return (
+                  <PrimsSvg
+                    prims={[
+                      ...facadePrimitives(plan, "sur"),
+                      ...shift(facadePrimitives(plan, "norte"), dx, 0),
+                      ...shift(facadePrimitives(plan, "oeste"), 0, dy),
+                      ...shift(facadePrimitives(plan, "este"), dx, dy),
+                    ]}
+                    title="4 Fachadas (Sur · Norte · Oeste · Este)"
+                  />
+                );
+              })()
             : view === "pasaporte" ? <PassportPanel plan={plan} />
             : view === "lamina" ? (
               <div className="absolute inset-0 flex snap-x snap-mandatory gap-3 overflow-x-auto bg-[#070d1a] p-3">
