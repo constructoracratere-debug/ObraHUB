@@ -828,6 +828,7 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
         {drawer === "estudio" && (
         <div className="absolute inset-y-0 left-0 z-30 flex w-[88%] max-w-sm flex-col gap-3 overflow-y-auto border-r border-white/[0.1] bg-[#070d1a]/95 p-3 backdrop-blur-xl lg:w-80">
           <StagePanel
+            skill={skill}
             stage={stage}
             prompt={prompt} setPrompt={setPrompt}
             location={location} setLocation={setLocation}
@@ -1312,6 +1313,7 @@ type Review = {
 } | null;
 
 function StagePanel(props: {
+  skill: 1 | 2;
   stage: Stage; prompt: string; setPrompt: (v: string) => void;
   location: string; setLocation: (v: string) => void;
   siteMemo: SiteMemo | null; plan: FloorPlan | null;
@@ -1344,20 +1346,32 @@ function StagePanel(props: {
             value={props.prompt}
             onChange={(e) => props.setPrompt(e.target.value)}
             rows={4}
-            placeholder="Describe tu casa en mampostería confinada (NSR-10 Título E): 1 o 2 pisos, alcobas, baños, espacios sociales…"
+            placeholder={
+              props.skill === 2
+                ? "Describe la casa tipo de tu conjunto en masa (≤ 1,900 m² totales, sin STI, NSR-10 Título E): área por casa, 1 o 2 pisos, altura libre 2.80 m sin dinteles innecesarios…"
+                : "Describe tu casa en mampostería confinada (NSR-10 Título E): 1 o 2 pisos, alcobas, baños, espacios sociales…"
+            }
             className="mt-1 w-full resize-none rounded-lg border border-white/10 bg-[#0a1120] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:border-blue-500/50 focus:outline-none"
           />
           <div className="mt-2 flex flex-wrap gap-1.5">
-            {EXAMPLES_SKILL1.map((ex) => (
+            {(props.skill === 2 ? [
+              "Conjunto en masa 1,872 m² (24 casas tipo 78 m² · 2 pisos · sin STI): mampostería confinada NSR-10 Título E, altura libre 2.80 m sin dinteles innecesarios, sala-comedor, cocina, 3 alcobas, 2 baños, patio",
+              "Conjunto en masa 1,824 m² (19 casas tipo 96 m² · 2 pisos · sin STI): mampostería confinada H-10, altura libre 2.80 m, garaje, sala-comedor amplio, cocina abierta, 3 alcobas, estudio, 2 baños",
+              "Conjunto VIS en serie 1,860 m² (30 casas tipo 62 m² · 1 piso · sin STI): mampostería confinada NSR-10 Título E, altura 2.75 m sin dientes innecesarios, 2 alcobas, baño, cocina-ropas, fácil ampliación",
+              "Conjunto campestre 1,840 m² (16 casas tipo 115 m² · 2 pisos · sin STI): mampostería confinada, altura libre 2.85 m, terraza, 3 alcobas con baño principal, cocina abierta, lavandería",
+              "Etapa 1 urbanización 1,890 m² (21 casas tipo 90 m² · 2 pisos · sin STI): módulo repetitivo económico en mampostería confinada Título E, vanos limpios hasta viga de amarre, 3 alcobas, 2 baños",
+            ] : EXAMPLES_SKILL1).map((ex) => (
               <button key={ex} type="button" onClick={() => props.setPrompt(ex)}
                 title={ex}
                 className="rounded-full bg-white/[0.05] px-2.5 py-1 text-[10px] text-slate-400 transition hover:bg-emerald-500/15 hover:text-emerald-200">
-                {ex.length > 48 ? ex.slice(0, 48) + "…" : ex}
+                {ex.length > 52 ? ex.slice(0, 52) + "…" : ex}
               </button>
             ))}
           </div>
           <p className="mt-1.5 text-[9px] text-slate-600">
-            Todos los ejemplos son mampostería confinada NSR-10 Título E (1 o 2 pisos) — cambia la distribución de espacios a tu gusto.
+            {props.skill === 2
+              ? "Ejemplos optimizados para conjuntos en masa ≤ 1,900 m² (mampostería confinada NSR-10 Título E, exentos de STI, alturas ≥ 2.75 m)."
+              : "Todos los ejemplos son mampostería confinada NSR-10 Título E (1 o 2 pisos) — cambia la distribución de espacios a tu gusto."}
           </p>
           <RunButton onClick={onRun} running={running} label="Investigar sitio (POT, clima, materiales)" />
         </>
