@@ -895,7 +895,7 @@ export function AppShell({ profile }: { profile: { full_name?: string | null; pr
         const parsed = JSON.parse(stored) as Array<{ question: string; answer: string; timestamp: string }>;
         setChatHistory(parsed);
         // Auto-open the panel if there's existing history
-        if (parsed.length > 0) setShowHistoryPanel(true);
+        // Mantener Historial colapsado por defecto para dar aire al Centro de Control.
       }
     } catch {
       // non-critical
@@ -2327,6 +2327,62 @@ export function AppShell({ profile }: { profile: { full_name?: string | null; pr
                       Construction OS · Hecho en Colombia, diseñado para Latinoamérica
                     </div>
 
+                    {/* 3 accesos directos "Empieza en 1 clic" */}
+                    <div className="mb-6 grid grid-cols-1 gap-3 text-left sm:grid-cols-3">
+                      {([
+                        {
+                          icon: "🌿",
+                          badge: "Skill 0.0",
+                          title: "Freestyle Estructural",
+                          desc: "Umbrales, paraderos, kioskos en Guadua · Timber · Steel",
+                          cls: "from-amber-500/15 to-amber-500/[0.03] border-amber-400/25 hover:border-amber-400/50",
+                          onClick: () => {
+                            const slug = continuePoint?.slug ?? portfolio[0]?.slug;
+                            if (slug) { try { localStorage.setItem(`obrahub-skill-${slug}`, "0"); } catch {} openProject(slug); openTool("diseno"); }
+                            else { setShowCreateProject(true); setProjectError(null); }
+                          },
+                        },
+                        {
+                          icon: "🏡",
+                          badge: "Skill 1 · NSR-10",
+                          title: "Casa 1–2 pisos IA",
+                          desc: "Mampostería confinada E.3: 2D + 3D IFC + Presupuesto",
+                          cls: "from-emerald-500/15 to-emerald-500/[0.03] border-emerald-400/25 hover:border-emerald-400/50",
+                          onClick: () => {
+                            const slug = continuePoint?.slug ?? portfolio[0]?.slug;
+                            if (slug) { try { localStorage.setItem(`obrahub-skill-${slug}`, "1"); } catch {} openProject(slug); openTool("diseno"); }
+                            else { setShowCreateProject(true); setProjectError(null); }
+                          },
+                        },
+                        {
+                          icon: "📦",
+                          badge: "3D Kit BIM",
+                          title: "Subir mi IFC / 2D",
+                          desc: "Arranca desde tus planos y dispara 4D, 5D, 6D y 7D",
+                          cls: "from-blue-500/15 to-indigo-500/[0.03] border-blue-400/25 hover:border-blue-400/50",
+                          onClick: () => {
+                            const slug = continuePoint?.slug ?? portfolio[0]?.slug;
+                            if (slug) { openProject(slug); openTool("kit"); }
+                            else { setShowCreateProject(true); setProjectError(null); }
+                          },
+                        },
+                      ] as const).map((card) => (
+                        <button
+                          key={card.title}
+                          type="button"
+                          onClick={card.onClick}
+                          className={`group rounded-2xl border bg-gradient-to-br p-4 text-left transition-all duration-200 hover:-translate-y-0.5 ${card.cls}`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-xl">{card.icon}</span>
+                            <span className="rounded-full bg-white/[0.08] px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-wider text-slate-200">{card.badge}</span>
+                          </div>
+                          <p className="mt-2.5 text-sm font-bold text-white">{card.title}</p>
+                          <p className="mt-0.5 text-[11px] leading-snug text-slate-300/80">{card.desc}</p>
+                        </button>
+                      ))}
+                    </div>
+
                     {portfolio.length > 0 && (
             <div className="mb-10 rounded-3xl border border-white/[0.08] bg-gradient-to-br from-blue-500/[0.08] via-[#0a1224] to-emerald-500/[0.06] p-5 text-left shadow-2xl shadow-black/40 sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-4">
@@ -2369,6 +2425,24 @@ export function AppShell({ profile }: { profile: { full_name?: string | null; pr
                     📔 Bitácora hoy
                   </button>
                 </div>
+              </div>
+              {/* Barra horizontal interactiva 1D → 7D BIM */}
+              <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-white/[0.06] pt-3.5">
+                {BIM_DIMENSIONS.map((d) => (
+                  <button
+                    key={d.dim}
+                    type="button"
+                    onClick={() => {
+                      const target = continuePoint?.slug ?? portfolio[0]?.slug;
+                      if (target) { openProject(target); openTool(d.tools[0]); }
+                    }}
+                    title={d.hint}
+                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[10.5px] font-bold ring-1 transition hover:brightness-125 ${d.badge}`}
+                  >
+                    <span>{d.dim}</span>
+                    <span className="font-medium opacity-85">{d.title.split(" ")[0].replace(",", "")}</span>
+                  </button>
+                ))}
               </div>
               {portfolio.length === 0 && !isLoadingProjects && (
                 <div className="mt-4 rounded-2xl border border-blue-500/25 bg-blue-500/[0.06] p-5 text-left">
@@ -2414,13 +2488,25 @@ export function AppShell({ profile }: { profile: { full_name?: string | null; pr
                       className="group relative overflow-hidden rounded-2xl border border-white/[0.1] bg-gradient-to-b from-white/[0.05] to-white/[0.015] p-4 text-left shadow-lg shadow-black/25 transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-400/40 hover:from-blue-500/[0.1] hover:to-emerald-500/[0.04]"
                     >
                       <div className="flex items-center gap-3.5">
-                        <svg viewBox="0 0 64 64" className="h-14 w-14 shrink-0 -rotate-90">
-                          <circle cx="32" cy="32" r={R} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="6" />
-                          <circle cx="32" cy="32" r={R} fill="none" stroke={ring} strokeWidth="6" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={off} />
-                        </svg>
+                        {c.progress > 0 ? (
+                          <svg viewBox="0 0 64 64" className="h-14 w-14 shrink-0 -rotate-90">
+                            <circle cx="32" cy="32" r={R} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="6" />
+                            <circle cx="32" cy="32" r={R} fill="none" stroke={ring} strokeWidth="6" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={off} />
+                          </svg>
+                        ) : (
+                          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-blue-400/25 bg-blue-500/10 text-2xl">
+                            🏗️
+                          </div>
+                        )}
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-bold text-white group-hover:text-blue-200">{c.name}</p>
-                          <p className={`mt-0.5 text-lg font-extrabold ${spiCls}`}>{c.progress}%{c.spi != null && <span className="ml-2 text-xs">SPI {c.spi}</span>}</p>
+                          {c.progress > 0 ? (
+                            <p className={`mt-0.5 text-lg font-extrabold ${spiCls}`}>{c.progress}%{c.spi != null && <span className="ml-2 text-xs">SPI {c.spi}</span>}</p>
+                          ) : (
+                            <p className="mt-0.5 text-xs font-semibold text-emerald-300">
+                              {c.tasksTotal === 0 ? "Siguiente: 2D Diseño IA →" : "Siguiente: 4D Cronograma →"}
+                            </p>
+                          )}
                           <p className="text-[10.5px] text-slate-400">{c.tasksTotal} tareas{c.daysSinceBitacora != null ? ` · bitácora hace ${c.daysSinceBitacora}d` : " · listo para iniciar"}</p>
                         </div>
                       </div>
