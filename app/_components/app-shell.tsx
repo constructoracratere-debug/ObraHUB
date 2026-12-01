@@ -2328,21 +2328,36 @@ export function AppShell({ profile }: { profile: { full_name?: string | null; pr
                     </div>
 
                     {portfolio.length > 0 && (
-            <div className="mb-12">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-blue-400/80">
-                Tus proyectos — salud de un vistazo
-              </p>
-              <div className="mt-4 flex flex-wrap gap-2">
-                {continuePoint && (
+            <div className="mb-10 rounded-3xl border border-white/[0.08] bg-gradient-to-br from-blue-500/[0.08] via-[#0a1224] to-emerald-500/[0.06] p-5 text-left shadow-2xl shadow-black/40 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <p className="text-[10.5px] font-bold uppercase tracking-[0.2em] text-emerald-300">
+                    Centro de Control · 1D → 7D BIM
+                  </p>
+                  <h2 className="mt-1 text-xl font-bold tracking-tight text-white sm:text-2xl">
+                    Tus proyectos de un vistazo
+                  </h2>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    Entra a cualquier obra para seguir el flujo guiado desde Plan (1D) hasta Mantenimiento (7D).
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    onClick={() => { openProject(continuePoint.slug); openTool(continuePoint.tool); }}
-                    className="rounded-xl border border-blue-500/25 bg-blue-500/10 px-4 py-2.5 text-xs font-semibold text-blue-200 transition hover:bg-blue-500/20"
+                    onClick={() => { setShowCreateProject(true); setProjectError(null); }}
+                    className="rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-lg shadow-blue-950/50 transition hover:brightness-110"
                   >
-                    ↩ Continuar: {continuePoint.label}
+                    + Nuevo Proyecto
                   </button>
-                )}
-                {portfolio.length > 0 && (
+                  {continuePoint && (
+                    <button
+                      type="button"
+                      onClick={() => { openProject(continuePoint.slug); openTool(continuePoint.tool); }}
+                      className="rounded-xl border border-emerald-400/30 bg-emerald-500/15 px-4 py-2.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25"
+                    >
+                      ↩ Continuar: {continuePoint.label}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -2351,9 +2366,9 @@ export function AppShell({ profile }: { profile: { full_name?: string | null; pr
                     }}
                     className="rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-semibold text-white shadow-lg shadow-rose-950/40 transition hover:bg-rose-500"
                   >
-                    📔 Registrar bitácora de hoy
+                    📔 Bitácora hoy
                   </button>
-                )}
+                </div>
               </div>
               {portfolio.length === 0 && !isLoadingProjects && (
                 <div className="mt-4 rounded-2xl border border-blue-500/25 bg-blue-500/[0.06] p-5 text-left">
@@ -2370,50 +2385,53 @@ export function AppShell({ profile }: { profile: { full_name?: string | null; pr
                 </div>
               )}
               {portfolioSummary && portfolioSummary.projects > 0 && (
-                <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
                   {[
-                    ["Proyectos activos", String(portfolioSummary.projects), "text-white"],
-                    ["SPI promedio", portfolioSummary.avgSpi != null ? portfolioSummary.avgSpi.toFixed(2) : "—", portfolioSummary.avgSpi == null ? "text-slate-300" : portfolioSummary.avgSpi >= 1 ? "text-emerald-300" : portfolioSummary.avgSpi >= 0.9 ? "text-amber-300" : "text-red-300"],
-                    ["Alertas", `${portfolioSummary.alerts}`, portfolioSummary.critical > 0 ? "text-red-300" : "text-slate-300"],
-                    ["Cartera (BAC)", portfolioSummary.bacTotal > 0 ? `$${(portfolioSummary.bacTotal / 1e6).toFixed(1)}M` : "—", "text-amber-300"],
-                    ["Bitácora ≥3d", `${portfolioSummary.stale}`, portfolioSummary.stale > 0 ? "text-amber-300" : "text-slate-300"],
-                  ].map(([label, value, cls]) => (
-                    <div key={label} className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2.5">
-                      <p className="truncate text-[10px] uppercase tracking-wide text-slate-500">{label}</p>
-                      <p className={`mt-0.5 text-lg font-bold ${cls}`}>{value}</p>
+                    ["🏗️ Proyectos activos", String(portfolioSummary.projects), "text-white", "border-blue-500/25 bg-blue-500/[0.07]"],
+                    ["📈 SPI promedio", portfolioSummary.avgSpi != null ? portfolioSummary.avgSpi.toFixed(2) : "—", portfolioSummary.avgSpi == null ? "text-slate-300" : portfolioSummary.avgSpi >= 1 ? "text-emerald-300" : portfolioSummary.avgSpi >= 0.9 ? "text-amber-300" : "text-red-300", "border-emerald-500/25 bg-emerald-500/[0.07]"],
+                    ["🔔 Alertas", `${portfolioSummary.alerts}`, portfolioSummary.critical > 0 ? "text-red-300" : "text-slate-200", portfolioSummary.critical > 0 ? "border-rose-500/30 bg-rose-500/[0.08]" : "border-white/[0.08] bg-white/[0.03]"],
+                    ["💰 Cartera (BAC)", portfolioSummary.bacTotal > 0 ? `$${(portfolioSummary.bacTotal / 1e6).toFixed(1)}M` : "—", "text-amber-300", "border-amber-500/25 bg-amber-500/[0.07]"],
+                    ["📔 Bitácora ≥3d", `${portfolioSummary.stale}`, portfolioSummary.stale > 0 ? "text-amber-300" : "text-sky-200", "border-sky-500/25 bg-sky-500/[0.07]"],
+                  ].map(([label, value, cls, boxCls]) => (
+                    <div key={label} className={`rounded-2xl border px-3.5 py-3 ${boxCls}`}>
+                      <p className="truncate text-[10px] font-semibold uppercase tracking-wide text-slate-300/80">{label}</p>
+                      <p className={`mt-1 text-xl font-extrabold tracking-tight ${cls}`}>{value}</p>
                     </div>
                   ))}
                 </div>
               )}
-              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {portfolio.map((c) => {
                   const R = 26, C = 2 * Math.PI * R;
                   const off = C * (1 - Math.min(100, Math.max(0, c.progress)) / 100);
-                  const spiCls = c.spi == null ? "text-slate-400" : c.spi >= 1 ? "text-emerald-300" : c.spi >= 0.9 ? "text-amber-300" : "text-red-300";
-                  const ring = c.progress >= 70 ? "#34d399" : c.progress >= 30 ? "#38bdf8" : "#64748b";
+                  const spiCls = c.spi == null ? "text-slate-300" : c.spi >= 1 ? "text-emerald-300" : c.spi >= 0.9 ? "text-amber-300" : "text-red-300";
+                  const ring = c.progress >= 70 ? "#34d399" : c.progress >= 30 ? "#38bdf8" : "#60a5fa";
                   return (
                     <button
                       key={c.slug}
                       type="button"
                       onClick={() => openProject(c.slug)}
-                      className="group rounded-2xl border border-white/[0.06] bg-white/[0.02] p-4 text-left transition hover:border-blue-500/30 hover:bg-blue-500/[0.04]"
+                      className="group relative overflow-hidden rounded-2xl border border-white/[0.1] bg-gradient-to-b from-white/[0.05] to-white/[0.015] p-4 text-left shadow-lg shadow-black/25 transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-400/40 hover:from-blue-500/[0.1] hover:to-emerald-500/[0.04]"
                     >
-                      <div className="flex items-center gap-3">
-                        <svg viewBox="0 0 64 64" className="h-16 w-16 shrink-0 -rotate-90">
+                      <div className="flex items-center gap-3.5">
+                        <svg viewBox="0 0 64 64" className="h-14 w-14 shrink-0 -rotate-90">
                           <circle cx="32" cy="32" r={R} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="6" />
                           <circle cx="32" cy="32" r={R} fill="none" stroke={ring} strokeWidth="6" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={off} />
                         </svg>
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-semibold text-white group-hover:text-blue-200">{c.name}</p>
-                          <p className={`mt-0.5 text-lg font-bold ${spiCls}`}>{c.progress}%{c.spi != null && <span className="ml-2 text-xs">SPI {c.spi}</span>}</p>
-                          <p className="text-[10px] text-slate-500">{c.tasksTotal} tareas{c.daysSinceBitacora != null ? ` · bitácora hace ${c.daysSinceBitacora}d` : " · sin bitácora"}</p>
+                          <p className="truncate text-sm font-bold text-white group-hover:text-blue-200">{c.name}</p>
+                          <p className={`mt-0.5 text-lg font-extrabold ${spiCls}`}>{c.progress}%{c.spi != null && <span className="ml-2 text-xs">SPI {c.spi}</span>}</p>
+                          <p className="text-[10.5px] text-slate-400">{c.tasksTotal} tareas{c.daysSinceBitacora != null ? ` · bitácora hace ${c.daysSinceBitacora}d` : " · listo para iniciar"}</p>
                         </div>
                       </div>
-                      <div className="mt-3 flex flex-wrap items-center gap-2">
-                        {c.critical > 0 && <span className="rounded-full border border-red-500/30 bg-red-500/10 px-2 py-0.5 text-[10px] font-semibold text-red-300">🔴 {c.critical} críticas</span>}
-                        {c.alerts > c.critical && <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-300">🟡 {c.alerts - c.critical}</span>}
-                        {c.nextMilestone && <span className="truncate rounded-full border border-white/[0.08] px-2 py-0.5 text-[10px] text-slate-400">🗓 {c.nextMilestone.date}</span>}
-                        {c.alerts === 0 && !c.nextMilestone && <span className="text-[10px] text-slate-600">Sin alertas</span>}
+                      <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/[0.06] pt-2.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {c.critical > 0 && <span className="rounded-full border border-red-500/30 bg-red-500/15 px-2 py-0.5 text-[10px] font-semibold text-red-300">🔴 {c.critical} críticas</span>}
+                          {c.alerts > c.critical && <span className="rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[10px] text-amber-300">🟡 {c.alerts - c.critical}</span>}
+                          {c.nextMilestone && <span className="truncate rounded-full border border-white/[0.1] bg-white/[0.04] px-2 py-0.5 text-[10px] text-slate-300">🗓 {c.nextMilestone.date}</span>}
+                          {c.alerts === 0 && !c.nextMilestone && <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300">● Al día</span>}
+                        </div>
+                        <span className="shrink-0 text-[11px] font-bold text-blue-300 transition group-hover:translate-x-0.5">Abrir 1D→7D →</span>
                       </div>
                     </button>
                   );

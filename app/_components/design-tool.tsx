@@ -237,6 +237,26 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
   // Vista del centro: planta, corte, fachadas o LÁMINA completa.
   const [skill, setSkill] = useState<1 | 2>(1);
   const [freestyleOpen, setFreestyleOpen] = useState(false);
+
+  // Persistir skill elegido por proyecto
+  useEffect(() => {
+    if (!projectSlug) return;
+    try {
+      const saved = localStorage.getItem(`obrahub-skill-${projectSlug}`);
+      if (saved === "0") setFreestyleOpen(true);
+      else if (saved === "2") { setFreestyleOpen(false); setSkill(2); }
+      else if (saved === "1") { setFreestyleOpen(false); setSkill(1); }
+    } catch { /* ignore */ }
+  }, [projectSlug]);
+
+  const onChangeSkill = (val: "0" | "1" | "2") => {
+    if (plan && ((val === "0" && !freestyleOpen) || (val !== "0" && freestyleOpen))) {
+      if (!window.confirm("Ya tienes un diseño en curso en este proyecto. ¿Seguro que quieres cambiar de Skill?")) return;
+    }
+    if (projectSlug) { try { localStorage.setItem(`obrahub-skill-${projectSlug}`, val); } catch { /* ignore */ } }
+    if (val === "0") { setFreestyleOpen(true); }
+    else { setFreestyleOpen(false); setSkill(val === "2" ? 2 : 1); }
+  };
   const [view, setView] = useState<"planta" | "corte" | "fachadas" | "lamina" | "pasaporte" | "split" | "three" | "conocimiento">("split");
   // 🖨️ Vista previa de IMPRESIÓN B/N: curaduría imprime en láser blanco y
   // negro — así se ve si el plano sobrevive la fotocopiadora.
@@ -740,22 +760,19 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
                   ? "🎯 SKILL 1 · CASAS DE 1–2 PISOS · NSR-10 TÍTULO E — MAMPOSTERÍA CONFINADA (E.3) · BAHAREQUE ENCEMENTADO (E.4)"
                   : "🏙️ SKILL 2 · VIVIENDA VIS 5–20 PISOS · NSR-10 TÍTULO C (PÓRTICOS RC) / TÍTULO F (ACERO)"}
         </p>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <button type="button" onClick={() => setFreestyleOpen((v) => !v)}
-            className={`rounded-full px-3 py-1 text-[9px] font-bold ring-1 transition ${freestyleOpen ? "bg-amber-500/25 text-amber-200 ring-amber-400/40" : "bg-amber-500/15 text-amber-200 ring-amber-400/30 hover:bg-amber-500/25"}`}>
-            {freestyleOpen ? "🏡 Volver a Skill 1/2" : "🌿 Skill 0.0 Freestyle (Guadua·Timber·Steel)"}
-          </button>
-          {!freestyleOpen && (skill === 1 ? (
-            <button type="button" onClick={() => setSkill(2)}
-              className="hidden rounded-full bg-blue-500/15 px-3 py-1 text-[9px] font-bold text-blue-200 ring-1 ring-blue-400/30 transition hover:bg-blue-500/25 md:inline-flex">
-              🏙️ Cambiar a Skill 2 (VIS 5–20 pisos) →
-            </button>
-          ) : (
-            <button type="button" onClick={() => setSkill(1)}
-              className="hidden rounded-full bg-emerald-500/15 px-3 py-1 text-[9px] font-bold text-emerald-200 ring-1 ring-emerald-400/30 transition hover:bg-emerald-500/25 md:inline-flex">
-              🏡 Volver a Skill 1 (casas 1–2 pisos) →
-            </button>
-          ))}
+        <div className="flex shrink-0 items-center gap-2">
+          <label className="flex items-center gap-1.5 text-[10px] font-semibold text-slate-400">
+            <span>Skill:</span>
+            <select
+              value={freestyleOpen ? "0" : String(skill)}
+              onChange={(e) => onChangeSkill(e.target.value as "0" | "1" | "2")}
+              className="rounded-lg border border-white/15 bg-[#0a1224] px-2.5 py-1 text-[10.5px] font-bold text-emerald-200 outline-none focus:border-emerald-400/50"
+            >
+              <option value="1">🎯 Skill 1 · Casas 1–2 pisos (NSR-10 Título E)</option>
+              <option value="2">🏙️ Skill 2 · VIS 5–20 pisos (Título C / F)</option>
+              <option value="0">🌿 Skill 0.0 · Freestyle (Guadua · Timber · Steel)</option>
+            </select>
+          </label>
         </div>
       </div>
       {freestyleOpen ? (
