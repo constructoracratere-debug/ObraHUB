@@ -4,7 +4,7 @@
 import { execSync } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
-execSync("npx tsc lib/design/ifc.ts lib/design/schema.ts lib/design/materials.ts lib/design/symbols.ts lib/design/views.ts lib/design/validate.ts --outDir .tmp-ifc --module commonjs --target es2020 --skipLibCheck --esModuleInterop", { stdio: "inherit" });
+execSync("npx tsc lib/design/ifc.ts lib/design/schema.ts lib/design/materials.ts lib/design/materials3d.ts lib/design/symbols.ts lib/design/views.ts lib/design/validate.ts lib/design/knowledge.ts lib/design/geometry.ts lib/design/plumbing.ts --outDir .tmp-ifc --module commonjs --target es2020 --skipLibCheck --esModuleInterop", { stdio: "inherit" });
 const req = createRequire(import.meta.url);
 const { planToIfc } = req(path.join(process.cwd(), ".tmp-ifc", "ifc.js"));
 const { sanitizeFloorPlan } = req(path.join(process.cwd(), ".tmp-ifc", "schema.js"));
@@ -253,6 +253,38 @@ if (process.env.SKIP_IFCOPENSHELL !== "1") {
       const { writeFileSync } = await import("node:fs");
       const dir = path.join(process.cwd(), ".tmp-ifc");
       writeFileSync(path.join(dir, "zcheck.ifc"), ifc, "utf8");
+      // ── SEGUNDO MODELO: mampostería confinada CON red hidrosanitaria ──────
+      // El plan base no lleva hidráulica ni DAL, así que el validador de schema
+      // NO veía sus entidades (24 errores de IfcReinforcingBar DAL pasaban en
+      // verde). Este plan los incluye: tubería + DAL + zmien-together.
+      const mepPlan = sanitizeFloorPlan({
+        ...plan,
+        name: "MEP RAS",
+        levels: 1,
+        structure: { system: "mamposteria_confinada", justification: "NSR-10 Título E", axes: [] },
+        hydro: {
+          notes: "RAS",
+          points: [
+            { kind: "sanitario", room: plan.rooms[0].name, x: plan.outline.width - 1.2, y: 0.6, level: 0 },
+            { kind: "lavamanos", room: plan.rooms[0].name, x: plan.outline.width - 2.0, y: 0.6, level: 0 },
+            { kind: "lavaplatos", room: plan.rooms[1].name, x: 1.0, y: 0.6, level: 0 },
+          ],
+        },
+      });
+      const mepIfc = planToIfc(mepPlan);
+      writeFileSync(path.join(dir, "mepcheck.ifc"), mepIfc, "utf8");
+      const nPipes = (mepIfc.match(/IFCPIPESEGMENT\(/g) ?? []).length;
+      const nFittings = (mepIfc.match(/IFCPIPEFITTING\(/g) ?? []).length;
+      check(`red hidrosanitaria REAL en IFC: ${nPipes} tubos (IFCPIPESEGMENT) + ${nFittings} acoples (IFCPIPEFITTING)`, nPipes > 0 && nFittings > 0);
+      // Verificador RAS determinístico sobre la red generada.
+      {
+        const { buildPlumbingNetwork, checkRas } = req(path.join(process.cwd(), ".tmp-ifc", "plumbing.js"));
+        const net = buildPlumbingNetwork(mepPlan, 0);
+        const findings = checkRas(net, mepPlan.hydro.points);
+        const bad = findings.filter((x) => !x.ok);
+        check(`RAS Título B/J: ${findings.filter((x) => x.ok).length}/${findings.length} reglas cumplidas (conectividad · Ø acometida ≥13mm · Ø salida ≥100mm · pendiente ≥2% · registro)`, bad.length === 0);
+        for (const b of bad) check(`  RAS ✗ ${b.rule}: ${b.measured}`, false);
+      }
       // Suite completa de QA IFC: schema validate + GUID encoder vs referencia
       // + unicidad (archivo y entre archivos) + espacial + vanos + unidades.
       try {

@@ -18,6 +18,7 @@ import { WALL_ASSEMBLIES, CONCRETE, MEP_BLOCKS, MATERIALS } from "./materials";
 import { mat3d, wallMatOf, roofMatOf, furnitureMatOf } from "./materials3d";
 import { furniture3D } from "./symbols";
 import { structureOf, chainPerimeter } from "./geometry";
+import { buildPlumbingNetwork, type Pipe, type Fitting } from "./plumbing";
 
 type Line = string;
 
@@ -779,7 +780,9 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
           const dal = horiz
             ? member(profileC(`DAL${dalN}`, 0.0064), w.x1, w.y1, z, "x", len, `DALx:${dalN}`)
             : member(profileC(`DAL${dalN}`, 0.0064), w.x1, w.y1, z, "y", len, `DALy:${dalN}`);
-          part(dal, "IFCREINFORCINGBAR", `DAL Ø1/4" N${lvl + 1} @${DAL_H}m — NSR-10 E.3.2`, dalMatName, `$,${f(0.0127)},$,${f(len)},.MAIN.,$`);
+          // IfcReinforcingBar (IFC4, 10 atributos): …,$,SteelGrade,NominalDiameter,$,BarLength,PredefinedType,$
+          // Antes faltaba SteelGrade y el diámetro caía en su lugar → 24 errores de schema.
+          part(dal, "IFCREINFORCINGBAR", `DAL Ø1/4" N${lvl + 1} @${DAL_H}m — NSR-10 E.3.2`, dalMatName, `$,'A615-G60',${f(0.0127)},$,${f(len)},.MAIN.,$`);
           dalN++;
         }
       }
@@ -1197,6 +1200,52 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
       if (p.level !== lvl) continue;
       const b = MEP_BLOCKS[p.kind] ?? MEP_BLOCKS.punto_hidraulico;
       mep(p.x, p.y, b.z, b.w, b.d, b.h, `[HIDROSANITARIO] ${b.kind} — ${p.room} (RAS)`, pvcMat, `HY${p.x},${p.y},${lvl},${p.kind}`, p.kind);
+    }
+
+    // ── 🚰 RED HIDROSANITARIA (RAS): tuberías, acoples y registro ──────────
+    // Antes había aparatos sueltos sin NINGÚN tubo. La red viene del motor
+    // determinístico (lib/design/plumbing.ts) y aquí sólo se emite a IFC con
+    // clases MEP reales: IFCPIPESEGMENT (tubo) · IFCPIPEFITTING (acople) ·
+    // IFCPIPEFITTING .USERDEFINED 'REGISTRO' (caja de inspección RAS Título J).
+    const net = buildPlumbingNetwork(plan, lvl);
+    if (net.stats.pipes > 0) {
+      const matPresion = material("Tubería PVC presión");
+      const matSanitario = material("Tubería PVC sanitario");
+      const matAcp = material("Acople PVC");
+      const pipeProfile = (dia: number) => profileC(`TUB${Math.round(dia * 1000)}`, dia);
+      const emitPipe = (q: Pipe) => {
+        const [x1, y1, z1] = q.from, [x2, y2, z2] = q.to;
+        const solid = memberDiag(pipeProfile(q.dia), x1, y1, z1, x2, y2, z2, `TUB:${q.id}:${lvl}`);
+        styled(solid, q.kind === "alimentacion" ? "Tubería PVC presión" : "Tubería PVC sanitario");
+        const prd = shapeRep(solid, `TUBR:${q.id}:${lvl}`);
+        const pl = ent(`TUBPL:${q.id}:${lvl}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
+        const prod = id();
+        const label =
+          q.kind === "alimentacion" ? "Alimentación agua potable"
+          : q.kind === "desague" ? "Desagüe sanitario"
+          : "Ventilación sanitaria";
+        lines.push(`#${prod}= IFCPIPESEGMENT('${guid(`TUB${q.id}${lvl}`)}',#${owner},'${esc(`${label} Ø${Math.round(q.dia * 1000)}mm ${q.fixture ? `— ${q.fixture}` : ""}`)}',$,$,#${pl},#${prd},$,.USERDEFINED.,'PVC');`);
+        relAssoc(prod, q.kind === "alimentacion" ? matPresion : matSanitario, `TUBM${q.id}${lvl}`);
+        qto(prod, [["L", "Longitud", Math.hypot(x2 - x1, y2 - y1, z2 - z1)]], `QTUB${q.id}${lvl}`);
+        products.push(prod);
+      };
+      const emitFitting = (ft: Fitting) => {
+        const [x, y, z] = ft.at;
+        const s = Math.max(ft.dia * 1.6, 0.03);
+        const solid = ft.kind === "registro"
+          ? solidBox(x, y, z - 0.25, 0.45, 0.45, 0.50, "x")   // caja de inspección 45×45×50
+          : solidBox(x, y, z - s / 2, s, s, s, "x");            // cuerpo del acople
+        styled(solid, ft.kind === "registro" ? MATERIALS.concreto : "Acople PVC");
+        const prd = shapeRep(solid, `FIT:${ft.id}:${lvl}`);
+        const pl = ent(`FITPL:${ft.id}:${lvl}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
+        const prod = id();
+        const nm: Record<string, string> = { codo90: "Codo 90°", tee: "Tee", collar: "Collar de derivación", sifon: "Sifón", registro: "Registro de inspección", acometida: "Acometida domiciliaria" };
+        lines.push(`#${prod}= IFCPIPEFITTING('${guid(`FIT${ft.id}${lvl}`)}',#${owner},'${esc(`${nm[ft.kind]} Ø${Math.round(ft.dia * 1000)}mm ${ft.source === "RAS" ? "(RAS)" : ""}`)}',$,$,#${pl},#${prd},$,.USERDEFINED.,'${ft.kind.toUpperCase()}');`);
+        relAssoc(prod, ft.kind === "registro" ? material(MATERIALS.concreto) : matAcp, `FITM${ft.id}${lvl}`);
+        products.push(prod);
+      };
+      for (const q of net.pipes) emitPipe(q);
+      for (const ft of net.fittings) emitFitting(ft);
     }
 
     // Mobiliario BIM (mismo anclaje que el 2D — la planta amueblada y el
