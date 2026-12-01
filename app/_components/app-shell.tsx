@@ -664,6 +664,8 @@ export function AppShell({ profile }: { profile: { full_name?: string | null; pr
   const [lastProvider, setLastProvider] = useState<string | null>(null);
   const [chatHistory, setChatHistory] = useState<Array<{ question: string; answer: string; timestamp: string }>>([]);
   const [showHistoryPanel, setShowHistoryPanel] = useState(false);
+  const [pendingStart, setPendingStart] = useState<{ skill?: "0" | "1" | "2"; tool: ToolId } | null>(null);
+  const mainScrollRef = useRef<HTMLDivElement>(null);
   const [memories, setMemories] = useState<Memory[]>([]);
   const [showMemory, setShowMemory] = useState(false);
   const [newMemory, setNewMemory] = useState("");
@@ -806,6 +808,9 @@ export function AppShell({ profile }: { profile: { full_name?: string | null; pr
   const activeProject = projects.find((project) => project.slug === activeProjectSlug);
   const activeFolder = folderPath.length > 0 ? folderPath[folderPath.length - 1] : null;
   const showHero = messages.length === 0 && !activeProjectSlug;
+  useEffect(() => {
+    if (showHero) mainScrollRef.current?.scrollTo({ top: 0 });
+  }, [showHero]);
   const selectorDocs = documents.filter((d) => d.country === selectorCountry);
 
   // Scope label for the normativa UI — reflects what the user actually
@@ -974,6 +979,13 @@ export function AppShell({ profile }: { profile: { full_name?: string | null; pr
       setSelectedTemplateFolders([...FOLDER_TEMPLATE]);
       setShowCreateProject(false);
       openProject(project.slug);
+      if (pendingStart) {
+        if (pendingStart.skill) {
+          try { localStorage.setItem(`obrahub-skill-${project.slug}`, pendingStart.skill); } catch { /* ignore */ }
+        }
+        openTool(pendingStart.tool);
+        setPendingStart(null);
+      }
     } catch (err) {
       setProjectError(
         err instanceof Error ? err.message : "Error al crear el proyecto",
@@ -2297,7 +2309,7 @@ export function AppShell({ profile }: { profile: { full_name?: string | null; pr
         </header>
 
         <main className="flex min-h-0 flex-1 flex-col">
-          <div className="flex-1 overflow-y-auto">
+          <div ref={mainScrollRef} className="flex-1 overflow-y-auto">
             <div
               className={`mx-auto flex w-full flex-col ${
                 showHero
@@ -2337,9 +2349,9 @@ export function AppShell({ profile }: { profile: { full_name?: string | null; pr
                           desc: "Umbrales, paraderos, kioskos en Guadua · Timber · Steel",
                           cls: "from-amber-500/15 to-amber-500/[0.03] border-amber-400/25 hover:border-amber-400/50",
                           onClick: () => {
-                            const slug = continuePoint?.slug ?? portfolio[0]?.slug;
-                            if (slug) { try { localStorage.setItem(`obrahub-skill-${slug}`, "0"); } catch {} openProject(slug); openTool("diseno"); }
-                            else { setShowCreateProject(true); setProjectError(null); }
+                            setPendingStart({ skill: "0", tool: "diseno" });
+                            setShowCreateProject(true);
+                            setProjectError(null);
                           },
                         },
                         {
@@ -2349,9 +2361,9 @@ export function AppShell({ profile }: { profile: { full_name?: string | null; pr
                           desc: "Mampostería confinada E.3: 2D + 3D IFC + Presupuesto",
                           cls: "from-emerald-500/15 to-emerald-500/[0.03] border-emerald-400/25 hover:border-emerald-400/50",
                           onClick: () => {
-                            const slug = continuePoint?.slug ?? portfolio[0]?.slug;
-                            if (slug) { try { localStorage.setItem(`obrahub-skill-${slug}`, "1"); } catch {} openProject(slug); openTool("diseno"); }
-                            else { setShowCreateProject(true); setProjectError(null); }
+                            setPendingStart({ skill: "1", tool: "diseno" });
+                            setShowCreateProject(true);
+                            setProjectError(null);
                           },
                         },
                         {
@@ -2361,9 +2373,9 @@ export function AppShell({ profile }: { profile: { full_name?: string | null; pr
                           desc: "Arranca desde tus planos y dispara 4D, 5D, 6D y 7D",
                           cls: "from-blue-500/15 to-indigo-500/[0.03] border-blue-400/25 hover:border-blue-400/50",
                           onClick: () => {
-                            const slug = continuePoint?.slug ?? portfolio[0]?.slug;
-                            if (slug) { openProject(slug); openTool("kit"); }
-                            else { setShowCreateProject(true); setProjectError(null); }
+                            setPendingStart({ tool: "kit" });
+                            setShowCreateProject(true);
+                            setProjectError(null);
                           },
                         },
                       ] as const).map((card) => (
