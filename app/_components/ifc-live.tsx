@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { IfcAPI, IFCCOLUMN, IFCBEAM, IFCSLAB, IFCFOOTING, IFCWALLSTANDARDCASE, IFCWINDOW, IFCFURNISHINGELEMENT, IFCPLATE, IFCMEMBER, IFCDISCRETEACCESSORY, IFCBUILDINGELEMENTPART, IFCMECHANICALFASTENER, IFCREINFORCINGBAR, IFCCOVERING, IFCFLOWTERMINAL, IFCFLOWSEGMENT, IFCDISTRIBUTIONELEMENT } from "web-ifc";
+import { IfcAPI, IFCCOLUMN, IFCBEAM, IFCSLAB, IFCFOOTING, IFCWALLSTANDARDCASE, IFCWINDOW, IFCFURNISHINGELEMENT, IFCPLATE, IFCMEMBER, IFCDISCRETEACCESSORY, IFCBUILDINGELEMENTPART, IFCMECHANICALFASTENER, IFCREINFORCINGBAR, IFCCOVERING, IFCFLOWTERMINAL, IFCFLOWSEGMENT, IFCDISTRIBUTIONELEMENT, IFCSTAIRFLIGHT } from "web-ifc";
 import type { FloorPlan } from "@/lib/design/schema";
 import { planToIfc } from "@/lib/design/ifc";
 import { mat3d, wallMatOf, roofMatOf, furnitureMatOf, type Mat3D } from "@/lib/design/materials3d";
@@ -35,7 +35,7 @@ const catOf = (tId: number, name: string): ParteCat => {
   if (/pañete|repello|mortero|estuco|pintura|estuc/i.test(n)) return "cerramiento";
   // Por TIPO de entidad IFC — TODO lo estructural:
   if (tId === IFCCOLUMN || tId === IFCBEAM || tId === IFCFOOTING ||
-      tId === IFCPLATE || tId === IFCMEMBER ||
+      tId === IFCSTAIRFLIGHT || tId === IFCPLATE || tId === IFCMEMBER ||
       tId === IFCDISCRETEACCESSORY || tId === IFCBUILDINGELEMENTPART ||
       tId === IFCMECHANICALFASTENER) return "estructura";
   // MEP: tableros y cajas
@@ -84,8 +84,8 @@ export function IfcLive({ plan, mode = "all" }: { plan: FloorPlan; mode?: "all" 
     const system = plan.structure?.system ?? "concreto";
     // Muros = mampostería o bahareque según sistema
     if (tId === IFCWALLSTANDARDCASE) return mat3d(wallMatOf(system, /interior|divisi/i.test(name) ? "int" : "ext"));
-    // Columnas/vigas/zapatas de CONFINAMIENTO o pórtico = CONCRETO
-    if (tId === IFCCOLUMN || tId === IFCBEAM || tId === IFCFOOTING) return mat3d(MATERIALS.concreto);
+    // Columnas/vigas/zapatas/escaleras de CONFINAMIENTO o pórtico = CONCRETO
+    if (tId === IFCCOLUMN || tId === IFCBEAM || tId === IFCFOOTING || tId === IFCSTAIRFLIGHT) return mat3d(MATERIALS.concreto);
     // Acero estructural: pletinas, riostras, pernos, refuerzo
     if (tId === IFCPLATE || tId === IFCMEMBER || tId === IFCMECHANICALFASTENER || tId === IFCREINFORCINGBAR) return mat3d(MATERIALS.acero);
     // Ventanas = vidrio
@@ -492,9 +492,10 @@ export function IfcLive({ plan, mode = "all" }: { plan: FloorPlan; mode?: "all" 
         return;
       }
     }
-    // salir de ladrillo: restaurar visibilidad de muros
+    // salir de ladrillo: restaurar visibilidad — PERO ocultar armadura fuera de
+    // su vista (1,500+ barras invisibles mantienen Estructura/Realista livianos).
     if (scene?.ladrillo) { scene.ladrillo.visible = false; }
-    for (const it of store ?? []) it.mesh.visible = true;
+    for (const it of store ?? []) it.mesh.visible = it.cat !== "armadura" || view === "armadura";
     if (root) root.visible = true;
     if (!store) return;
     for (const it of store) {
@@ -659,15 +660,17 @@ export function IfcLive({ plan, mode = "all" }: { plan: FloorPlan; mode?: "all" 
           let name = "";
           try { name = String((api as any).GetLine(mid, mesh.expressID)?.Name ?? ""); } catch { /* */ }
           const look = lookOf(tId, name);
-          const isStruct = tId === IFCCOLUMN || tId === IFCBEAM || tId === IFCFOOTING || /excavaci/i.test(name);
+          const cat = catOf(tId, name);
+          const isStruct = tId === IFCCOLUMN || tId === IFCBEAM || tId === IFCFOOTING || tId === IFCSTAIRFLIGHT || /excavaci/i.test(name);
           const ghost = !isStruct && tId !== IFCWINDOW; // rayos X: envolvente fantasma, estructura+MEP+vidrio sólidos
-          const m3 = new THREE.Mesh(bg, materialFor(look, ghost, viewRef.current === "capas" ? "realista" : viewRef.current, catOf(tId, name)));
+          const m3 = new THREE.Mesh(bg, materialFor(look, ghost, viewRef.current === "capas" ? "realista" : viewRef.current, cat));
+          m3.visible = cat !== "armadura" || viewRef.current === "armadura";
           m3.castShadow = viewRef.current === "realista" && !ghost;
           m3.receiveShadow = viewRef.current === "realista";
           m3.matrixAutoUpdate = false;
           m3.matrix.fromArray(g0.flatTransformation); // mundo Y-up directo (sin giro extra)
           root.add(m3);
-          store.push({ mesh: m3, look, ghost, cat: catOf(tId, name), tId });
+          store.push({ mesh: m3, look, ghost, cat, tId });
         });
         // Encuadre automático al tamaño del modelo (el espejo z no afecta el bbox).
         // ANTI-EDIFICIO-EN EL-AIRE: las mallas usan matrixAutoUpdate=false —

@@ -929,6 +929,53 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
     products.push(slab);
     }
 
+    // ── ESCALERAS EN CONCRETO + ARMADURA (NSR-10 K.3.8 / C.7) ──────────────
+    // Cada cuarto tipo "escalera" lleva vaciado monolítico por peldaño
+    // (garganta 15cm + contrahuella ~17.5cm) y su acero longitudinal diagonal
+    // Ø1/2" + transversal Ø3/8" estrictamente dentro del concreto.
+    for (const sr of plan.rooms.filter((r) => r.level === lvl && r.type === "escalera")) {
+      const alongY = sr.depth >= sr.width;
+      const runLen = Math.max(0.8, (alongY ? sr.depth : sr.width) - 0.12);
+      const stairW = Math.max(0.8, (alongY ? sr.width : sr.depth) - 0.12);
+      const nSteps = Math.max(8, Math.min(18, Math.round(fft / 0.175)));
+      const riser = fft / nSteps;
+      const tread = runLen / nSteps;
+      const waist = 0.15;
+      const x0 = sr.x + 0.06, y0 = sr.y + 0.06;
+      for (let i = 0; i < nSteps; i++) {
+        const zBot = Math.max(0, i * riser - waist);
+        const zTop = (i + 1) * riser;
+        const hStep = zTop - zBot;
+        const sx = alongY ? x0 + stairW / 2 : x0 + (i + 0.5) * tread;
+        const sy = alongY ? y0 + (i + 0.5) * tread : y0 + stairW / 2;
+        const sw = alongY ? stairW : tread;
+        const sd = alongY ? tread : stairW;
+        const stepSolid = solidBox(sx, sy, zBot, sw, sd, hStep, "x");
+        part(stepSolid, "IFCSTAIRFLIGHT", `Escalera concreto N${lvl + 1} peldaño ${i + 1}/${nSteps}`, MATERIALS.concreto, `$,1,1,${f(riser)},${f(tread)},.STRAIGHT.`);
+      }
+      // Armadura de escalera: 4Ø1/2" longitudinales diagonales en la garganta + Ø3/8" transversales cada 2 peldaños
+      const cover = 0.05;
+      const nLong = 4;
+      for (let k = 0; k < nLong; k++) {
+        const frac = k / (nLong - 1);
+        const off = cover + frac * (stairW - 2 * cover);
+        const p1x = alongY ? x0 + off : x0 + cover;
+        const p1y = alongY ? y0 + cover : y0 + off;
+        const p2x = alongY ? x0 + off : x0 + runLen - cover;
+        const p2y = alongY ? y0 + runLen - cover : y0 + off;
+        const barSolid = memberDiag(profileC(`STB${lvl}`, 0.0127), p1x, p1y, 0.06, p2x, p2y, fft - 0.08, `STBL:${lvl}:${sr.name}:${k}`);
+        part(barSolid, "IFCREINFORCINGBAR", `Ø1/2" Escalera long ${k + 1} N${lvl + 1}`, MATERIALS.acero, `$,'A615-G60',${f(0.0127)},$,${f(Math.hypot(runLen, fft))},.MAIN.,$`);
+      }
+      for (let i = 1; i < nSteps; i += 2) {
+        const zBar = Math.max(0.05, i * riser - waist * 0.45);
+        if (alongY) {
+          rebar(x0 + cover, y0 + (i + 0.5) * tread, zBar, "x", stairW - 2 * cover, `Ø3/8" Escalera transv ${i} N${lvl + 1}`, 0.0048);
+        } else {
+          rebar(x0 + (i + 0.5) * tread, y0 + cover, zBar, "y", stairW - 2 * cover, `Ø3/8" Escalera transv ${i} N${lvl + 1}`, 0.0048);
+        }
+      }
+    }
+
     // Placa de piso nivel 0.
     if (lvl === 0 && FOUND) {
       const fs = solidBox(W / 2, D / 2, -0.1, W, D, 0.1, "x");

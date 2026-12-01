@@ -132,8 +132,8 @@ for (const r of badRebars.slice(0, 4)) console.log("   REBAR FLOTANTE:", fmt(r))
 // CONTENCIÓN ESTRICTA del acero (geometría REAL de web-ifc): cada barra debe
 // tener sus DOS extremos DENTRO de un anfitrión (columna, viga, zapata, muro,
 // losa, pañete) con tolerancia 2 cm. Una barra a medias fuera = alucinación.
-const BEAM = 753842376, FOOTING = 900683007, SLAB = 1529196076;
-const hosts = boxes.filter((b) => [COLUMN, BEAM, FOOTING, WALL, SLAB, COVERING].includes(b.type) && b.nGeom > 0);
+const BEAM = 753842376, FOOTING = 900683007, SLAB = 1529196076, STAIRFLIGHT = 4252922144;
+const hosts = boxes.filter((b) => [COLUMN, BEAM, FOOTING, WALL, SLAB, COVERING, STAIRFLIGHT].includes(b.type) && b.nGeom > 0);
 const TOL = 0.02;
 const axisEnds = (b) => {
   const c = [(b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2];
