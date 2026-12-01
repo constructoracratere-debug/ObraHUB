@@ -188,17 +188,29 @@ export function sectionPrimitives(plan: FloorPlan, opts: { transverse?: boolean 
     const acrossSt = opts.transverse ? st.x : st.y;
     const acrossStW = opts.transverse ? st.w : st.d;
     if (acrossSt <= cutY && acrossSt + acrossStW >= cutY) {
-      const n = Math.max(3, Math.floor(fft / 0.18));
+      const n = Math.max(6, Math.floor(fft / 0.18));
+      const half = Math.floor(n / 2);
       const span = opts.transverse ? st.d : st.w;
-      const maxRun = Math.max(0.4, Math.min(span, W - along0 - 0.05));
-      const run = Math.min(maxRun, n * 0.26);
-      for (let i = 0; i < n; i++) {
-        const x0 = along0 + (i * run) / n, y0 = (i * fft) / n;
-        out.push({ t: "L", l: "MOBILIARIO", x1: x0, y1: y0, x2: x0 + run / n, y2: y0 });                          // huella
-        out.push({ t: "L", l: "MOBILIARIO", x1: x0 + run / n, y1: y0, x2: x0 + run / n, y2: y0 + fft / n });      // contrahuella
+      const maxRun = Math.max(0.8, Math.min(span, W - along0 - 0.05));
+      const run = Math.min(maxRun, n * 0.26 + 0.75);
+      const landLen = Math.min(0.90, run * 0.26);
+      const stepW = (run - landLen) / n;
+      const stepH = fft / n;
+      for (let i = 0; i < half; i++) {
+        const x0 = along0 + i * stepW, y0 = i * stepH;
+        out.push({ t: "L", l: "MOBILIARIO", x1: x0, y1: y0, x2: x0 + stepW, y2: y0 });
+        out.push({ t: "L", l: "MOBILIARIO", x1: x0 + stepW, y1: y0, x2: x0 + stepW, y2: y0 + stepH });
       }
-      out.push({ t: "L", l: "MOBILIARIO", x1: along0, y1: 0.95, x2: along0 + run, y2: fft + 0.05, thin: true });  // pasamanos
-      out.push({ t: "T", l: "TEXTOS", x: Math.min(W - 0.6, along0 + run / 2), y: fft / 2, h: 0.14, s: "SUBE" });
+      // Descanso intermedio obligatorio (NSR-10 K.3.8.3)
+      const lx0 = along0 + half * stepW, ly = half * stepH;
+      out.push({ t: "L", l: "MOBILIARIO", x1: lx0, y1: ly, x2: lx0 + landLen, y2: ly });
+      for (let i = half; i < n; i++) {
+        const x0 = along0 + landLen + i * stepW, y0 = i * stepH;
+        out.push({ t: "L", l: "MOBILIARIO", x1: x0, y1: y0, x2: x0 + stepW, y2: y0 });
+        out.push({ t: "L", l: "MOBILIARIO", x1: x0 + stepW, y1: y0, x2: x0 + stepW, y2: y0 + stepH });
+      }
+      out.push({ t: "L", l: "MOBILIARIO", x1: along0, y1: 0.95, x2: along0 + run, y2: fft + 0.05, thin: true });
+      out.push({ t: "T", l: "TEXTOS", x: Math.min(W - 0.6, lx0 + landLen / 2), y: ly - 0.22, h: 0.12, s: "DESCANSO" });
     }
   }
 

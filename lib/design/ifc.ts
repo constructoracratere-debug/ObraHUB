@@ -983,48 +983,72 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
     products.push(slab);
     }
 
-    // ── ESCALERAS EN CONCRETO + ARMADURA (NSR-10 K.3.8 / C.7) ──────────────
-    // Solo en niveles inferiores (lvl < levels - 1): el último piso no sube al techo.
+    // ── ESCALERAS EN CONCRETO + DESCANSO + ARMADURA (NSR-10 K.3.8.3) ───────
+    // Solo en niveles inferiores (lvl < levels - 1): Tramo 1 → Descanso
+    // intermedio en fft/2 (IFCSLAB .LANDING.) → Tramo 2, con acero completo.
     for (const sr of lvl < levels - 1 ? plan.rooms.filter((r) => r.level === lvl && r.type === "escalera") : []) {
       const alongY = sr.depth >= sr.width;
-      const runLen = Math.max(0.8, (alongY ? sr.depth : sr.width) - 0.12);
-      const stairW = Math.max(0.8, (alongY ? sr.width : sr.depth) - 0.12);
-      const nSteps = Math.max(8, Math.min(18, Math.round(fft / 0.175)));
+      const runLen = Math.max(1.2, (alongY ? sr.depth : sr.width) - 0.12);
+      const stairW = Math.max(0.9, (alongY ? sr.width : sr.depth) - 0.12);
+      const nSteps = Math.max(10, Math.min(18, Math.round(fft / 0.175)));
+      const half = Math.floor(nSteps / 2);
       const riser = fft / nSteps;
-      const tread = runLen / nSteps;
+      const landingLen = Math.max(0.75, Math.min(1.05, runLen * 0.28));
+      const tread = (runLen - landingLen) / nSteps;
       const waist = 0.15;
       const x0 = sr.x + 0.06, y0 = sr.y + 0.06;
-      for (let i = 0; i < nSteps; i++) {
+
+      // Tramo 1 (0 .. half-1)
+      for (let i = 0; i < half; i++) {
         const zBot = Math.max(0, i * riser - waist);
         const zTop = (i + 1) * riser;
-        const hStep = zTop - zBot;
-        const sx = alongY ? x0 + stairW / 2 : x0 + (i + 0.5) * tread;
-        const sy = alongY ? y0 + (i + 0.5) * tread : y0 + stairW / 2;
+        const pos = (i + 0.5) * tread;
+        const sx = alongY ? x0 + stairW / 2 : x0 + pos;
+        const sy = alongY ? y0 + pos : y0 + stairW / 2;
         const sw = alongY ? stairW : tread;
         const sd = alongY ? tread : stairW;
-        const stepSolid = solidBox(sx, sy, zBot, sw, sd, hStep, "x");
-        part(stepSolid, "IFCSTAIRFLIGHT", `Escalera concreto N${lvl + 1} peldaño ${i + 1}/${nSteps}`, MATERIALS.concreto, `$,1,1,${f(riser)},${f(tread)},.STRAIGHT.`);
+        part(solidBox(sx, sy, zBot, sw, sd, zTop - zBot, "x"), "IFCSTAIRFLIGHT", `Escalera T1 N${lvl + 1} peldaño ${i + 1}/${nSteps}`, MATERIALS.concreto, `$,1,1,${f(riser)},${f(tread)},.STRAIGHT.`);
       }
-      // Armadura de escalera: 4Ø1/2" longitudinales diagonales en la garganta + Ø3/8" transversales cada 2 peldaños
+      // Descanso intermedio (NSR-10 K.3.8.3) en z = half * riser
+      const midZ = half * riser;
+      const landStart = half * tread;
+      const lx = alongY ? x0 + stairW / 2 : x0 + landStart + landingLen / 2;
+      const ly = alongY ? y0 + landStart + landingLen / 2 : y0 + stairW / 2;
+      const lw = alongY ? stairW : landingLen;
+      const ld = alongY ? landingLen : stairW;
+      part(solidBox(lx, ly, midZ - waist, lw, ld, waist, "x"), "IFCSLAB", `Descanso escalera N${lvl + 1} z=${f(midZ)}`, MATERIALS.concreto, "$,.LANDING.");
+
+      // Tramo 2 (half .. nSteps-1)
+      for (let i = half; i < nSteps; i++) {
+        const zBot = Math.max(0, i * riser - waist);
+        const zTop = (i + 1) * riser;
+        const pos = landingLen + (i + 0.5) * tread;
+        const sx = alongY ? x0 + stairW / 2 : x0 + pos;
+        const sy = alongY ? y0 + pos : y0 + stairW / 2;
+        const sw = alongY ? stairW : tread;
+        const sd = alongY ? tread : stairW;
+        part(solidBox(sx, sy, zBot, sw, sd, zTop - zBot, "x"), "IFCSTAIRFLIGHT", `Escalera T2 N${lvl + 1} peldaño ${i + 1}/${nSteps}`, MATERIALS.concreto, `$,1,1,${f(riser)},${f(tread)},.STRAIGHT.`);
+      }
+
+      // Armadura escalera: 4Ø1/2" longitudinales en Tramo 1, Descanso y Tramo 2 + Ø3/8" transversales
       const cover = 0.05;
       const nLong = 4;
       for (let k = 0; k < nLong; k++) {
         const frac = k / (nLong - 1);
         const off = cover + frac * (stairW - 2 * cover);
-        const p1x = alongY ? x0 + off : x0 + cover;
-        const p1y = alongY ? y0 + cover : y0 + off;
-        const p2x = alongY ? x0 + off : x0 + runLen - cover;
-        const p2y = alongY ? y0 + runLen - cover : y0 + off;
-        const barSolid = memberDiag(profileC(`STB${lvl}`, 0.0127), p1x, p1y, 0.06, p2x, p2y, fft - 0.08, `STBL:${lvl}:${sr.name}:${k}`);
-        part(barSolid, "IFCREINFORCINGBAR", `Ø1/2" Escalera long ${k + 1} N${lvl + 1}`, MATERIALS.acero, `$,'A615-G60',${f(0.0127)},$,${f(Math.hypot(runLen, fft))},.MAIN.,$`);
+        const pt = (alongPos: number): [number, number] => (alongY ? [x0 + off, y0 + alongPos] : [x0 + alongPos, y0 + off]);
+        const [a1x, a1y] = pt(cover);
+        const [a2x, a2y] = pt(landStart);
+        const [b1x, b1y] = pt(landStart + landingLen);
+        const [b2x, b2y] = pt(runLen - cover);
+        part(memberDiag(profileC(`STB1${lvl}`, 0.0127), a1x, a1y, 0.06, a2x, a2y, midZ - 0.06, `STBL1:${lvl}:${sr.name}:${k}`), "IFCREINFORCINGBAR", `Ø1/2" Escalera T1 ${k + 1} N${lvl + 1}`, MATERIALS.acero, `$,'A615-G60',${f(0.0127)},$,${f(Math.hypot(landStart, midZ))},.MAIN.,$`);
+        rebar(a2x, a2y, midZ - 0.06, alongY ? "y" : "x", landingLen, `Ø1/2" Descanso long ${k + 1} N${lvl + 1}`, 0.0064);
+        part(memberDiag(profileC(`STB2${lvl}`, 0.0127), b1x, b1y, midZ - 0.06, b2x, b2y, fft - 0.08, `STBL2:${lvl}:${sr.name}:${k}`), "IFCREINFORCINGBAR", `Ø1/2" Escalera T2 ${k + 1} N${lvl + 1}`, MATERIALS.acero, `$,'A615-G60',${f(0.0127)},$,${f(Math.hypot(runLen - landStart - landingLen, fft - midZ))},.MAIN.,$`);
       }
-      for (let i = 1; i < nSteps; i += 2) {
-        const zBar = Math.max(0.05, i * riser - waist * 0.45);
-        if (alongY) {
-          rebar(x0 + cover, y0 + (i + 0.5) * tread, zBar, "x", stairW - 2 * cover, `Ø3/8" Escalera transv ${i} N${lvl + 1}`, 0.0048);
-        } else {
-          rebar(x0 + (i + 0.5) * tread, y0 + cover, zBar, "y", stairW - 2 * cover, `Ø3/8" Escalera transv ${i} N${lvl + 1}`, 0.0048);
-        }
+      // Acero transversal en descanso
+      for (let d = 0.15; d < landingLen - 0.1; d += 0.20) {
+        if (alongY) rebar(x0 + cover, y0 + landStart + d, midZ - 0.05, "x", stairW - 2 * cover, `Ø3/8" Descanso transv ${f(d)} N${lvl + 1}`, 0.0048);
+        else rebar(x0 + landStart + d, y0 + cover, midZ - 0.05, "y", stairW - 2 * cover, `Ø3/8" Descanso transv ${f(d)} N${lvl + 1}`, 0.0048);
       }
     }
 

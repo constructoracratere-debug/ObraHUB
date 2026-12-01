@@ -62,6 +62,12 @@ export const NSR10_TITULO_E_RULES: TitleERule[] = [
     requirement: "Diafragma rígido/semirrígido debidamente anclado a las vigas de amarre. Cubierta liviana cerchada anclada a la viga corona sin empujes laterales no confinados.",
     curaduriaCheck: "Detalle de anclaje de cubierta/losa a viga de amarre y ausencia de dinteles/dientes innecesarios.",
   },
+  {
+    section: "NSR-10 K.3.8.3",
+    topic: "Escaleras con descanso obligatorio",
+    requirement: "Toda escalera de entrepiso debe contar con contrahuella ≤ 0.18 m, huella ≥ 0.28 m y descanso intermedio lógico con ancho mínimo igual al del tramo, vaciado monolítico con armadura continua.",
+    curaduriaCheck: "Tramo 1 + Descanso intermedio (IFCSLAB .LANDING.) + Tramo 2 en cortes 2D y modelo 3D IFC.",
+  },
 ];
 
 export const MATERIAL_SPECS_TITULO_E = {
