@@ -81,6 +81,10 @@ const StructuralTool = dynamic(() => import("@/app/_components/structural-tool")
   ssr: false,
   loading: () => (<div className="flex items-center justify-center py-16"><p className="text-sm text-slate-500">Cargando calculista…</p></div>),
 });
+const MaintenanceTool = dynamic(() => import("@/app/_components/maintenance-tool").then((m) => m.MaintenanceTool), {
+  ssr: false,
+  loading: () => (<div className="flex items-center justify-center py-16"><p className="text-sm text-slate-500">Cargando manual 7D…</p></div>),
+});
 const KitTool = dynamic(() => import("@/app/_components/kit-tool").then((m) => m.KitTool), {
   ssr: false,
   loading: () => (<div className="flex items-center justify-center py-16"><p className="text-sm text-slate-500">Cargando kit…</p></div>),
@@ -129,7 +133,25 @@ const ACTIVE_FOLDER_KEY = "obrahub-active-folder";
 const ACTIVE_TOOL_KEY = "obrahub-active-tool";
 const CHAT_HISTORY_KEY = "obrahub-chat-history";
 
-type ToolId = "storage" | "normativa" | "costos" | "seguimiento" | "bitacora" | "control" | "diseno" | "pasaporte" | "kit" | "estructural";
+type ToolId = "storage" | "normativa" | "costos" | "seguimiento" | "bitacora" | "control" | "diseno" | "pasaporte" | "kit" | "estructural" | "mantenimiento";
+
+type BimDimGroup = {
+  dim: "1D" | "2D" | "3D" | "4D" | "5D" | "6D" | "7D";
+  title: string;
+  hint: string;
+  badge: string;
+  tools: ToolId[];
+};
+
+const BIM_DIMENSIONS: BimDimGroup[] = [
+  { dim: "1D", title: "Plan, Documentos y Normativa", hint: "Sube tus planos/contratos y consulta NSR-10, RETIE y RAS.", badge: "bg-slate-500/20 text-slate-200 ring-slate-400/30", tools: ["storage", "normativa"] },
+  { dim: "2D", title: "Diseño Arquitectónico y Estructural", hint: "Diseña con IA (Skill 0.0 Freestyle · Skill 1 Título E · Skill 2 VIS) y calcula estructura.", badge: "bg-blue-500/20 text-blue-200 ring-blue-400/30", tools: ["diseno", "estructural"] },
+  { dim: "3D", title: "Modelo BIM IFC y Cantidades", hint: "Centraliza tus 2D e IFC para extraer cantidades exactas y disparar todo el proyecto.", badge: "bg-indigo-500/20 text-indigo-200 ring-indigo-400/30", tools: ["kit"] },
+  { dim: "4D", title: "Tiempo y Programación", hint: "Diagrama Gantt profesional con ruta crítica (CPM), hitos y dependencias.", badge: "bg-purple-500/20 text-purple-200 ring-purple-400/30", tools: ["seguimiento"] },
+  { dim: "5D", title: "Costos, Compras y Ejecución en Campo", hint: "Presupuestos APU + compras, bitácora diaria con evidencia y control Curva S.", badge: "bg-amber-500/20 text-amber-200 ring-amber-400/30", tools: ["costos", "bitacora", "control"] },
+  { dim: "6D", title: "Sostenibilidad, CO₂ y Residuos", hint: "Huella embebida, circularidad de materiales y valor recuperable al desmontaje.", badge: "bg-emerald-500/20 text-emerald-200 ring-emerald-400/30", tools: ["pasaporte"] },
+  { dim: "7D", title: "Operación y Mantenimiento (Manual del Edificio)", hint: "Vida útil por material/equipo, cada cuántos años toca mantenimiento y seguimiento post-entrega.", badge: "bg-teal-500/20 text-teal-200 ring-teal-400/30", tools: ["mantenimiento"] },
+];
 
 type ToolDef = {
   id: ToolId;
@@ -220,6 +242,14 @@ const TOOLS: ToolDef[] = [
     icon: "🌱",
     available: true,
     gradient: "from-emerald-500/15 to-emerald-600/5",
+  },
+  {
+    id: "mantenimiento",
+    title: "Manual del Edificio (7D)",
+    description: "Vida útil por material/equipo, calendario de mantenimiento post-entrega, alertas y manual imprimible para el cliente.",
+    icon: "📘",
+    available: true,
+    gradient: "from-teal-500/15 to-teal-600/5",
   },
 ];
 
@@ -814,7 +844,8 @@ export function AppShell({ profile }: { profile: { full_name?: string | null; pr
     activeTool === "diseno" ||
     activeTool === "pasaporte" ||
     activeTool === "kit" ||
-    activeTool === "estructural";
+    activeTool === "estructural" ||
+    activeTool === "mantenimiento";
   const showComposer =
     !fullScreenTool &&
     (showHero || activeTool === "normativa" || messages.length > 0 || !!activeFolderId);
@@ -2271,7 +2302,7 @@ export function AppShell({ profile }: { profile: { full_name?: string | null; pr
               className={`mx-auto flex w-full flex-col ${
                 showHero
                   ? "max-w-5xl px-4 py-8 sm:px-6 sm:py-10"
-                  : activeTool === "diseno" || activeTool === "pasaporte" || activeTool === "kit"
+                  : activeTool === "diseno" || activeTool === "pasaporte" || activeTool === "kit" || activeTool === "mantenimiento"
                   // El Diseño IA es full-bleed: sin max-width de chat y con
                   // ALTURA DEFINIDA (h-full) — antes heredaba la columna de
                   // chat (max-w-3xl, altura por contenido) y su canvas
@@ -2541,46 +2572,49 @@ en Latinoamérica
                     </div>
                   </div>
 
-                  {/* Herramientas PRIMERO — es la acción primaria del proyecto.
-                      El panel de miembros queda debajo, compacto. */}
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                    {TOOLS.map((tool) => (
-                      <button
-                        key={tool.id}
-                        type="button"
-                        onClick={() => (tool.available ? openTool(tool.id) : null)}
-                        disabled={!tool.available}
-                        className={`group relative overflow-hidden rounded-2xl border border-white/[0.08] bg-gradient-to-b from-white/[0.03] to-transparent p-6 text-left transition-all duration-200 ${
-                          tool.available
-                            ? "hover:-translate-y-px hover:border-white/[0.16] hover:bg-white/[0.035] focus-visible:ring-2 focus-visible:ring-blue-400/50"
-                            : "cursor-not-allowed opacity-45"
-                        }`}
-                      >
-                        {/* Línea de acento superior — firma visual de la card */}
-                        <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-white/[0.05] text-[1.45rem] ring-1 ring-white/[0.08] transition duration-200 group-hover:bg-white/[0.09]">
-                          {tool.icon}
-                        </div>
-                        <h3 className="flex flex-wrap items-center gap-2 text-[13.5px] font-medium tracking-tight text-slate-100">
-                          {tool.title}
-                          {!tool.available && (
-                            <span className="rounded-full border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-widest text-amber-400">
-                              Pronto
+                  {/* Mapa guiado 1D → 7D BIM (claro desde el primer clic) */}
+                  <div className="space-y-4">
+                    {BIM_DIMENSIONS.map((grp) => {
+                      const grpTools = grp.tools.map((id) => TOOLS.find((t) => t.id === id)).filter((t): t is ToolDef => !!t);
+                      return (
+                        <div key={grp.dim} className="rounded-2xl border border-white/[0.07] bg-white/[0.015] p-4">
+                          <div className="mb-3 flex flex-wrap items-center gap-2.5">
+                            <span className={`inline-flex items-center rounded-lg px-2.5 py-1 text-xs font-extrabold tracking-wide ring-1 ${grp.badge}`}>
+                              {grp.dim}
                             </span>
-                          )}
-                        </h3>
-                        <p className="mt-1 min-h-[2.5rem] text-xs leading-relaxed text-slate-500">
-                          {tool.description}
-                        </p>
-                        {tool.available && (
-                          <span className="mt-4 inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 opacity-0 transition duration-200 group-hover:gap-2 group-hover:text-blue-300 group-hover:opacity-100">
-                            Abrir
-                            <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                              <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-                            </svg>
-                          </span>
-                        )}
-                      </button>
-                    ))}
+                            <div>
+                              <h3 className="text-sm font-semibold text-white">{grp.title}</h3>
+                              <p className="text-[11px] text-slate-400">{grp.hint}</p>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                            {grpTools.map((tool) => (
+                              <button
+                                key={tool.id}
+                                type="button"
+                                onClick={() => (tool.available ? openTool(tool.id) : null)}
+                                disabled={!tool.available}
+                                className={`group relative overflow-hidden rounded-xl border border-white/[0.08] bg-gradient-to-b from-white/[0.03] to-transparent p-4 text-left transition-all duration-200 ${
+                                  tool.available
+                                    ? "hover:-translate-y-px hover:border-white/[0.18] hover:bg-white/[0.04]"
+                                    : "cursor-not-allowed opacity-45"
+                                }`}
+                              >
+                                <div className="mb-2.5 flex items-center gap-2.5">
+                                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-lg ring-1 ring-white/[0.08]">
+                                    {tool.icon}
+                                  </div>
+                                  <span className="text-[13px] font-semibold text-slate-100">{tool.title}</span>
+                                </div>
+                                <p className="text-[11.5px] leading-relaxed text-slate-400">
+                                  {tool.description}
+                                </p>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
 
                   <details className="group mt-8 rounded-2xl border border-white/[0.06] bg-white/[0.02] p-4 open:pb-5">
@@ -3020,6 +3054,8 @@ en Latinoamérica
                 <KitTool projectSlug={activeProjectSlug ?? undefined} onNavigate={(t) => setActiveTool(t as ToolId)} />
               ) : activeTool === "estructural" ? (
                 <StructuralTool onOpenDesign={() => setActiveTool("diseno")} />
+              ) : activeTool === "mantenimiento" ? (
+                <MaintenanceTool projectSlug={activeProjectSlug ?? "proyecto"} projectName={activeProject?.name ?? ""} />
               ) : activeTool === "seguimiento" ? (
                 activeProjectSlug ? (
                   <GanttTool
