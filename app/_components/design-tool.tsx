@@ -1375,9 +1375,59 @@ function StagePanel(props: {
             )}
           </div>
           {props.siteMemo && (
-            <p className="mt-2 rounded-lg bg-cyan-500/[0.08] p-2 text-[10px] leading-relaxed text-cyan-200">
-              📍 Ficha activa: {props.siteMemo.city ?? "—"} · clima {props.siteMemo.climate?.slice(0, 60) ?? "—"}…
-            </p>
+            <div className="mt-2 overflow-hidden rounded-xl border border-blue-500/25 bg-blue-500/[0.04]">
+              <p className="bg-blue-500/[0.08] px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-blue-200">
+                🧭 Ficha de sitio — TODO lo que el urbanista encontró
+              </p>
+              <div className="space-y-1.5 px-3 py-2.5 text-[10.5px] leading-relaxed">
+                <div className="flex gap-2">
+                  <span className="min-w-14 shrink-0 text-slate-500">Ciudad:</span>
+                  <span className="text-slate-200">{props.siteMemo.city ?? "—"}{props.siteMemo.department ? ` (${props.siteMemo.department})` : ""}</span>
+                </div>
+                <div className="flex gap-2">
+                  <span className="min-w-14 shrink-0 text-slate-500">Clima:</span>
+                  <span className="text-slate-200">{props.siteMemo.climate ?? "—"}</span>
+                </div>
+                <div className="flex gap-2">
+                  <span className="min-w-14 shrink-0 text-slate-500">Vientos:</span>
+                  <span className="font-semibold text-blue-200">{props.siteMemo.wind ?? "—"}</span>
+                </div>
+                {props.siteMemo.potNotes ? (
+                <div className="flex gap-2">
+                  <span className="min-w-14 shrink-0 text-slate-500">POT:</span>
+                  <span className="text-slate-300">{props.siteMemo.potNotes}</span>
+                </div>
+                ) : null}
+                {props.siteMemo.risks?.length ? (
+                <div className="flex gap-2">
+                  <span className="min-w-14 shrink-0 text-slate-500">Amenazas:</span>
+                  <span className="text-amber-200">{props.siteMemo.risks.join(" · ")}</span>
+                </div>
+                ) : null}
+                {props.siteMemo.localMaterials?.length ? (
+                <div className="flex gap-2">
+                  <span className="min-w-14 shrink-0 text-slate-500">Materiales:</span>
+                  <span className="text-emerald-200/80">{props.siteMemo.localMaterials.join(" · ")}</span>
+                </div>
+                ) : null}
+                {props.siteMemo.localMethods?.length ? (
+                <div className="flex gap-2">
+                  <span className="min-w-14 shrink-0 text-slate-500">Métodos:</span>
+                  <span className="text-emerald-200/80">{props.siteMemo.localMethods.join(" · ")}</span>
+                </div>
+                ) : null}
+                {props.siteMemo.designDirectives?.length ? (
+                <div className="border-t border-blue-500/15 pt-1.5">
+                  <span className="text-slate-500">Directrices para el arquitecto:</span>
+                  <ul className="mt-0.5 space-y-0.5">
+                    {props.siteMemo.designDirectives.map((d, i) => (
+                      <li key={i} className="text-emerald-200">· {d}</li>
+                    ))}
+                  </ul>
+                </div>
+                ) : null}
+              </div>
+            </div>
           )}
           <RunButton onClick={onRun} running={running} label="Bocetar planta arquitectónica" />
         </>
