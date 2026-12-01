@@ -661,9 +661,19 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
           for (let off = -meshLen / 2; off <= meshLen / 2 + 0.01; off += 0.20) {
             rebar(x + off, y - meshLen / 2, -1.50 + meshCover + 0.05, "y", meshLen, `Malla Zap Ø3/8" Y (${f(x)},${f(y)}) x=${f(off)}`, 0.0048);
           }
-          // 4Ø1/2" del pedestal que sube a NPT
-          for (const [dx, dy] of [[-0.08, -0.08], [0.08, -0.08], [-0.08, 0.08], [0.08, 0.08]] as Array<[number, number]>) {
-            rebar(x + dx, y + dy, -1.50 + zapT, "z", 1.50 - zapT, `Ø1/2" Pedestal (${f(x)},${f(y)})${dx > 0 ? "E" : "O"}${dy > 0 ? "N" : "S"}`, 0.0064);
+          // 4Ø1/2" del pedestal: arrancan SOBRE la parrilla (-1.44), alineadas con
+          // la columna (±barX, ±barY) y suben +0.60m sobre NPT (traslapo real NSR-10)
+          for (const [dx, dy] of [[-barX, -barY], [barX, -barY], [-barX, barY], [barX, barY]] as Array<[number, number]>) {
+            rebar(x + dx, y + dy, -1.50 + meshCover + 0.01, "z", 1.50 - meshCover - 0.01 + 0.60, `Ø1/2" Pedestal (${f(x)},${f(y)})${dx > 0 ? "E" : "O"}${dy > 0 ? "N" : "S"}`, 0.0064);
+          }
+          // Flejes Ø1/4" @ 0.15m en todo el pedestal (amarre continuo zapata→columna)
+          const pfw = colW - 2 * COVER + 0.006;
+          const pfd = colD - 2 * COVER + 0.006;
+          for (let pz = -1.50 + zapT + 0.08; pz < -0.04; pz += 0.15) {
+            rebar(x - pfw / 2, y - pfd / 2, pz, "x", pfw, `Fleje Ped (${f(x)},${f(y)}) z=${f(pz)}S`, 0.0032);
+            rebar(x - pfw / 2, y + pfd / 2, pz, "x", pfw, `Fleje Ped (${f(x)},${f(y)}) z=${f(pz)}N`, 0.0032);
+            rebar(x - pfw / 2, y - pfd / 2, pz, "y", pfd, `Fleje Ped (${f(x)},${f(y)}) z=${f(pz)}O`, 0.0032);
+            rebar(x + pfw / 2, y - pfd / 2, pz, "y", pfd, `Fleje Ped (${f(x)},${f(y)}) z=${f(pz)}E`, 0.0032);
           }
         }
       }
@@ -930,10 +940,8 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
     }
 
     // ── ESCALERAS EN CONCRETO + ARMADURA (NSR-10 K.3.8 / C.7) ──────────────
-    // Cada cuarto tipo "escalera" lleva vaciado monolítico por peldaño
-    // (garganta 15cm + contrahuella ~17.5cm) y su acero longitudinal diagonal
-    // Ø1/2" + transversal Ø3/8" estrictamente dentro del concreto.
-    for (const sr of plan.rooms.filter((r) => r.level === lvl && r.type === "escalera")) {
+    // Solo en niveles inferiores (lvl < levels - 1): el último piso no sube al techo.
+    for (const sr of lvl < levels - 1 ? plan.rooms.filter((r) => r.level === lvl && r.type === "escalera") : []) {
       const alongY = sr.depth >= sr.width;
       const runLen = Math.max(0.8, (alongY ? sr.depth : sr.width) - 0.12);
       const stairW = Math.max(0.8, (alongY ? sr.width : sr.depth) - 0.12);
@@ -987,11 +995,8 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
       relAssoc(contrapiso, material(MATERIALS.concreto), "FSM");
       products.push(contrapiso);
 
-      // Cimentación: zapatas bajo columnas (nivel -1 conceptual).
-      for (const x of vs.length ? vs : [te, W - te]) {
-        if (x < 0.05 || x > W - 0.05) continue;
-        for (const y of hs.length ? hs : [te, D - te]) {
-          if (y < 0.05 || y > D - 0.05) continue;
+      // Cimentación: UNA zapata + pedestal bajo CADA columna del SSOT (16/16).
+      for (const [x, y] of nodes) {
           // CIMENTACIÓN con su EXCAVACIÓN a la vista (NSR-10 E.3.3 — la
           // profundidad de desplante mínima 1.50 m y el PEDAZO de terreno
           // removido se MODELAN: Df clara, zapata sobre suelo firme y
@@ -1021,7 +1026,6 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
           lines.push(`#${exP}= IFCBUILDINGELEMENTPROXY('${guid(`EX${x},${y}`)}',#${owner},'Excavación Z(${f(x)},${f(y)}) 1.70×1.70 Df=1.50 — NSR-10 E.3.3 (mín. hasta suelo firme)',$,$,#${pl2},#${shapeRep(ex, `EX${x},${y}`)},$,.USERDEFINED.);`);
           relAssoc(exP, material("Excavación en tierra (Df 1.50)"), `EXM${x},${y}`);
           products.push(exP);
-        }
       }
     }
 
