@@ -9,6 +9,7 @@ import { freestyleToIfc } from "@/lib/freestyle/ifc";
 import { checkFreestyle } from "@/lib/freestyle/check";
 import { freestyleTakeoff } from "@/lib/freestyle/takeoff";
 import { freestyleProjections, type Projection2D } from "@/lib/freestyle/views";
+import { COLOMBIAN_CITIES, quoteFreestyle, type ColombianCity } from "@/lib/prices/colombia";
 
 const MAT_STROKE: Record<string, string> = {
   guadua: "#d99b43",
@@ -147,10 +148,12 @@ export function FreestyleTool() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [tab2d, setTab2d] = useState<"planta" | "frontal" | "lateral" | "uniones">("frontal");
+  const [city, setCity] = useState<ColombianCity>("Bogotá");
 
   const ifcText = useMemo(() => freestyleToIfc(model), [model]);
   const check = useMemo(() => checkFreestyle(model), [model]);
   const takeoff = useMemo(() => freestyleTakeoff(model), [model]);
+  const budget = useMemo(() => quoteFreestyle(takeoff, city), [takeoff, city]);
   const proj = useMemo(() => freestyleProjections(model), [model]);
 
   const onGenerate = async (iterate: boolean) => {
@@ -249,16 +252,29 @@ export function FreestyleTool() {
             )}
           </div>
 
-          {/* Takeoff resumido */}
-          <div className="max-h-36 overflow-auto rounded-lg bg-[#060b16] p-2 text-[10.5px]">
-            <p className="mb-1 font-bold text-slate-300">Takeoff exacto ({model.name})</p>
+          {/* Takeoff + Presupuesto oficial Colombia (DANE ICOCED) */}
+          <div className="max-h-44 overflow-auto rounded-lg bg-[#060b16] p-2 text-[10.5px]">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <p className="font-bold text-slate-200">🇨🇴 Presupuesto oficial ({budget.city})</p>
+              <select
+                value={city}
+                onChange={(e) => setCity(e.target.value as ColombianCity)}
+                className="rounded bg-white/[0.08] px-1.5 py-0.5 text-[10px] text-emerald-200 outline-none"
+              >
+                {COLOMBIAN_CITIES.map((c) => <option key={c} value={c} className="bg-[#0a1224]">{c}</option>)}
+              </select>
+            </div>
             <div className="space-y-0.5">
-              {takeoff.map((r, i) => (
-                <div key={i} className="flex justify-between gap-2 text-slate-300">
-                  <span className="truncate">{r.item}</span>
-                  <span className="shrink-0 font-mono text-emerald-300">{r.qty} {r.unit}</span>
+              {budget.rows.map((r, i) => (
+                <div key={i} className="flex justify-between gap-2 text-slate-300" title={r.source}>
+                  <span className="truncate">{r.item} ({r.qty} {r.unit})</span>
+                  <span className="shrink-0 font-mono text-emerald-300">${r.subtotalCop.toLocaleString("es-CO")}</span>
                 </div>
               ))}
+            </div>
+            <div className="mt-1.5 flex items-center justify-between border-t border-white/10 pt-1 text-[11px] font-bold text-amber-200">
+              <span>Total c/ AIU + IVA ({budget.regionFactor.toFixed(2)}×)</span>
+              <span className="font-mono">${budget.totalCop.toLocaleString("es-CO")} COP</span>
             </div>
           </div>
         </div>
