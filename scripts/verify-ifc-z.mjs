@@ -4,7 +4,7 @@
 import { execSync } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
-execSync("npx tsc lib/design/ifc.ts lib/design/schema.ts lib/design/materials.ts lib/design/materials3d.ts lib/design/symbols.ts lib/design/views.ts lib/design/validate.ts lib/design/knowledge.ts lib/design/geometry.ts lib/design/plumbing.ts --outDir .tmp-ifc --module commonjs --target es2020 --skipLibCheck --esModuleInterop", { stdio: "inherit" });
+execSync("npx tsc lib/design/ifc.ts lib/design/schema.ts lib/design/materials.ts lib/design/materials3d.ts lib/design/symbols.ts lib/design/views.ts lib/design/validate.ts lib/design/knowledge.ts lib/design/geometry.ts lib/design/plumbing.ts lib/design/electrical.ts --outDir .tmp-ifc --module commonjs --target es2020 --skipLibCheck --esModuleInterop", { stdio: "inherit" });
 const req = createRequire(import.meta.url);
 const { planToIfc } = req(path.join(process.cwd(), ".tmp-ifc", "ifc.js"));
 const { sanitizeFloorPlan } = req(path.join(process.cwd(), ".tmp-ifc", "schema.js"));
@@ -37,9 +37,9 @@ const plan = sanitizeFloorPlan({
     ],
   },
   electrical: { points: [
-    { kind: "tablero", room: "Sala", x: 0.4, y: 0.4, level: 0 },
     { kind: "iluminacion", room: "Sala", x: 2.0, y: 1.5, level: 0 },
     { kind: "interruptor", room: "Alcoba", x: 0.4, y: 2.8, level: 0 },
+    { kind: "tomacorriente", room: "Sala", x: 1.0, y: 0.4, level: 0 },
   ] },
   hydro: { points: [
     { kind: "sanitario", room: "Bano", x: 5.9, y: 1.2, level: 1 },
@@ -284,6 +284,25 @@ if (process.env.SKIP_IFCOPENSHELL !== "1") {
         const bad = findings.filter((x) => !x.ok);
         check(`RAS Título B/J: ${findings.filter((x) => x.ok).length}/${findings.length} reglas cumplidas (conectividad · Ø acometida ≥13mm · Ø salida ≥100mm · pendiente ≥2% · registro)`, bad.length === 0);
         for (const b of bad) check(`  RAS ✗ ${b.rule}: ${b.measured}`, false);
+      }
+      // ── RED ELÉCTRICA REAL: cables, conduit, tablero, protecciones, tacos ──
+      const nCables = (mepIfc.match(/IFCCABLESEGMENT\(/g) ?? []).length;
+      const nConduit = (mepIfc.match(/IFCPIPESEGMENT\([^]*?'CONDUIT'/g) ?? []).length;
+      const nBoards = (mepIfc.match(/IFCELECTRICDISTRIBUTIONBOARD\(/g) ?? []).length;
+      const nProt = (mepIfc.match(/IFCPROTECTIVEDEVICE\(/g) ?? []).length;
+      const nRcd = (mepIfc.match(/\.EARTHLEAKAGECIRCUITBREAKER\./g) ?? []).length;
+      const nFast = (mepIfc.match(/IFCFASTENER\(/g) ?? []).length;
+      check(`red eléctrica REAL en IFC: ${nCables} conductores + ${nConduit} conduit + ${nBoards} tablero + ${nProt} protecciones (${nRcd} diferencial) + ${nFast} tacos`, nCables > 0 && nConduit > 0 && nBoards === 1 && nProt >= 2 && nRcd === 1 && nFast > 0);
+      {
+        const { buildElectricalNetwork, checkRetie } = req(path.join(process.cwd(), ".tmp-ifc", "electrical.js"));
+        const enet = buildElectricalNetwork(mepPlan, 0);
+        const findings = checkRetie(enet, mepPlan.electrical.points.filter((p) => p.level === 0));
+        const bad = findings.filter((x) => !x.ok);
+        // Canalización ORTOGONAL: ningún tramo cruza el aire en diagonal
+        const diag = enet.conduits.filter((cd) => [Math.abs(cd.to[0] - cd.from[0]) > 0.01, Math.abs(cd.to[1] - cd.from[1]) > 0.01, Math.abs(cd.to[2] - cd.from[2]) > 0.01].filter(Boolean).length > 1);
+        check(`RETIE: ${findings.filter((x) => x.ok).length}/${findings.length} reglas cumplidas (conectividad · general bipolar · diferencial ≤30mA · puesta a tierra · fase+neutro+tierra)`, bad.length === 0);
+        for (const b of bad) check(`  RETIE ✗ ${b.rule}: ${b.measured}`, false);
+        check(`canalización eléctrica por techo/muros (0 tramos diagonales de ${enet.conduits.length})`, diag.length === 0);
       }
       // Suite completa de QA IFC: schema validate + GUID encoder vs referencia
       // + unicidad (archivo y entre archivos) + espacial + vanos + unidades.

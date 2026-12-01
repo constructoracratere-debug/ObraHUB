@@ -19,6 +19,7 @@ import { mat3d, wallMatOf, roofMatOf, furnitureMatOf } from "./materials3d";
 import { furniture3D } from "./symbols";
 import { structureOf, chainPerimeter } from "./geometry";
 import { buildPlumbingNetwork, type Pipe, type Fitting } from "./plumbing";
+import { buildElectricalNetwork, AWG_MM } from "./electrical";
 
 type Line = string;
 
@@ -1246,6 +1247,97 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
       };
       for (const q of net.pipes) emitPipe(q);
       for (const ft of net.fittings) emitFitting(ft);
+    }
+
+    // ── ⚡ RED ELÉCTRICA (RETIE): cables, conduit, tacos, tablero ───────────
+    // Antes había dispositivos sueltos sin NINGÚN cable. La red viene del
+    // motor determinístico (lib/design/electrical.ts). Entidades IFC4
+    // verificadas contra el schema (no inventadas):
+    //   IfcCableSegment .CORESEGMENT  (conductor) · IfcPipeSegment (conduit)
+    //   IfcElectricDistributionBoard .CONSUMERUNIT (tablero)
+    //   IfcProtectiveDevice .CIRCUITBREAKER / .EARTHLEAKAGECIRCUITBREAKER
+    //   IfcJunctionBox (caja) · IfcFastener (taco)
+    const enet = buildElectricalNetwork(plan, lvl);
+    if (enet.stats.circuits > 0) {
+      const matCond = material("Cable THHN cobre");
+      const matCond2 = material("Tubería conduit PVC");
+      const matTaco = material("Taco plástico");
+      const matTablero = material("Tablero eléctrico metálico");
+      const segment = (x1: number, y1: number, z1: number, x2: number, y2: number, z2: number, dia: number, tag: string) =>
+        memberDiag(profileC(`EL${Math.round(dia * 1000)}`, dia), x1, y1, z1, x2, y2, z2, tag);
+      const emitSeg = (solid: number, name: string, entity: "IFCCABLESEGMENT" | "IFCPIPESEGMENT", pre: string, mat: number, objectType: string, tag: string, color: string) => {
+        styled(solid, color);
+        const prd = shapeRep(solid, `ELR:${tag}`);
+        const pl = ent(`ELPL:${tag}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
+        const prod = id();
+        lines.push(`#${prod}= ${entity}('${guid(`EL${tag}`)}',#${owner},'${esc(name)}',$,$,#${pl},#${prd},${objectType ? `'${objectType}'` : "$"},${pre});`);
+        relAssoc(prod, mat, `ELM${tag}`);
+        products.push(prod);
+      };
+      // 1) Tablero de distribución (centro de carga) con interruptor general bipolar
+      const [px, py, pz] = enet.panel.at;
+      const board = solidBox(px, py, pz, 0.45, 0.12, 0.60, "x");
+      styled(board, "Tablero eléctrico");
+      const bPrd = shapeRep(board, `ELBD:${lvl}`);
+      const bPl = ent(`ELBDPL:${lvl}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
+      const bP = id();
+      lines.push(`#${bP}= IFCELECTRICDISTRIBUTIONBOARD('${guid(`ELBD${lvl}`)}',#${owner},'${esc(`Tablero de distribución — ${enet.panel.circuits} circuitos · interruptor general bipolar · diferencial ${enet.panel.diffMa} mA`)}',$,$,#${bPl},#${bPrd},$,.CONSUMERUNIT.);`);
+      relAssoc(bP, matTablero, `ELBDM${lvl}`);
+      products.push(bP);
+      // 2) Breakers por circuito + diferencial (IfcProtectiveDevice) dentro del tablero
+      enet.circuits.forEach((c, i) => {
+        const bz = pz + 0.22 - i * 0.05;
+        const bs = solidBox(px, py - 0.07, bz, 0.025, 0.05, 0.035, "x");
+        styled(bs, "Tablero eléctrico");
+        const bsP = shapeRep(bs, `ELBR:${c.id}:${lvl}`);
+        const bsPl = ent(`ELBRPL:${c.id}:${lvl}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
+        const bp = id();
+        lines.push(`#${bp}= IFCPROTECTIVEDEVICE('${guid(`ELBR${c.id}${lvl}`)}',#${owner},'${esc(`Breaker ${c.breakerA}A — ${c.id} (${c.kind})`)}',$,$,#${bsPl},#${bsP},$,.CIRCUITBREAKER.);`);
+        relAssoc(bp, matTablero, `ELBRM${c.id}${lvl}`);
+        products.push(bp);
+      });
+      const rcd = solidBox(px, py - 0.07, pz + 0.26, 0.05, 0.05, 0.035, "x");
+      styled(rcd, "Tablero eléctrico");
+      const rcdP = shapeRep(rcd, `ELRCD:${lvl}`);
+      const rcdPl = ent(`ELRCDPL:${lvl}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
+      const rp = id();
+      lines.push(`#${rp}= IFCPROTECTIVEDEVICE('${guid(`ELRCD${lvl}`)}',#${owner},'${esc(`Interruptor diferencial ${enet.panel.diffMa} mA — protección total (RETIE)`)}',$,$,#${rcdPl},#${rcdP},$,.EARTHLEAKAGECIRCUITBREAKER.);`);
+      relAssoc(rp, matTablero, `ELRCDM${lvl}`);
+      products.push(rp);
+      // 3) Conduit (canalización empotrada por techo) — IfcPipeSegment ObjectType CONDUIT
+      for (const cd of enet.conduits) {
+        const [x1, y1, z1] = cd.from, [x2, y2, z2] = cd.to;
+        emitSeg(segment(x1, y1, z1, x2, y2, z2, cd.dia, `ECD:${cd.id}:${lvl}`), `Conduit Ø${Math.round(cd.dia * 1000)}mm — ${cd.circuit}`, "IFCPIPESEGMENT", ".USERDEFINED.", matCond2, "CONDUIT", `ECD:${cd.id}:${lvl}`, "Tubería conduit PVC");
+      }
+      // 4) Conductores: fase + neutro + tierra (IfcCableSegment) por tramo
+      for (const cb of enet.cables) {
+        const [x1, y1, z1] = cb.from, [x2, y2, z2] = cb.to;
+        const dia = AWG_MM[cb.awg] ?? 0.002;
+        emitSeg(segment(x1, y1, z1, x2, y2, z2, dia / 1000, `ECB:${cb.id}:${lvl}`), `${cb.conductor} AWG ${cb.awg} — ${cb.circuit}`, "IFCCABLESEGMENT", ".CORESEGMENT.", matCond, cb.conductor.toUpperCase(), `ECB:${cb.id}:${lvl}`, cb.color);
+      }
+      // 5) Tacos y cajas (IfcFastener / IfcJunctionBox)
+      for (const mt of enet.mounts) {
+        const [x, y, z] = mt.at;
+        if (mt.kind === "caja") {
+          const s = solidBox(x, y, z, 0.10, 0.10, 0.06, "x");
+          styled(s, "Tubo MEP hidráulico");
+          const prd = shapeRep(s, `ELJB:${mt.id}:${lvl}`);
+          const pl = ent(`ELJBPL:${mt.id}:${lvl}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
+          const jb = id();
+          lines.push(`#${jb}= IFCJUNCTIONBOX('${guid(`ELJB${mt.id}${lvl}`)}',#${owner},'${esc(`Caja eléctrica — ${mt.device}`)}',$,$,#${pl},#${prd},$,.USERDEFINED.);`);
+          relAssoc(jb, matTaco, `ELJBM${mt.id}${lvl}`);
+          products.push(jb);
+        } else {
+          const s = solidBox(x, y, z, 0.06, 0.06, 0.03, "x");
+          styled(s, "Taco plástico");
+          const prd = shapeRep(s, `ELTK:${mt.id}:${lvl}`);
+          const pl = ent(`ELTKPL:${mt.id}:${lvl}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
+          const tk = id();
+          lines.push(`#${tk}= IFCFASTENER('${guid(`ELTK${mt.id}${lvl}`)}',#${owner},'${esc(`Taco / fijación — ${mt.device}`)}',$,$,#${pl},#${prd},$);`);
+          relAssoc(tk, matTaco, `ELTKM${mt.id}${lvl}`);
+          products.push(tk);
+        }
+      }
     }
 
     // Mobiliario BIM (mismo anclaje que el 2D — la planta amueblada y el
