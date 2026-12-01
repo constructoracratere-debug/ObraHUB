@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { IfcAPI, IFCCOLUMN, IFCBEAM, IFCSLAB, IFCFOOTING, IFCWALLSTANDARDCASE, IFCWINDOW, IFCFURNISHINGELEMENT, IFCPLATE, IFCMEMBER, IFCDISCRETEACCESSORY, IFCBUILDINGELEMENTPART, IFCMECHANICALFASTENER, IFCREINFORCINGBAR, IFCCOVERING, IFCFLOWTERMINAL, IFCFLOWSEGMENT, IFCDISTRIBUTIONELEMENT, IFCSTAIRFLIGHT } from "web-ifc";
+import { IfcAPI, IFCCOLUMN, IFCBEAM, IFCSLAB, IFCFOOTING, IFCWALLSTANDARDCASE, IFCWINDOW, IFCDOOR, IFCFURNISHINGELEMENT, IFCPLATE, IFCMEMBER, IFCDISCRETEACCESSORY, IFCBUILDINGELEMENTPART, IFCMECHANICALFASTENER, IFCREINFORCINGBAR, IFCCOVERING, IFCFLOWTERMINAL, IFCFLOWSEGMENT, IFCDISTRIBUTIONELEMENT, IFCSTAIRFLIGHT } from "web-ifc";
 import type { FloorPlan } from "@/lib/design/schema";
 import { planToIfc } from "@/lib/design/ifc";
 import { mat3d, wallMatOf, roofMatOf, furnitureMatOf, type Mat3D } from "@/lib/design/materials3d";
@@ -27,11 +27,12 @@ const catOf = (tId: number, name: string): ParteCat => {
   if (tId === IFCFLOWTERMINAL || tId === IFCFLOWSEGMENT) {
     return RE_HIDRO.test(n) ? "hidro" : "electrico";
   }
-  if (tId === IFCWINDOW || tId === IFCFURNISHINGELEMENT) return "arquitectura";
   if (RE_HIDRO.test(n)) return "hidro";
   if (RE_ELEC.test(n)) return "electrico";
-  // CERRAMIENTO: muros, pañetes, cubiertas, ventanas
-  if (tId === IFCWALLSTANDARDCASE || tId === IFCCOVERING || tId === IFCWINDOW) return "cerramiento";
+  if (tId === IFCFURNISHINGELEMENT) return "arquitectura";
+  // CERRAMIENTO: muros, pañetes, cubiertas y VANOS (ventanas y puertas).
+  // La ventana es un vano del cerramiento: va aquí, no en arquitectura.
+  if (tId === IFCWALLSTANDARDCASE || tId === IFCCOVERING || tId === IFCWINDOW || tId === IFCDOOR) return "cerramiento";
   if (/pañete|repello|mortero|estuco|pintura|estuc/i.test(n)) return "cerramiento";
   // Por TIPO de entidad IFC — TODO lo estructural:
   if (tId === IFCCOLUMN || tId === IFCBEAM || tId === IFCFOOTING ||
@@ -170,6 +171,14 @@ export function IfcLive({ plan, mode = "all" }: { plan: FloorPlan; mode?: "all" 
   // el IFC en memoria; el archivo queda limpio (las UNIDADES exactas ya
   // viajan en el takeoff del pasaporte).
   const [ladrilloN, setLadrilloN] = useState(0);
+  /**
+   * 🧱 CERRAMIENTO LOD 400 — cada muro de mampostería se descompone en
+   * UNIDADES H-10 individuales (0.30×0.10 cara, junta 1 cm, tila corrida con
+   * traba) vía InstancedMesh: miles de ladrillos en UN draw call. Los muros
+   * llegan partidos por tramo/antepecho/dintel → los vanos quedan EXACTOS.
+   * La JUNTA DE MORTERO 1:4 se ve como el fondo gris claro entre piezas.
+   * Determinista desde el IFC en memoria (el archivo queda limpio).
+   */
   const buildLadrillos = (): THREE.Group | null => {
     const system = plan.structure?.system ?? "concreto";
     if (!["mamposteria_confinada", "concreto", "mixto"].includes(system)) return null;
@@ -177,28 +186,31 @@ export function IfcLive({ plan, mode = "all" }: { plan: FloorPlan; mode?: "all" 
     if (!store?.length) return null;
     const boxes: Array<THREE.Box3> = [];
     for (const it of store) {
+      if (it.tId !== IFCWALLSTANDARDCASE) continue;
       const b = new THREE.Box3().setFromObject(it.mesh, true);
       if (b.isEmpty()) continue;
       const sx = b.max.x - b.min.x, sy = b.max.y - b.min.y, sz = b.max.z - b.min.z;
-      // muro = caja delgada (≤0.35) y alta (≥0.8) de la categoría arquitectura
-      // SOLO muros (IFCWALLSTANDARDCASE) — las ventanas y puertas son
-      // cajas delgadas que colaban como ladrillos (bug reportado).
-      if (Math.min(sx, sz) <= 0.35 && sy >= 0.8 && it.cat === "arquitectura" && it.tId === IFCWALLSTANDARDCASE) boxes.push(b);
+      // Muro = caja delgada (≤0.35) y con altura real (≥0.25: admite antepecho
+      // y dintel de vano). Los tímpanos triangulares se excluyen (no son caja).
+      if (Math.min(sx, sz) <= 0.35 && sy >= 0.25 && it.cat === "cerramiento") boxes.push(b);
     }
     if (!boxes.length) return null;
     const L = 0.30, H = 0.10, J = 0.012; // unidad H-10 + junta de pega 1:4
-    const mats: Array<THREE.Matrix4> = [];
-    const colors: Array<THREE.Color> = [];
     const tmp = new THREE.Object3D();
     const base = new THREE.Color(0xb04a26);
     let seed = 1;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647); // determinista
+    // Un InstancedMesh por ESPESOR de muro distinto (el ladrillo de 10 cm
+    // interior no hereda el espesor del de 15 cm exterior).
+    const groups = new Map<number, { mats: THREE.Matrix4[]; colors: THREE.Color[] }>();
+    let total = 0;
     for (const b of boxes) {
       const sx = b.max.x - b.min.x, sy = b.max.y - b.min.y, sz = b.max.z - b.min.z;
       const depth = Math.max(Math.min(sx, sz), 0.10);
       const alongX = sx >= sz;
       const run = alongX ? sx : sz;
-      const rows = Math.floor(sy / H);
+      const rows = Math.floor((sy + 0.001) / H);
+      const grp = groups.get(depth) ?? { mats: [], colors: [] };
       for (let r = 0; r < rows; r++) {
         const y = b.min.y + r * H + H / 2;
         const offset = (r % 2) * (L / 2); // traba media pie
@@ -211,25 +223,37 @@ export function IfcLive({ plan, mode = "all" }: { plan: FloorPlan; mode?: "all" 
             tmp.rotation.set(0, alongX ? 0 : Math.PI / 2, 0);
             tmp.scale.set(1, 1, 1);
             tmp.updateMatrix();
-            mats.push(tmp.matrix.clone());
-            colors.push(base.clone().offsetHSL(0, 0, (rnd() - 0.5) * 0.06)); // cocción
+            grp.mats.push(tmp.matrix.clone());
+            grp.colors.push(base.clone().offsetHSL(0, 0, (rnd() - 0.5) * 0.06)); // cocción
+            total++;
           }
           p += L + J;
         }
       }
+      groups.set(depth, grp);
     }
-    if (!mats.length) return null;
-    // profundidad del muro (la caja más delgada vista): misma para todas
-    const depth0 = Math.max(Math.min(boxes[0].max.x - boxes[0].min.x, boxes[0].max.z - boxes[0].min.z), 0.10);
-    const geo = new THREE.BoxGeometry(L - J, H - J, depth0 - 0.015);
-    const im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0.02 }), mats.length);
-    mats.forEach((m, i) => { im.setMatrixAt(i, m); im.setColorAt(i, colors[i]); });
-    im.castShadow = true; im.receiveShadow = true;
-    im.instanceMatrix.needsUpdate = true;
-    if (im.instanceColor) im.instanceColor.needsUpdate = true;
-    setLadrilloN(mats.length);
+    if (total === 0) return null;
     const g = new THREE.Group();
-    g.add(im);
+    // 1) MASA DE MORTERO: los mismos volúmenes de muro, en gris claro. Se ve
+    //    SOLO por las juntas de 1 cm entre ladrillos (y en las hiladas partidas).
+    const mortarMat = new THREE.MeshStandardMaterial({ color: 0xc9c2b4, roughness: 1, metalness: 0 });
+    for (const mb of boxes) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(mb.max.x - mb.min.x, mb.max.y - mb.min.y, mb.max.z - mb.min.z), mortarMat);
+      m.position.set((mb.min.x + mb.max.x) / 2, (mb.min.y + mb.max.y) / 2, (mb.min.z + mb.max.z) / 2);
+      g.add(m);
+    }
+    // 2) LADRILLOS: un InstancedMesh por espesor.
+    for (const [depth, grp] of groups) {
+      if (!grp.mats.length) continue;
+      const geo = new THREE.BoxGeometry(L - J, H - J, depth - 0.016);
+      const im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0.02 }), grp.mats.length);
+      grp.mats.forEach((m, i) => { im.setMatrixAt(i, m); im.setColorAt(i, grp.colors[i]); });
+      im.castShadow = true; im.receiveShadow = true;
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      g.add(im);
+    }
+    setLadrilloN(total);
     return g;
   };
 
@@ -452,50 +476,70 @@ export function IfcLive({ plan, mode = "all" }: { plan: FloorPlan; mode?: "all" 
       return;
     }
     if (scene?.capas) scene.capas.visible = false;
-    // 🔍 LADRILLO x LADRILLO: los muros sólidos se OCULTAN y en su lugar
-    // instanciamos cada unidad H-10 (cacheado por revisión del plan).
-    if (view === "ladrillo") {
+    // 🧱 CERRAMIENTO (LOD 400): los muros sólidos se OCULTAN y en su lugar se
+    // instancian las unidades H-10 1 a 1 con su junta de mortero (cacheado por
+    // revisión del plan). Ventanas y puertas quedan SÓLIDAS y con marco para
+    // que los vanos se lean claramente delimitados.
+    if (view === "cerramiento") {
       if (!scene) return;
-      const rev = JSON.stringify([plan.structure, plan.rooms, plan.levels]).slice(0, 400);
+      const rev = JSON.stringify([plan.structure, plan.rooms, plan.doors, plan.windows, plan.levels]).slice(0, 600);
       if (scene.ladrilloRev !== rev || !scene.ladrillo) {
         if (scene.ladrillo) { scene.remove(scene.ladrillo); setLadrilloN(0); }
         scene.ladrillo = buildLadrillos();
         scene.ladrilloRev = rev;
         if (scene.ladrillo) scene.add(scene.ladrillo);
       }
-      if (scene.ladrillo) {
-        scene.ladrillo.visible = true;
-        // ocultar SOLO los muros (cajas delgadas de arquitectura); estructura
-        // y vanos siguen: se lee la confined mampostería con su esqueleto.
-        for (const it of store ?? []) {
-          const b = new THREE.Box3().setFromObject(it.mesh, true);
-          const sx = b.max.x - b.min.x, sz = b.max.z - b.min.z, sy = b.max.y - b.min.y;
-          it.mesh.visible = !(it.cat === "arquitectura" && it.tId === IFCWALLSTANDARDCASE);
+      if (scene.ladrillo) scene.ladrillo.visible = true;
+      for (const it of store ?? []) {
+        const isWall = it.tId === IFCWALLSTANDARDCASE;
+        // Armadura oculta (liviano). Muro sólido: oculto SOLO si hay ladrillos
+        // instanciados que lo reemplacen; si no, se ve como masa de mortero.
+        it.mesh.visible = it.cat !== "armadura" && !(isWall && !!scene.ladrillo && it.cat === "cerramiento");
+        if (it.cat === "armadura") continue;
+        const name = (it as any).name as string | undefined;
+        if (it.tId === IFCWINDOW) {
+          // VENTANA: vidrio celeste sólido + brillo — el vano se delimita.
+          it.mesh.material = new THREE.MeshStandardMaterial({ color: 0x7fc4e8, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.85, emissive: 0x2b6f95, emissiveIntensity: 0.5, side: THREE.DoubleSide });
+        } else if (it.tId === IFCDOOR) {
+          // PUERTA: madera sólida, opaca.
+          it.mesh.material = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.7, metalness: 0.05, side: THREE.DoubleSide });
+        } else if (isWall || it.cat === "cerramiento") {
+          // Pañetes/estucos/pintura: translúcidos para no tapar el ladrillo.
+          it.mesh.material = new THREE.MeshStandardMaterial({ color: 0xd9d2c5, transparent: true, opacity: 0.12, roughness: 1, metalness: 0, side: THREE.DoubleSide, depthWrite: false });
+        } else {
+          it.mesh.material = new THREE.MeshStandardMaterial({ color: 0x9db8cc, transparent: true, opacity: 0.06, roughness: 1, metalness: 0, side: THREE.DoubleSide, depthWrite: false });
         }
-        const box = new THREE.Box3().setFromObject(scene.ladrillo, true);
-        const center = box.getCenter(new THREE.Vector3());
-        const size = box.getSize(new THREE.Vector3()).length() || 10;
-        const grid: THREE.GridHelper | undefined = scene.grid;
-        if (grid) grid.position.set(center.x, box.min.y, center.z);
-        const gnd: THREE.Mesh | undefined = scene.ground;
-        if (gnd) gnd.position.set(center.x, box.min.y + 0.01, center.z);
-        const sun: THREE.DirectionalLight | undefined = scene.sun;
-        if (sun) { sun.castShadow = true; sun.position.set(center.x + size, box.max.y + size, center.z + size * 0.6); sun.target.position.copy(center); scene.add(sun.target); }
-        const cam: THREE.PerspectiveCamera = scene.cam, ctl = scene.ctl;
-        if (cam && ctl) {
-          ctl.target.copy(center);
-          const dir = new THREE.Vector3(0.6, 0.5, 0.8).normalize();
-          cam.position.copy(center.clone().add(dir.multiplyScalar(size * 1.1)));
-          cam.near = size / 200; cam.far = size * 30; cam.updateProjectionMatrix();
-          ctl.update();
-        }
-        const ren: THREE.WebGLRenderer | undefined = scene.ren;
-        if (ren) ren.shadowMap.enabled = true;
-        return;
+        it.mesh.castShadow = it.tId === IFCWINDOW || it.tId === IFCDOOR;
+        it.mesh.receiveShadow = false;
       }
+      const focus = scene.ladrillo ?? root;
+      if (focus) {
+        const box = new THREE.Box3().setFromObject(focus, true);
+        if (!box.isEmpty()) {
+          const center = box.getCenter(new THREE.Vector3());
+          const size = box.getSize(new THREE.Vector3()).length() || 10;
+          const grid: THREE.GridHelper | undefined = scene.grid;
+          if (grid) grid.position.set(center.x, box.min.y, center.z);
+          const gnd: THREE.Mesh | undefined = scene.ground;
+          if (gnd) gnd.position.set(center.x, box.min.y + 0.01, center.z);
+          const sun: THREE.DirectionalLight | undefined = scene.sun;
+          if (sun) { sun.castShadow = true; sun.position.set(center.x + size, box.max.y + size, center.z + size * 0.6); sun.target.position.copy(center); scene.add(sun.target); }
+          const cam: THREE.PerspectiveCamera = scene.cam, ctl = scene.ctl;
+          if (cam && ctl) {
+            ctl.target.copy(center);
+            const dir = new THREE.Vector3(0.6, 0.45, 0.8).normalize();
+            cam.position.copy(center.clone().add(dir.multiplyScalar(size * 1.15)));
+            cam.near = size / 200; cam.far = size * 30; cam.updateProjectionMatrix();
+            ctl.update();
+          }
+        }
+      }
+      const ren: THREE.WebGLRenderer | undefined = scene.ren;
+      if (ren) ren.shadowMap.enabled = true;
+      return;
     }
-    // salir de ladrillo: restaurar visibilidad — PERO ocultar armadura fuera de
-    // su vista (1,500+ barras invisibles mantienen Estructura/Realista livianos).
+    // salir del modo: ocultar ladrillos instanciados — PERO ocultar armadura
+    // fuera de su vista (1,500+ barras invisibles mantienen el 3D liviano).
     if (scene?.ladrillo) { scene.ladrillo.visible = false; }
     for (const it of store ?? []) it.mesh.visible = it.cat !== "armadura" || view === "armadura";
     if (root) root.visible = true;
