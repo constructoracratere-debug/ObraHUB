@@ -154,6 +154,9 @@ export function IfcViewer({
    *  el resto en fantasma 6% (igual que ifc-live). */
   function applyVistaOH(v: VistaObraHub) {
     setVistaOH(v);
+    // las vistas mandan: al cambiar, el modo de render vuelve a sólido
+    // (alambre se puede combinar DESPUÉS si el usuario lo pide).
+    setViewMode("solido");
     if (!summary) return;
     // mapa eid → categoría
     const catOf = new Map<number, VistaObraHub | "otro">();
@@ -1289,12 +1292,12 @@ export function IfcViewer({
           ))}
         </div>
 
-        {/* Selector de modo de vista */}
+        {/* Modo de render SÓLIDO/ALAMBRE — complemento técnico de las vistas
+            ObraHub (no un selector duplicado: las 6 vistas mandan). */}
         <div className="flex items-center gap-0.5 rounded-lg border border-white/[0.08] bg-[#0a1120]/80 p-0.5 backdrop-blur">
           {([
-            { id: "solido", icon: "🧱", label: "Sólido", title: "Render sólido con materiales" },
-            { id: "alambre", icon: "🔲", label: "Alambre", title: "Vista en alambre (frame) — estructura y aristas" },
-            { id: "rayosx", icon: "🔦", label: "Rayos X", title: "Translúcido — ver elementos internos y superpuestos" },
+            { id: "solido", icon: "🖼️", label: "Sólido", title: "Render sólido (complemento de la vista activa)" },
+            { id: "alambre", icon: "🔲", label: "Alambre", title: "Alambre — ver aristas de todo el modelo (complemento técnico)" },
           ] as const).map((m) => (
             <button
               key={m.id}
