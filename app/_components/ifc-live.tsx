@@ -11,34 +11,43 @@ import { MATERIALS, WALL_ASSEMBLIES } from "@/lib/design/materials";
 
 /** Categoría de pieza para AISLAR por disciplina (como Revit Isolate):
  *  estructura · arquitectura (muros/vanos/acabados) · mep. */
-export type ParteCat = "estructura" | "arquitectura" | "mep";
-type ViewMode = "realista" | "xray" | "estructura" | "instalaciones" | "ladrillo" | "bn" | "capas";
+export type ParteCat = "estructura" | "arquitectura" | "mep" | "hidro" | "electrico" | "cerramiento" | "armadura";
+type ViewMode = "realista" | "estructura" | "armadura" | "hidro" | "electrico" | "cerramiento" | "xray" | "ladrillo" | "bn" | "capas";
 
 /** Clasifica una pieza por nombre/tipo — nuestros nombres son deterministas,
  *  así la categoría es exacta para TODOS los sistemas (E·C·F·madera). */
+const RE_HIDRO = /sanitario|lavamanos|ducha|lavaplatos|lavadero|calentador|sif|tuber|hidr/i;
+const RE_ELEC = /tablero|tomacorriente|interruptor|iluminaci|cable|electr|retie|cobre/i;
 const catOf = (tId: number, name: string): ParteCat => {
-  // Por TIPO de entidad IFC — TODO lo estructural, incluyendo los tipos que
-  // Revit/CivilCAD exportan masivamente (DiscreteAccessory = guaduas,
-  // BuildingElementPart = capas, Plate = pletinas, Member = riostras,
-  // MechanicalFastener = pernos, ReinforcingBar = acero de refuerzo):
+  const n = name.toLowerCase();
+  // ARMADURA: TODO el acero de refuerzo (barras, flejes, DAL, malla, ganchos)
+  if (tId === IFCREINFORCINGBAR) return "armadura";
+  if (/fleje|malla zap|dal ø|gancho/i.test(n)) return "armadura";
+  // HIDRO: aparatos y tuberías sanitarias
+  if (tId === IFCFLOWTERMINAL || tId === IFCFLOWSEGMENT) {
+    return RE_HIDRO.test(n) ? "hidro" : "electrico";
+  }
+  if (tId === IFCWINDOW || tId === IFCFURNISHINGELEMENT) return "arquitectura";
+  if (RE_HIDRO.test(n)) return "hidro";
+  if (RE_ELEC.test(n)) return "electrico";
+  // CERRAMIENTO: muros, pañetes, cubiertas, ventanas
+  if (tId === IFCWALLSTANDARDCASE || tId === IFCCOVERING || tId === IFCWINDOW) return "cerramiento";
+  if (/pañete|repello|mortero|estuco|pintura|estuc/i.test(n)) return "cerramiento";
+  // Por TIPO de entidad IFC — TODO lo estructural:
   if (tId === IFCCOLUMN || tId === IFCBEAM || tId === IFCFOOTING ||
       tId === IFCPLATE || tId === IFCMEMBER ||
       tId === IFCDISCRETEACCESSORY || tId === IFCBUILDINGELEMENTPART ||
-      tId === IFCMECHANICALFASTENER || tId === IFCREINFORCINGBAR) return "estructura";
-  // MEP: tuberías, aparatos, tableros
-  if (tId === IFCFLOWTERMINAL || tId === IFCFLOWSEGMENT || tId === IFCDISTRIBUTIONELEMENT) return "mep";
-  // Acabados / recubrimientos
-  if (tId === IFCCOVERING) return "arquitectura";
-  // Muros = arquitectura
-  if (tId === IFCWALLSTANDARDCASE) return "arquitectura";
+      tId === IFCMECHANICALFASTENER) return "estructura";
+  // MEP: tableros y cajas
+  if (tId === IFCDISTRIBUTIONELEMENT) return "electrico";
+  if (tId === IFCWALLSTANDARDCASE) return "cerramiento";
   // Fallback por nombre (nuestros propios IFC tienen nombres deterministas)
-  const n = name.toLowerCase();
   if (/pletina|perno|anclaje|refuerzo|riostra|cumbrera|cercha|zapata|pedestal|excavaci/.test(n)) return "estructura";
   if (/columna|poste|montante|viga|solera|pedrestal/.test(n)) return "estructura";
   if (/el.ctrico|hidrosanitario|retie|ras\)/.test(n)) return "mep";
-  if (/fald/.test(n)) return "arquitectura";
+  if (/fald/.test(n)) return "cerramiento";
   if (/losa|placa de|contrapiso/.test(n)) return "estructura";
-  if (tId === IFCWINDOW || tId === IFCFURNISHINGELEMENT) return "arquitectura";
+  if (/faldón|cubierta/.test(n)) return "cerramiento";
   return "arquitectura";
 };
 
@@ -103,7 +112,7 @@ export function IfcLive({ plan, mode = "all" }: { plan: FloorPlan; mode?: "all" 
     const m = modo === "ladrillo" || modo === "capas" ? "realista" : modo;
     // AISLAR por disciplina: la que manda va a COLOR COMPLETO, el resto
     // queda en fantasma mínimo (se apaga el que no toca).
-    if (m === "estructura" || m === "instalaciones") {
+    if (m === "estructura" || m === "hidro" || m === "electrico") {
       const manda = m === "estructura" ? cat === "estructura" : cat === "mep";
       return manda
         ? new THREE.MeshStandardMaterial({
@@ -500,25 +509,27 @@ export function IfcLive({ plan, mode = "all" }: { plan: FloorPlan; mode?: "all" 
         it.edges.geometry.dispose();
         it.edges = undefined;
       }
-      // MODO INSTALACIONES: los puntos MEP se ESCALAN ×4 (de 11 cm a ~45 cm
+      // MODO HIDRO/ELÉCTRICO: los puntos MEP se ESCALAN ×4 (de 11 cm a ~45 cm
       // visibles) — a escala de edificio los cilindros normales son puntos.
-      if (view === "instalaciones" && it.cat === "mep" && !it.scaled) {
+      const mepView = view === "hidro" || view === "electrico";
+      const mepPiece = it.cat === "hidro" || it.cat === "electrico" || it.cat === "mep";
+      if (mepView && mepPiece && !it.scaled) {
         it.mesh.scale.multiplyScalar(4);
         it.mesh.updateMatrix();
         it.scaled = true;
-      } else if (view !== "instalaciones" && it.scaled) {
+      } else if (!mepView && it.scaled) {
         it.mesh.scale.multiplyScalar(0.25);
         it.mesh.updateMatrix();
         it.scaled = false;
       }
-      const aislado = view === "estructura" ? it.cat === "estructura" : view === "instalaciones" ? it.cat === "mep" : true;
-      it.mesh.castShadow = (view === "realista" && !it.ghost) || ((view === "estructura" || view === "instalaciones") && aislado);
+      const aislado = ["estructura", "armadura", "hidro", "electrico", "cerramiento"].includes(view) ? it.cat === view || (mepView && mepPiece) : true;
+      it.mesh.castShadow = (view === "realista" && !it.ghost) || (["estructura", "armadura", "hidro", "electrico", "cerramiento"].includes(view) && aislado);
       it.mesh.receiveShadow = view === "realista";
     }
     const ren: THREE.WebGLRenderer | undefined = (sceneRef as any)?.ren;
-    if (ren) ren.shadowMap.enabled = view === "realista" || view === "estructura" || view === "instalaciones"; // holo no: brilla solo
+    if (ren) ren.shadowMap.enabled = view === "realista" || view === "estructura" || view === "hidro" || view === "electrico"; // holo no: brilla solo
     const ground: THREE.Mesh | undefined = (sceneRef as any)?.ground;
-    if (ground) ground.visible = view === "realista" || view === "estructura" || view === "instalaciones";
+    if (ground) ground.visible = view === "realista" || view === "estructura" || view === "hidro" || view === "electrico";
     const sun: THREE.DirectionalLight | undefined = (sceneRef as any)?.sun;
     if (sun) sun.castShadow = view === "realista"; // capas configura su sol y retorna antes
   }, [view]);
@@ -710,14 +721,22 @@ export function IfcLive({ plan, mode = "all" }: { plan: FloorPlan; mode?: "all" 
       {/* Selector de VISTAS — icono + NOMBRE visible (chips envueltos en dos
           filas máx): abajo-derecha; arriba-derecha están ⚙️/📋 (z-40). */}
       <div className="absolute bottom-2 right-2 z-30 flex max-w-[92%] flex-wrap justify-end gap-1 rounded-xl bg-[#070d1a]/90 p-1.5 ring-1 ring-white/10 backdrop-blur">
-        {([["realista", "🎨", "Realista — materiales PBR (ladrillo, guadua, acero, teja)"], ["xray", "🩻", "Rayos X — envolvente fantasma, estructura e instalaciones sólidas"], ["estructura", "🏗️", "AISLAR Estructura — solo pórticos/riostras/cerchas/zapatas (acabados en fantasma)"], ["instalaciones", "⚡", "AISLAR Instalaciones — solo puntos RETIE/RAS"], ["ladrillo", "🔍", "LADRILLO x LADRILLO (LOD 400) — cada unidad H-10 de la mampostería"],
-["bn", "⬛", "Plot B/N (lámina)"], ["capas", "🧱", "Capas del sistema constructivo (E.3 · E.4 · F · C · timber)"]] as const).map(([m, icon, title]) => (
+        {([["realista", "🎨", "1 · REALISTA — materiales PBR completos"],
+           ["estructura", "🏗️", "2 · ESTRUCTURA — vigas, zapatas, columnas, cerchas, losas"],
+           ["armadura", "🔩", "3 · ARMADURA — TODO el acero: canastas de zapatas, flejes, DAL, ganchos"],
+           ["hidro", "💧", "4 · INST. HIDROSANITARIAS — holograma con aparatos y tuberías RAS"],
+           ["electrico", "⚡", "5 · INST. ELÉCTRICAS — holograma con tomas, cables, tablero RETIE"],
+           ["cerramiento", "🧱", "6 · CERRAMIENTO — muros, drywall, pañete, cubiertas"],
+           ["xray", "🩻", "Rayos X — envolvente fantasma, estructura sólida"],
+           ["ladrillo", "🔍", "LADRILLO x LADRILLO (LOD 400)"],
+           ["bn", "⬛", "Plot B/N (lámina)"],
+           ["capas", "🔬", "Capas del sistema constructivo"]] as const).map(([m, icon, title]) => (
           <button
             key={m} type="button" onClick={() => setView(m)} title={title}
             className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-semibold leading-none transition ${view === m ? "bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/40" : "bg-white/[0.04] text-slate-300 ring-1 ring-white/[0.06] hover:bg-white/[0.1]"}`}
           >
             <span className="text-[13px] leading-none">{icon}</span>
-            <span className="hidden sm:inline">{({ realista: "Realista", xray: "Rayos X", estructura: "Estructura", instalaciones: "MEP", holo: "Holograma", ladrillo: "Ladrillo×Ladrillo", bn: "B/N", capas: "Capas" } as const)[m]}</span>
+            <span className="hidden sm:inline">{({ realista: "Realista", estructura: "Estructura", armadura: "Armadura", hidro: "Hidrosanitarias", electrico: "Eléctricas", cerramiento: "Cerramiento", xray: "Rayos X", ladrillo: "Ladrillo×Ladrillo", bn: "B/N", capas: "Capas" } as const)[m]}</span>
             {m === "ladrillo" && !["mamposteria_confinada", "concreto", "mixto"].includes(plan.structure?.system ?? "concreto") && <span className="text-[8px] text-slate-500">(sin mampostería)</span>}
           </button>
         ))}
