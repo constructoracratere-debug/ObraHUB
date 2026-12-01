@@ -12,6 +12,7 @@
  */
 import type { FloorPlan } from "../design/schema";
 import { WALL_ASSEMBLIES, CONCRETE, MATERIALS } from "../design/materials";
+import { structureOf } from "../design/geometry";
 
 export type TakeoffLine = {
   category: "estructura" | "mamposteria" | "carpinteria" | "acabados" | "cubiertas";
@@ -63,10 +64,11 @@ export function takeoff(plan: FloorPlan): TakeoffLine[] {
   out.push({ category: "mamposteria", material: "Pañete mortero 1:4", unit: "m2", qty: r2(pga), detail: "Dos caras, e=2cm (Plazola)" });
 
   // ── ESTRUCTURA: concreto por elemento + acero por cuantía ────────────────
-  const axes = plan.structure?.axes ?? [];
-  const vs = axes.filter((a) => a.orientation === "vertical").map((a) => a.at);
-  const hs = axes.filter((a) => a.orientation === "horizontal").map((a) => a.at);
-  const nCol = Math.max(4, Math.max(vs.length, 2) * Math.max(hs.length, 2));
+  // SSOT (lib/design/geometry): el MISMO conteo y posición que el 2D y el IFC.
+  const geo = structureOf(plan);
+  const nCol = geo.nodes.length;
+  const vs = geo.xs;
+  const hs = geo.ys;
   const beamLen = (vs.reduce((s, x) => s + D - 2 * te, 0) + hs.reduce((s, y) => s + W - 2 * te, 0)) * levels;
   const vCol = nCol * CONCRETE.column.w * CONCRETE.column.d * fft * levels;
   const vBeam = beamLen * CONCRETE.beam.w * CONCRETE.beam.d;
