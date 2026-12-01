@@ -95,7 +95,7 @@ export function freestyleTakeoff(model: FreestyleModel): FreestyleTakeoffRow[] {
       item: "Mortero fluido (grout 1:3) para canutos de guadua",
       unit: "L",
       qty: r2(groutL),
-      detail: "Relleno obligatorio NSR-10 G.12.7 en entrenudos perforados",
+      detail: "Relleno NSR-10 G.12.11 en entrenudos perforados (estimado)",
     });
   }
 

@@ -129,7 +129,7 @@ export function checkFreestyle(model: FreestyleModel): FreestyleCheckReport {
         id: `CHK-J-${j.nodeId}`,
         target: `Unión nodo ${j.nodeId}`,
         severity: "critico",
-        norm: "NSR-10 G.12.7.2",
+        norm: "NSR-10 G.12.11",
         metric: "grout = NO",
         message: "Toda perforación con perno en guadua exige relleno de canuto con mortero fluido (grout 1:3).",
       });
@@ -144,7 +144,7 @@ export function checkFreestyle(model: FreestyleModel): FreestyleCheckReport {
         id: `CHK-F-${n.id}`,
         target: `Apoyo ${n.id}`,
         severity: "critico",
-        norm: "NSR-10 G.12.7 / H.4",
+        norm: "NSR-10 G.12.11 / H.4",
         metric: "sin dado",
         message: "Apoyo sin dado de concreto — riesgo de pudrición/corrosión y falla de anclaje.",
       });

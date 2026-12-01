@@ -252,10 +252,10 @@ export function FreestyleTool() {
             )}
           </div>
 
-          {/* Takeoff + Presupuesto oficial Colombia (DANE ICOCED) */}
+          {/* Takeoff + Estimación referencial (sin fuente verificada aún) */}
           <div className="max-h-44 overflow-auto rounded-lg bg-[#060b16] p-2 text-[10.5px]">
             <div className="mb-1.5 flex items-center justify-between gap-2">
-              <p className="font-bold text-slate-200">🇨🇴 Presupuesto oficial ({budget.city})</p>
+              <p className="font-bold text-slate-200">⚠️ Estimación referencial ({budget.city} · sin fuente verificada)</p>
               <select
                 value={city}
                 onChange={(e) => setCity(e.target.value as ColombianCity)}
