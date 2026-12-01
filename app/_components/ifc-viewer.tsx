@@ -9,7 +9,7 @@
 
 import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import * as THREE from "three";
-import { IfcAPI } from "web-ifc";
+import { IfcAPI, IFCCOLUMN, IFCBEAM, IFCFOOTING, IFCPLATE, IFCMEMBER, IFCREINFORCINGBAR, IFCWALLSTANDARDCASE, IFCCOVERING, IFCFLOWTERMINAL, IFCFLOWSEGMENT, IFCDISTRIBUTIONELEMENT, IFCWINDOW, IFCDISCRETEACCESSORY, IFCBUILDINGELEMENTPART } from "web-ifc";
 import { mat3dResolved } from "@/lib/design/materials3d";
 import {
   extractQuantities,
@@ -78,6 +78,29 @@ function getSharedIfcApi(): Promise<IfcAPI> {
   return sharedIfcApiInit;
 }
 
+/** Categoría de vista ObraHub — MISMA clasificación que ifc-live.tsx,
+ *  para que el IFC de Documentos y el 3D del estudio se lean IGUAL. */
+export type VistaObraHub = "realista" | "estructura" | "armadura" | "hidro" | "electrico" | "cerramiento";
+
+const RE_HIDRO = /sanitario|lavamanos|ducha|lavaplatos|lavadero|calentador|sif|tuber|hidr/i;
+const RE_ELEC = /tablero|tomacorriente|interruptor|iluminaci|cable|electr|retie|cobre/i;
+
+function catVista(tId: number, name: string): VistaObraHub | "otro" {
+  const n = name.toLowerCase();
+  if (tId === IFCREINFORCINGBAR || /fleje|malla zap|dal ø|gancho/i.test(n)) return "armadura";
+  if (tId === IFCFLOWTERMINAL || tId === IFCFLOWSEGMENT) return RE_HIDRO.test(n) ? "hidro" : "electrico";
+  if (tId === IFCDISTRIBUTIONELEMENT || RE_ELEC.test(n)) return "electrico";
+  if (RE_HIDRO.test(n)) return "hidro";
+  if (tId === IFCWALLSTANDARDCASE || tId === IFCCOVERING || tId === IFCWINDOW) return "cerramiento";
+  if (/pa[eñ]ete|repello|mortero|estuco|pintura/i.test(n)) return "cerramiento";
+  if (tId === IFCCOLUMN || tId === IFCBEAM || tId === IFCFOOTING ||
+      tId === IFCPLATE || tId === IFCMEMBER ||
+      tId === IFCDISCRETEACCESSORY || tId === IFCBUILDINGELEMENTPART) return "estructura";
+  if (/columna|viga|zapata|cercha|riostra|losa|solera|montante/i.test(n)) return "estructura";
+  if (/muro|pared|wall|cubierta|drywall/i.test(n)) return "cerramiento";
+  return "otro";
+}
+
 export function IfcViewer({
   url,
   projectSlug,
@@ -122,6 +145,63 @@ export function IfcViewer({
   const [elementCount, setElementCount] = useState(0);
   // Modo de visualización: sólido / alambre (frame) / rayos X
   const [viewMode, setViewMode] = useState<"solido" | "alambre" | "rayosx">("solido");
+  // VISTAS OBRAHUB: las 6 oficiales — misma taxonomía que el estudio.
+  const [vistaOH, setVistaOH] = useState<VistaObraHub>("realista");
+  const vistaOHRef = useRef<VistaObraHub>("realista");
+  vistaOHRef.current = vistaOH;
+
+  /** Aplica la vista ObraHub: la categoría mandataria a color + emisivo,
+   *  el resto en fantasma 6% (igual que ifc-live). */
+  function applyVistaOH(v: VistaObraHub) {
+    setVistaOH(v);
+    if (!summary) return;
+    // mapa eid → categoría
+    const catOf = new Map<number, VistaObraHub | "otro">();
+    const api = ifcApiForClickRef.current;
+    const mid = modelIdForClickRef.current;
+    if (api && mid >= 0) {
+      for (const [eid] of elementToMeshRef.current) {
+        let name = "";
+        try {
+          const ln = api.GetLine(mid, eid, false);
+          name = typeof ln?.Name?.value === "string" ? ln.Name.value : "";
+        } catch { }
+        let tId = 0;
+        try { tId = api.GetLineType(mid, eid); } catch { }
+        catOf.set(eid, catVista(tId, name));
+      }
+    }
+    const brilla = v === "hidro" || v === "electrico" || v === "armadura";
+    for (const [eid, mesh] of elementToMeshRef.current) {
+      const cat = catOf.get(eid) ?? "otro";
+      const manda = cat === v;
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      if (!mat) continue;
+      if (v === "realista" || manda) {
+        // color real (restaurar del original si existe)
+        mat.transparent = mat.opacity < 1;
+        mat.opacity = mat.opacity < 1 ? mat.opacity : 1;
+        mat.depthWrite = true;
+        mat.wireframe = false;
+        mat.emissive?.setHex(manda && brilla ? (mat.color.getHex() & 0xffffff) : 0x000000);
+        mesh.visible = true;
+        mesh.scale.setScalar(1);
+      } else {
+        // fantasma
+        mat.transparent = true;
+        mat.opacity = 0.06;
+        mat.depthWrite = false;
+        mat.wireframe = false;
+        mesh.visible = true;
+        // MEP escala ×4 cuando su vista está activa
+        if ((v === "hidro" || v === "electrico") && (cat === "hidro" || cat === "electrico")) {
+          mesh.scale.setScalar(4);
+        } else {
+          mesh.scale.setScalar(1);
+        }
+      }
+    }
+  }
 
   // 4D linking state
   const [linkMode, setLinkMode] = useState(false);
@@ -1183,6 +1263,32 @@ export function IfcViewer({
         >
           🎯 <span className="hidden sm:inline">Reset vista</span>
         </button>
+        {/* VISTAS OBRAHUB — las 6 oficiales (misma taxonomía que el estudio) */}
+        <div className="flex items-center gap-0.5 rounded-lg border border-emerald-500/20 bg-emerald-950/30 p-0.5 backdrop-blur">
+          {([
+            { id: "realista", icon: "🎨", label: "Realista", title: "1 · REALISTA — materiales completos" },
+            { id: "estructura", icon: "🏗️", label: "Estructura", title: "2 · ESTRUCTURA — vigas, zapatas, columnas, cerchas, losas" },
+            { id: "armadura", icon: "🔩", label: "Armadura", title: "3 · ARMADURA — TODO el acero de refuerzo: canastas, flejes, DAL, ganchos" },
+            { id: "hidro", icon: "💧", label: "Hidrosanitarias", title: "4 · INST. HIDROSANITARIAS — holograma con aparatos y tuberías RAS" },
+            { id: "electrico", icon: "⚡", label: "Eléctricas", title: "5 · INST. ELÉCTRICAS — holograma con tomas, cables, tablero RETIE" },
+            { id: "cerramiento", icon: "🧱", label: "Cerramiento", title: "6 · CERRAMIENTO — muros, drywall, pañete, cubiertas" },
+          ] as const).map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              title={m.title}
+              onClick={() => applyVistaOH(m.id)}
+              className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                vistaOH === m.id
+                  ? "bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/30"
+                  : "text-slate-400 hover:bg-white/[0.06] hover:text-slate-200"
+              }`}
+            >
+              {m.icon} <span className="hidden lg:inline">{m.label}</span>
+            </button>
+          ))}
+        </div>
+
         {/* Selector de modo de vista */}
         <div className="flex items-center gap-0.5 rounded-lg border border-white/[0.08] bg-[#0a1120]/80 p-0.5 backdrop-blur">
           {([
