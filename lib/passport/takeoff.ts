@@ -83,7 +83,27 @@ export function takeoff(plan: FloorPlan): TakeoffLine[] {
     if (v > 0) out.push({ category: "estructura", material: mat, unit: "m3", qty: r2(v), detail: det });
   }
   const vTotal = vCol + vBeam + vSlab + vFoot;
-  out.push({ category: "estructura", material: "Acero refuerzo 60000 PSI", unit: "kg", qty: r2(vTotal * 100), detail: `${r2(vTotal)} m³ × cuantía 100 kg/m³ (NSR-10 E.3 aprox.)` });
+  const aceroMainKg = r2(vTotal * 100);
+  out.push({ category: "estructura", material: "Acero refuerzo 60000 PSI", unit: "kg", qty: aceroMainKg, detail: `${r2(vTotal)} m³ × cuantía 100 kg/m³ (NSR-10 E.3 aprox.)` });
+  // Detalle constructivo Skill 1: morteros, flejes, DAL, alambre recocido, impermeabilización y escalera
+  const morteroPegaM3 = r2((extArea + intArea) * 0.025);
+  if (morteroPegaM3 > 0) out.push({ category: "mamposteria", material: "Mortero de pega 1:4", unit: "m3", qty: morteroPegaM3, detail: `0.025 m³/m² de muro (${r2(extArea + intArea)} m²)` });
+  const morteroNivM3 = r2(nCol * (CONCRETE.footing.pad + 0.1) * (CONCRETE.footing.pad + 0.1) * 0.03);
+  if (morteroNivM3 > 0) out.push({ category: "estructura", material: "Mortero de nivelación 1:4 zapatas e=3cm", unit: "m3", qty: morteroNivM3, detail: `${nCol} zapatas × e=3cm` });
+  const flejesColN = Math.round(nCol * levels * (fft / 0.13));
+  const flejesKg = r2(flejesColN * 0.96 * 0.25); // Ø1/4" = 0.25 kg/ml, perímetro ~0.96m
+  if (flejesKg > 0) out.push({ category: "estructura", material: "Flejes (estribos) acero Ø1/4\"", unit: "kg", qty: flejesKg, detail: `${flejesColN} flejes @0.10–0.15m en columnas` });
+  const dalMl = r2(2 * (W + D) * levels * Math.floor(fft / 0.40));
+  if (dalMl > 0) out.push({ category: "estructura", material: "Acero horizontal DAL Ø1/4\" (NSR-10 E.3.2)", unit: "ml", qty: dalMl, detail: `Cada 2 hiladas (@0.40m) en muros perimetrales` });
+  const alambreKg = r2((aceroMainKg + flejesKg) * 0.015);
+  if (alambreKg > 0) out.push({ category: "estructura", material: "Alambre negro recocido #18 (amarre)", unit: "kg", qty: alambreKg, detail: `1.5% del peso total de acero de refuerzo` });
+  out.push({ category: "estructura", material: "Impermeabilización asfáltica contrapiso", unit: "m2", qty: r2(W * D), detail: `Película e=1.5mm bajo placa de contrapiso` });
+  const stairRooms = plan.rooms.filter((r) => r.type === "escalera");
+  if (stairRooms.length > 0) {
+    const stairVol = r2(stairRooms.reduce((s, r) => s + Math.min(r.width, r.depth) * Math.hypot(Math.max(r.width, r.depth), fft) * 0.22, 0));
+    out.push({ category: "estructura", material: "Concreto 3000 PSI — escalera monolítica", unit: "m3", qty: stairVol, detail: `${stairRooms.length} tramo(s) de escalera` });
+    out.push({ category: "estructura", material: "Acero refuerzo escalera Ø1/2\" y Ø3/8\"", unit: "kg", qty: r2(stairVol * 110), detail: `Longitudinal diagonal + transversal` });
+  }
 
   // ── CARPINTERÍA: puertas, ventanas ───────────────────────────────────────
   out.push({ category: "carpinteria", material: "Puerta madera", unit: "und", qty: plan.doors.length, detail: `${plan.doors.length} puertas (hoja ${MATERIALS.hojaPuerta ?? "madera"})` });

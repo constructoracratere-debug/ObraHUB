@@ -402,6 +402,26 @@ export function GanttChart({ tasks, onTaskChange, selectedTaskId, onTaskSelect }
 
   return (
     <div className="flex flex-col" style={{ minHeight: "80vh" }}>
+      {/* KPI Ejecutivo 4D — resumen Primavera/MS Project */}
+      {tasks.length > 0 && (() => {
+        const minS = new Date(Math.min(...tasks.map((t) => t.start.getTime())));
+        const maxE = new Date(Math.max(...tasks.map((t) => t.end.getTime())));
+        const durTotal = Math.max(1, diffDays(minS, maxE));
+        const leaves = tasks.filter((t) => t.type !== "summary");
+        const avgProg = leaves.length ? Math.round((leaves.reduce((s, t) => s + t.progress, 0) / leaves.length) * 100) : 0;
+        const milestones = tasks.filter((t) => t.type === "milestone").length;
+        return (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#070d1a] px-3 py-1.5 text-[11px]">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-slate-400">📅 <strong className="text-slate-100">{fmtDateFull(minS)}</strong> → <strong className="text-slate-100">{fmtDateFull(maxE)}</strong></span>
+              <span className="text-slate-400">⏱️ Duración: <strong className="text-emerald-300">{durTotal} días</strong></span>
+              <span className="text-slate-400">📈 Avance: <strong className="text-sky-300">{avgProg}%</strong></span>
+              <span className="text-slate-400">◆ Hitos: <strong className="text-purple-300">{milestones}</strong></span>
+            </div>
+            <span className="text-[10px] text-slate-500">Arrastra barras para reprogramar · borde derecho cambia duración</span>
+          </div>
+        );
+      })()}
       {/* Toolbar */}
       <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] bg-[#0a1120] px-3 py-2">
         <div className="flex items-center gap-1 rounded-lg bg-white/[0.03] p-0.5">

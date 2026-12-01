@@ -293,7 +293,18 @@ export async function POST(req: NextRequest) {
           timeoutMs: 55000,
           onEvent: live("arquitecto"),
         });
-        const adapted = sanitizeFloorPlan({ ...res.data, skill: b.skill === 2 ? 2 : 1 });
+        const rawAdapted = (res.data && typeof res.data === "object" && "plan" in res.data && res.data.plan && typeof res.data.plan === "object")
+          ? (res.data.plan as Record<string, unknown>)
+          : res.data;
+        const candidate = sanitizeFloorPlan({ ...rawAdapted, skill: b.skill === 2 ? 2 : 1 });
+        // GUARDIÁN ANTI-BORRADO: si el LLM en Retorno Arq. devuelve 0 espacios,
+        // JAMÁS sobrescribir el plano válido del usuario con un plano vacío.
+        const adapted = candidate.rooms.length > 0
+          ? candidate
+          : { ...plan, structure: candidate.structure ?? plan.structure };
+        if (candidate.rooms.length === 0) {
+          say("⚠️ El retorno devolvió planta vacía — se conservó tu planta anterior intacta.", "arquitecto");
+        }
         say("🛡️ Puerta de verificación 2 (estructura + retícula + puertas).", "arquitecto");
         send({ type: "done", plan: adapted, gates: allGates(adapted), provider: res.providerLabel, model: res.model, latencyMs: Date.now() - t0 });
         return;

@@ -189,14 +189,16 @@ export function sectionPrimitives(plan: FloorPlan, opts: { transverse?: boolean 
     const acrossStW = opts.transverse ? st.w : st.d;
     if (acrossSt <= cutY && acrossSt + acrossStW >= cutY) {
       const n = Math.max(3, Math.floor(fft / 0.18));
-      const run = Math.max(1.4, Math.min(st.d, n * 0.26));
+      const span = opts.transverse ? st.d : st.w;
+      const maxRun = Math.max(0.4, Math.min(span, W - along0 - 0.05));
+      const run = Math.min(maxRun, n * 0.26);
       for (let i = 0; i < n; i++) {
         const x0 = along0 + (i * run) / n, y0 = (i * fft) / n;
         out.push({ t: "L", l: "MOBILIARIO", x1: x0, y1: y0, x2: x0 + run / n, y2: y0 });                          // huella
         out.push({ t: "L", l: "MOBILIARIO", x1: x0 + run / n, y1: y0, x2: x0 + run / n, y2: y0 + fft / n });      // contrahuella
       }
       out.push({ t: "L", l: "MOBILIARIO", x1: along0, y1: 0.95, x2: along0 + run, y2: fft + 0.05, thin: true });  // pasamanos
-      out.push({ t: "T", l: "TEXTOS", x: along0 + run + 0.2, y: fft / 2, h: 0.14, s: "SUBE" });
+      out.push({ t: "T", l: "TEXTOS", x: Math.min(W - 0.6, along0 + run / 2), y: fft / 2, h: 0.14, s: "SUBE" });
     }
   }
 

@@ -1648,6 +1648,27 @@ export function PrimsSvg({ prims, title, fitSmall }: { prims: Prim[]; title: str
     });
   };
 
+  const pinchRef = useRef<{ dist: number; vb: { x: number; y: number; w: number; h: number } } | null>(null);
+  const onTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length === 2) {
+      dragRef.current = null;
+      const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      pinchRef.current = { dist: Math.max(dist, 1), vb };
+    }
+  };
+  const onTouchMove = (e: React.TouchEvent) => {
+    if (e.touches.length === 2 && pinchRef.current) {
+      const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      const k = pinchRef.current.dist / Math.max(dist, 1);
+      const base = pinchRef.current.vb;
+      const cx = base.x + base.w / 2, cy = base.y + base.h / 2;
+      const w = Math.max(full.w * 0.15, Math.min(base.w * k, full.w * 4));
+      const h = w * (base.h / base.w);
+      setView({ x: cx - w / 2, y: cy - h / 2, w, h });
+    }
+  };
+  const onTouchEnd = (e: React.TouchEvent) => { if (e.touches.length < 2) pinchRef.current = null; };
+
   // SVG Y invertida respecto a CAD.
   const sy = (y: number) => b.maxY + pad - (y - (b.minY - pad));
 
@@ -1656,6 +1677,9 @@ export function PrimsSvg({ prims, title, fitSmall }: { prims: Prim[]; title: str
       ref={hostRef}
       className="absolute inset-0 overflow-hidden"
       onWheel={onWheel}
+      onTouchStart={onTouchStart}
+      onTouchMove={onTouchMove}
+      onTouchEnd={onTouchEnd}
       onPointerDown={(e) => { dragRef.current = { px: e.clientX, py: e.clientY, vx: vb.x, vy: vb.y }; (e.target as HTMLElement).setPointerCapture?.(e.pointerId); }}
       onPointerMove={(e) => {
         const d = dragRef.current;
@@ -1962,12 +1986,35 @@ function PlanSvg({ plan, onEdit, onlyLevel }: { plan: FloorPlan; onEdit: (next: 
     applyEdit();
     editDrag.current = null;
   };
+  const pinchRef2 = useRef<{ dist: number; vb: { x: number; y: number; w: number; h: number } } | null>(null);
+  const onTouchStart2 = (e: React.TouchEvent) => {
+    if (e.touches.length === 2) {
+      dragRef.current = null;
+      const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      pinchRef2.current = { dist: Math.max(dist, 1), vb };
+    }
+  };
+  const onTouchMove2 = (e: React.TouchEvent) => {
+    if (e.touches.length === 2 && pinchRef2.current) {
+      const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      const k = pinchRef2.current.dist / Math.max(dist, 1);
+      const base = pinchRef2.current.vb;
+      const cx = base.x + base.w / 2, cy = base.y + base.h / 2;
+      const w = Math.max(full.w * 0.15, Math.min(base.w * k, full.w * 4));
+      const h = w * (base.h / base.w);
+      setView({ x: cx - w / 2, y: cy - h / 2, w, h });
+    }
+  };
+  const onTouchEnd2 = (e: React.TouchEvent) => { if (e.touches.length < 2) pinchRef2.current = null; };
 
   return (
     <div
       ref={hostRef}
       className="absolute inset-0 overflow-hidden"
       onWheel={onWheel}
+      onTouchStart={onTouchStart2}
+      onTouchMove={onTouchMove2}
+      onTouchEnd={onTouchEnd2}
       onPointerDown={(e) => { dragRef.current = { px: e.clientX, py: e.clientY, vx: vb.x, vy: vb.y }; (e.target as HTMLElement).setPointerCapture?.(e.pointerId); }}
       onPointerMove={(e) => {
         const d = dragRef.current;
