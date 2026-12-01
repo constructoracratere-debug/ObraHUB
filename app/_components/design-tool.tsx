@@ -30,6 +30,7 @@ import { planToDxf, planToDxfSheets, planToDxfStructural, planToDxfInstalaciones
 import { planToPdfSet, pdfBytes } from "@/lib/design/plot";
 import { planToIfc } from "@/lib/design/ifc";
 import { structureOf } from "@/lib/design/geometry";
+import { FreestyleTool } from "./freestyle-tool";
 import { buildLicenseExpediente } from "@/lib/design/expediente";
 import { sectionPrimitives, facadePrimitives, sheetPrimitives, primsBounds, fitSheetScale, plantaPrimitives, areaTablePrimitives, type Prim } from "@/lib/design/views";
 import { buildSheets, sheetContents } from "@/lib/design/sheets";
@@ -235,6 +236,7 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
   const [revBusy, setRevBusy] = useState(false);
   // Vista del centro: planta, corte, fachadas o LÁMINA completa.
   const [skill, setSkill] = useState<1 | 2>(1);
+  const [freestyleOpen, setFreestyleOpen] = useState(false);
   const [view, setView] = useState<"planta" | "corte" | "fachadas" | "lamina" | "pasaporte" | "split" | "three" | "conocimiento">("split");
   // 🖨️ Vista previa de IMPRESIÓN B/N: curaduría imprime en láser blanco y
   // negro — así se ve si el plano sobrevive la fotocopiadora.
@@ -732,22 +734,36 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
       {/* ALCANCE DEL SKILL ACTIVO — declarado desde el inicio */}
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-emerald-400/15 bg-emerald-500/[0.05] px-3 py-1.5">
         <p className="truncate text-[10px] font-semibold tracking-wide text-emerald-300">
-          {skill === 1
-                ? "🎯 SKILL 1 · CASAS DE 1–2 PISOS · NSR-10 TÍTULO E — MAMPOSTERÍA CONFINADA (E.3) · BAHAREQUE ENCEMENTADO (E.4)"
-                : "🏙️ SKILL 2 · VIVIENDA VIS 5–20 PISOS · NSR-10 TÍTULO C (PÓRTICOS RC) / TÍTULO F (ACERO)"}
+          {freestyleOpen
+                ? "🌿 SKILL 0.0 · FREESTYLE ESTRUCTURAL — GUADUA (G.12) · TIMBERFRAME (G) · STEELFRAME (F) · UMBRALES, PARADEROS, KIOSKOS, GRADAS"
+                : skill === 1
+                  ? "🎯 SKILL 1 · CASAS DE 1–2 PISOS · NSR-10 TÍTULO E — MAMPOSTERÍA CONFINADA (E.3) · BAHAREQUE ENCEMENTADO (E.4)"
+                  : "🏙️ SKILL 2 · VIVIENDA VIS 5–20 PISOS · NSR-10 TÍTULO C (PÓRTICOS RC) / TÍTULO F (ACERO)"}
         </p>
-        <p className="hidden shrink-0 text-[9px] text-emerald-200/60 md:block">{skill === 1 ? (
-                <button type="button" onClick={() => setSkill(2)}
-                  className="rounded-full bg-blue-500/15 px-3 py-1 text-[9px] font-bold text-blue-200 ring-1 ring-blue-400/30 transition hover:bg-blue-500/25">
-                  🏙️ Cambiar a Skill 2 (VIS 5–20 pisos) →
-                </button>
-              ) : (
-                <button type="button" onClick={() => setSkill(1)}
-                  className="rounded-full bg-emerald-500/15 px-3 py-1 text-[9px] font-bold text-emerald-200 ring-1 ring-emerald-400/30 transition hover:bg-emerald-500/25">
-                  🏡 Volver a Skill 1 (casas 1–2 pisos) →
-                </button>
-              )}</p>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button type="button" onClick={() => setFreestyleOpen((v) => !v)}
+            className={`rounded-full px-3 py-1 text-[9px] font-bold ring-1 transition ${freestyleOpen ? "bg-amber-500/25 text-amber-200 ring-amber-400/40" : "bg-amber-500/15 text-amber-200 ring-amber-400/30 hover:bg-amber-500/25"}`}>
+            {freestyleOpen ? "🏡 Volver a Skill 1/2" : "🌿 Skill 0.0 Freestyle (Guadua·Timber·Steel)"}
+          </button>
+          {!freestyleOpen && (skill === 1 ? (
+            <button type="button" onClick={() => setSkill(2)}
+              className="hidden rounded-full bg-blue-500/15 px-3 py-1 text-[9px] font-bold text-blue-200 ring-1 ring-blue-400/30 transition hover:bg-blue-500/25 md:inline-flex">
+              🏙️ Cambiar a Skill 2 (VIS 5–20 pisos) →
+            </button>
+          ) : (
+            <button type="button" onClick={() => setSkill(1)}
+              className="hidden rounded-full bg-emerald-500/15 px-3 py-1 text-[9px] font-bold text-emerald-200 ring-1 ring-emerald-400/30 transition hover:bg-emerald-500/25 md:inline-flex">
+              🏡 Volver a Skill 1 (casas 1–2 pisos) →
+            </button>
+          ))}
+        </div>
       </div>
+      {freestyleOpen ? (
+        <div className="min-h-0 flex-1">
+          <FreestyleTool />
+        </div>
+      ) : (
+      <>
       {/* Stepper de etapas */}
       <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-white/[0.06] bg-[#070d1a] px-3 py-2">
         {STAGES.map((s, i) => {
@@ -1101,6 +1117,8 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
         </div>
         )}
       </div>
+      </>
+      )}
     </div>
   );
 }
