@@ -583,20 +583,32 @@ export function IfcLive({
         it.edges.geometry.dispose();
         it.edges = undefined;
       }
-      // MODO HIDRO/ELÉCTRICO: los puntos MEP se ESCALAN ×4 (de 11 cm a ~45 cm
-      // visibles) — a escala de edificio los cilindros normales son puntos.
+      // MODO HIDRO/ELÉCTRICO: código de colores normativo colombiano (RAS + RETIE)
+      // con brillo emisivo para máxima legibilidad en 3D.
       const mepView = view === "hidro" || view === "electrico";
-      const mepPiece = it.cat === "hidro" || it.cat === "electrico" || it.cat === "mep";
-      if (mepView && mepPiece && !it.scaled) {
-        it.mesh.scale.multiplyScalar(4);
-        it.mesh.updateMatrix();
-        it.scaled = true;
-      } else if (!mepView && it.scaled) {
-        it.mesh.scale.multiplyScalar(0.25);
-        it.mesh.updateMatrix();
-        it.scaled = false;
+      const mepMatch = (view === "hidro" && it.cat === "hidro") || (view === "electrico" && it.cat === "electrico");
+      if (mepMatch) {
+        const nm = (it.mesh.name ?? "").toLowerCase();
+        let hex = 0x38bdf8, em = 0x0284c7, op = 1.0;
+        if (view === "hidro") {
+          if (/desag|sanitar|ventilaci|bajante|sif/i.test(nm)) { hex = 0xf97316; em = 0xc2410c; } // Sanitaria = NARANJA
+          else if (/caliente|calentador/i.test(nm)) { hex = 0xef4444; em = 0xb91c1c; }             // Agua caliente = ROJO
+          else if (/lavamanos|ducha|lavaplatos|lavadero|inodoro/i.test(nm)) { hex = 0xf8fafc; em = 0x334155; } // Aparatos = BLANCO
+          else { hex = 0x0ea5e9; em = 0x0284c7; }                                                  // Agua fría = AZUL
+        } else {
+          if (/fase|l1|l2/i.test(nm)) { hex = 0xef4444; em = 0xdc2626; }                           // Fase = ROJO (RETIE)
+          else if (/neutro/i.test(nm)) { hex = 0xffffff; em = 0x94a3b8; }                          // Neutro = BLANCO (RETIE)
+          else if (/tierra|polo/i.test(nm)) { hex = 0x22c55e; em = 0x16a34a; }                     // Polo a tierra = VERDE (RETIE)
+          else if (/iluminaci|luminaria|bombill/i.test(nm)) { hex = 0xfef08a; em = 0xfacc15; }     // Bombillos = AMARILLO BRILLANTE
+          else if (/conduit/i.test(nm)) { hex = 0x94a3b8; em = 0x1e293b; op = 0.35; }              // Conduit = gris translúcido
+          else { hex = 0xf59e0b; em = 0xb45309; }                                                  // Tablero / Breakers / Tomas = ÁMBAR
+        }
+        it.mesh.material = new THREE.MeshStandardMaterial({
+          color: hex, emissive: em, emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.15,
+          transparent: op < 1, opacity: op,
+        });
       }
-      const aislado = ["estructura", "armadura", "hidro", "electrico", "cerramiento"].includes(view) ? it.cat === view || (mepView && mepPiece) : true;
+      const aislado = ["estructura", "armadura", "hidro", "electrico", "cerramiento"].includes(view) ? it.cat === view : true;
       it.mesh.castShadow = (view === "realista" && !it.ghost) || (["estructura", "armadura", "hidro", "electrico", "cerramiento"].includes(view) && aislado);
       it.mesh.receiveShadow = view === "realista";
     }
