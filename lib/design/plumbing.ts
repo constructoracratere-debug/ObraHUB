@@ -139,14 +139,23 @@ export function buildPlumbingNetwork(plan: FloorPlan, level: number): PlumbingNe
     // DESAGÜE: sifón → tubo con pendiente → baja al registro principal
     const sifon: [number, number, number] = [p.x, p.y, z0 + hOut];
     addFitting("sifon", sifon, dOut, "práctica");
-    // recorre en planta hacia el registro bajando con la pendiente de 2 %
-    const flat = Math.hypot(outlet[0] - p.x, outlet[1] - p.y);
+    // Recorre ortogonalmente (eje X + codo 90° + eje Y) hacia el registro bajando al 2 %
+    const dx = Math.abs(outlet[0] - p.x);
+    const dy = Math.abs(outlet[1] - p.y);
+    const flat = dx + dy;
     const drop = Math.min(hOut + 0.55, flat * DRAIN_SLOPE + 0.10);
     const low: [number, number, number] = [p.x, p.y, z0 + hOut - drop];
-    const exit: [number, number, number] = [outlet[0], outlet[1], low[2] - flat * DRAIN_SLOPE];
+    const corner: [number, number, number] = [outlet[0], p.y, low[2] - dx * DRAIN_SLOPE];
+    const exit: [number, number, number] = [outlet[0], outlet[1], corner[2] - dy * DRAIN_SLOPE];
     addPipe("desague", sifon, low, dOut, MAT_SANITARIO, "práctica", p.kind);
     addFitting("codo90", low, dOut, "práctica");
-    addPipe("desague", low, exit, dOut, MAT_SANITARIO, "práctica", p.kind);
+    if (dx > 0.05 && dy > 0.05) {
+      addPipe("desague", low, corner, dOut, MAT_SANITARIO, "práctica", p.kind);
+      addFitting("codo90", corner, dOut, "práctica");
+      addPipe("desague", corner, exit, dOut, MAT_SANITARIO, "práctica", p.kind);
+    } else {
+      addPipe("desague", low, exit, dOut, MAT_SANITARIO, "práctica", p.kind);
+    }
     addFitting("tee", exit, dOut, "práctica");
 
     // VENTILACIÓN: del desagüe sube hasta encima de la cubierta (evita sifonaje)
