@@ -954,57 +954,93 @@ export function IfcLive({
       treeSpots.push({ x: px + 10.2, z: pz + 0.8, scale: 1.1, guayacan: false });
 
       if (treeSpots.length > 0) {
-        const trunkGeo = new THREE.CylinderGeometry(0.14, 0.22, 2.2, 7);
-        const crownGeo = new THREE.DodecahedronGeometry(1.45, 1);
-        const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3d2e, roughness: 0.92 });
-        const greenMat = new THREE.MeshStandardMaterial({ color: 0x2d7a47, roughness: 0.85 });
-        const guayMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.78 });
+        // Árboles arquitectónicos sutiles: tronco estilizado + copa orgánica de 2 capas en paleta botánica sobria
+        const trunkGeo = new THREE.CylinderGeometry(0.08, 0.14, 2.4, 8);
+        const crownMainGeo = new THREE.IcosahedronGeometry(1.15, 2);
+        const crownSubGeo = new THREE.IcosahedronGeometry(0.78, 2);
+        const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3b32, roughness: 0.95 });
+        const sageMat = new THREE.MeshStandardMaterial({ color: 0x3a6b4c, roughness: 0.9, metalness: 0.0 });
+        const guayMat = new THREE.MeshStandardMaterial({ color: 0xc99a45, roughness: 0.88, metalness: 0.0 });
 
         const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeSpots.length);
         const greenSpots = treeSpots.filter((t) => !t.guayacan);
         const guaySpots = treeSpots.filter((t) => t.guayacan);
-        const greens = new THREE.InstancedMesh(crownGeo, greenMat, Math.max(1, greenSpots.length));
-        const guays = new THREE.InstancedMesh(crownGeo, guayMat, Math.max(1, guaySpots.length));
+        const greensA = new THREE.InstancedMesh(crownMainGeo, sageMat, Math.max(1, greenSpots.length));
+        const greensB = new THREE.InstancedMesh(crownSubGeo, sageMat, Math.max(1, greenSpots.length));
+        const guaysA = new THREE.InstancedMesh(crownMainGeo, guayMat, Math.max(1, guaySpots.length));
         const dummy = new THREE.Object3D();
 
         treeSpots.forEach((t, i) => {
-          dummy.position.set(t.x, 1.1 * t.scale, t.z);
+          dummy.position.set(t.x, 1.2 * t.scale, t.z);
           dummy.scale.setScalar(t.scale);
           dummy.updateMatrix();
           trunks.setMatrixAt(i, dummy.matrix);
         });
         greenSpots.forEach((t, i) => {
-          dummy.position.set(t.x, 2.8 * t.scale, t.z);
-          dummy.scale.set(t.scale, t.scale * 0.85, t.scale);
+          dummy.position.set(t.x, 2.75 * t.scale, t.z);
+          dummy.scale.set(t.scale * 1.05, t.scale * 0.68, t.scale * 1.05);
           dummy.updateMatrix();
-          greens.setMatrixAt(i, dummy.matrix);
+          greensA.setMatrixAt(i, dummy.matrix);
+          dummy.position.set(t.x + 0.45 * t.scale, 3.15 * t.scale, t.z - 0.3 * t.scale);
+          dummy.scale.set(t.scale * 0.85, t.scale * 0.62, t.scale * 0.85);
+          dummy.updateMatrix();
+          greensB.setMatrixAt(i, dummy.matrix);
         });
         guaySpots.forEach((t, i) => {
-          dummy.position.set(t.x, 2.85 * t.scale, t.z);
-          dummy.scale.set(t.scale * 1.05, t.scale * 0.85, t.scale * 1.05);
+          dummy.position.set(t.x, 2.8 * t.scale, t.z);
+          dummy.scale.set(t.scale * 1.1, t.scale * 0.65, t.scale * 1.1);
           dummy.updateMatrix();
-          guays.setMatrixAt(i, dummy.matrix);
+          guaysA.setMatrixAt(i, dummy.matrix);
         });
         trunks.instanceMatrix.needsUpdate = true;
-        greens.instanceMatrix.needsUpdate = true;
-        guays.instanceMatrix.needsUpdate = true;
+        greensA.instanceMatrix.needsUpdate = true;
+        greensB.instanceMatrix.needsUpdate = true;
+        guaysA.instanceMatrix.needsUpdate = true;
         urbanGroup.add(trunks);
-        if (greenSpots.length) urbanGroup.add(greens);
-        if (guaySpots.length) urbanGroup.add(guays);
+        if (greenSpots.length) urbanGroup.add(greensA, greensB);
+        if (guaySpots.length) urbanGroup.add(guaysA);
       }
 
-      // Luminarias / Farolas LED sobre la avenida central
-      const poleGeo = new THREE.CylinderGeometry(0.06, 0.08, 3.6, 6);
-      const lampGeo = new THREE.SphereGeometry(0.18, 8, 8);
-      const lampMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfde047, emissiveIntensity: 0.9 });
-      for (let y = 10; y < siteD - 6; y += 14) {
-        for (const sx of [-3.4, 3.4]) {
-          const pole = new THREE.Mesh(poleGeo, pSteelMat);
-          pole.position.set(siteW / 2 + sx, 1.8, -y);
-          const lamp = new THREE.Mesh(lampGeo, lampMat);
-          lamp.position.set(siteW / 2 + sx, 3.65, -y);
-          urbanGroup.add(pole, lamp);
-        }
+      // Bolardos LED solares Dark-Sky (0.80 m, luz cálida 2700K dirigida al piso — cero contaminación lumínica)
+      const bollardBodyGeo = new THREE.CylinderGeometry(0.055, 0.065, 0.78, 8);
+      const bollardLensGeo = new THREE.CylinderGeometry(0.052, 0.052, 0.10, 8);
+      const bollardCapGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.04, 8);
+      const warmLedMat = new THREE.MeshStandardMaterial({
+        color: 0xffe4b5,
+        emissive: 0xffb84d,
+        emissiveIntensity: nightMode ? 1.4 : 0.25,
+        roughness: 0.25,
+      });
+      const addBollard = (bx: number, bz: number) => {
+        const body = new THREE.Mesh(bollardBodyGeo, pSteelMat);
+        body.position.set(bx, 0.39, bz);
+        const lens = new THREE.Mesh(bollardLensGeo, warmLedMat);
+        lens.position.set(bx, 0.72, bz);
+        const cap = new THREE.Mesh(bollardCapGeo, pSteelMat);
+        cap.position.set(bx, 0.80, bz);
+        urbanGroup.add(body, lens, cap);
+      };
+      for (let y = 10; y < siteD - 6; y += 12) {
+        addBollard(siteW / 2 - 3.3, -y);
+        addBollard(siteW / 2 + 3.3, -y);
+      }
+      // Luminarias LED discretas en CADA vivienda (entrada principal + bolardo solar en patio)
+      const sconceGeo = new THREE.BoxGeometry(0.28, 0.07, 0.08);
+      for (const u of units) {
+        const rad = -(u.rotDeg * Math.PI) / 180;
+        const cosR = Math.cos(rad), sinR = Math.sin(rad);
+        const cx = u.x + u.w / 2, cz = -(u.y + u.d / 2);
+        // Aplique LED cálido en entrada principal
+        const frontX = cx + sinR * (u.d / 2 + 0.08);
+        const frontZ = cz + cosR * (u.d / 2 + 0.08);
+        const sconce = new THREE.Mesh(sconceGeo, warmLedMat);
+        sconce.position.set(frontX, 2.35, frontZ);
+        sconce.rotation.y = rad;
+        urbanGroup.add(sconce);
+        // Bolardo LED solar en el patio posterior
+        const backX = cx - sinR * (u.d / 2 + 1.1);
+        const backZ = cz - cosR * (u.d / 2 + 1.1);
+        addBollard(backX, backZ);
       }
 
       // Bancas de parque en madera alrededor del Kiosko en Guadua
@@ -1303,12 +1339,14 @@ export function IfcLive({
       const W = plan.outline.width;
       const D = plan.outline.depth;
       const fft = plan.floorToFloor || 2.8;
-      // Luz interior cálida que sale por ventanales y lucernario + aplique bajo voladizo de acceso
-      const indoor = new THREE.PointLight(0xffcc77, 14, 16, 1.4);
+      // Luz interior cálida + aplique LED en entrada principal + luz solar en patio posterior
+      const indoor = new THREE.PointLight(0xffcc77, 12, 14, 1.5);
       indoor.position.set(W / 2, fft * 0.65, -D / 2);
-      const canopyLed = new THREE.PointLight(0xffe0a3, 10, 10, 1.6);
+      const canopyLed = new THREE.PointLight(0xffe0a3, 9, 9, 1.6);
       canopyLed.position.set(W / 2, fft - 0.3, 0.35);
-      ng.add(indoor, canopyLed);
+      const patioLed = new THREE.PointLight(0xffd28a, 7, 8, 1.7);
+      patioLed.position.set(W / 2, 0.95, -(D + 0.85));
+      ng.add(indoor, canopyLed, patioLed);
       scene.add(ng);
       (sceneRef as any).nightLights = ng;
     } else {
