@@ -36,7 +36,7 @@ const catOf = (tId: number, name: string): ParteCat => {
   // CERRAMIENTO: muros, pañetes, cubiertas y VANOS (ventanas y puertas).
   // La ventana es un vano del cerramiento: va aquí, no en arquitectura.
   if (tId === IFCWALLSTANDARDCASE || tId === IFCCOVERING || tId === IFCWINDOW || tId === IFCDOOR) return "cerramiento";
-  if (/pañete|repello|mortero|estuco|pintura|estuc|marquesina|lucernario|voladizo/i.test(n)) return "cerramiento";
+  if (/pañete|repello|mortero|estuco|pintura|estuc|marquesina|lucernario|tragaluz|voladizo|balc[oó]n|baranda/i.test(n)) return "cerramiento";
   // Por TIPO de entidad IFC — TODO lo estructural:
   if (tId === IFCCOLUMN || tId === IFCBEAM || tId === IFCFOOTING ||
       tId === IFCSTAIRFLIGHT || tId === IFCPLATE || tId === IFCMEMBER ||

@@ -978,15 +978,34 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
       const marqP = id();
       lines.push(`#${marqP}= IFCPLATE('${guid(`MQ${lvl}`)}',#${owner},'Voladizo / Marquesina de acceso (${f(marqW)}×0.48 m)',$,$,#${marqPl},#${marqPrd},$,.SHEET.);`);
       pushRoof(marqSolid, "Concreto arquitectónico 21 MPa", marqP, "marquesina");
-      // Lucernario / Tragaluz cenital acristalado (entrada de luz natural al centro de la vivienda)
-      const skyW = Math.min(1.8, W * 0.28);
-      const skyL = Math.min(1.1, D * 0.20);
+      // Lucernario / Tragaluz cenital acristalado amplio (entrada de luz natural al centro de la vivienda)
+      const skyW = Math.min(2.2, W * 0.34);
+      const skyL = Math.min(1.3, D * 0.24);
       const skySolid = solidBox(W / 2, D / 2 - skyL / 2 - 0.15, fft + rise - 0.14, skyW, skyL, 0.08, "x", -theta);
+      styled(skySolid, MATERIALS.vidrio);
       const skyPrd = shapeRep(skySolid, `SK${z0}`);
       const skyPl = ent(`SKPL:${z0}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
       const skyP = id();
-      lines.push(`#${skyP}= IFCPLATE('${guid(`SK${lvl}`)}',#${owner},'Lucernario cenital / Entrada de luz natural (${f(skyW)}×${f(skyL)} m)',$,$,#${skyPl},#${skyPrd},$,.CURTAIN_PANEL.);`);
+      lines.push(`#${skyP}= IFCPLATE('${guid(`SK${lvl}`)}',#${owner},'Lucernario cenital / Tragaluz vidrio templado (${f(skyW)}×${f(skyL)} m)',$,$,#${skyPl},#${skyPrd},$,.CURTAIN_PANEL.);`);
       pushRoof(skySolid, "Vidrio templado 6 mm (Lucernario)", skyP, "lucernario");
+      // Balcón voladizo arquitectónico con baranda de vidrio templado (h=1.05m) en casas de 2 pisos
+      if (levels >= 2) {
+        const balW = Math.min(3.2, W * 0.45);
+        const balSlab = solidBox(W / 2, -0.22, 0.05, balW, 0.44, 0.14, "x");
+        styled(balSlab, MATERIALS.concreto);
+        const balPrd = shapeRep(balSlab, `BAL${z0}`);
+        const balPl = ent(`BALPL:${z0}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
+        const balP = id();
+        lines.push(`#${balP}= IFCPLATE('${guid(`BAL${lvl}`)}',#${owner},'Balcón voladizo P2 (${f(balW)}×0.44 m · NSR-10 E.4.4)',$,$,#${balPl},#${balPrd},$,.SHEET.);`);
+        pushRoof(balSlab, "Concreto arquitectónico 21 MPa", balP, "balcon");
+        const railGlass = solidBox(W / 2, -0.42, 0.12, balW, 0.04, 1.05, "x");
+        styled(railGlass, MATERIALS.vidrio);
+        const railPrd = shapeRep(railGlass, `BAR${z0}`);
+        const railPl = ent(`BARPL:${z0}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
+        const railP = id();
+        lines.push(`#${railP}= IFCPLATE('${guid(`BAR${lvl}`)}',#${owner},'Baranda balcón vidrio templado h=1.05m',$,$,#${railPl},#${railPrd},$,.CURTAIN_PANEL.);`);
+        pushRoof(railGlass, "Vidrio templado 10 mm (Baranda)", railP, "baranda");
+      }
       // Tímpanos del ático (cerramiento en ladrillo en extremos oeste y este):
       // UN muro de PERFIL TRIANGULAR real — base horizontal sobre la viga de
       // amarre y dos lados a la pendiente exacta del faldón. Antes eran 5
