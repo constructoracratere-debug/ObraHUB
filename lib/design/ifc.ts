@@ -978,16 +978,23 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
       const marqP = id();
       lines.push(`#${marqP}= IFCPLATE('${guid(`MQ${lvl}`)}',#${owner},'Voladizo / Marquesina de acceso (${f(marqW)}×0.48 m)',$,$,#${marqPl},#${marqPrd},$,.SHEET.);`);
       pushRoof(marqSolid, "Concreto arquitectónico 21 MPa", marqP, "marquesina");
-      // Lucernario / Tragaluz cenital acristalado amplio (entrada de luz natural al centro de la vivienda)
-      const skyW = Math.min(2.2, W * 0.34);
-      const skyL = Math.min(1.3, D * 0.24);
-      const skySolid = solidBox(W / 2, D / 2 - skyL / 2 - 0.15, fft + rise - 0.14, skyW, skyL, 0.08, "x", -theta);
+      // Lucernario / Tragaluz cenital acristalado ubicado EXACTAMENTE sobre Circulación / Hall / Patio de luz
+      const skyRoom = plan.rooms.find(
+        (r) => r.level === lvl && /circulaci|hall|patio\s*de\s*luz|vestibulo|pasillo/i.test(`${r.name} ${r.type}`),
+      );
+      const skyCx = skyRoom ? skyRoom.x + skyRoom.width / 2 : W / 2;
+      const skyCy = skyRoom ? skyRoom.y + skyRoom.depth / 2 : D / 2 - 0.6;
+      const skyW = skyRoom ? Math.min(2.6, Math.max(1.2, skyRoom.width * 0.72)) : Math.min(2.2, W * 0.34);
+      const skyL = skyRoom ? Math.min(2.0, Math.max(1.0, skyRoom.depth * 0.65)) : Math.min(1.3, D * 0.24);
+      const skySlopeSign = skyCy <= D / 2 ? -1 : 1;
+      const skyZ = fft + rise - Math.abs(skyCy - D / 2) * 0.30 + 0.04;
+      const skySolid = solidBox(skyCx, skyCy, skyZ, skyW, skyL, 0.08, "x", theta * skySlopeSign);
       styled(skySolid, MATERIALS.vidrio);
       const skyPrd = shapeRep(skySolid, `SK${z0}`);
       const skyPl = ent(`SKPL:${z0}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
       const skyP = id();
-      lines.push(`#${skyP}= IFCPLATE('${guid(`SK${lvl}`)}',#${owner},'Lucernario cenital / Tragaluz vidrio templado (${f(skyW)}×${f(skyL)} m)',$,$,#${skyPl},#${skyPrd},$,.CURTAIN_PANEL.);`);
-      pushRoof(skySolid, "Vidrio templado 6 mm (Lucernario)", skyP, "lucernario");
+      lines.push(`#${skyP}= IFCPLATE('${guid(`SK${lvl}`)}',#${owner},'Tragaluz / Lucernario sobre ${esc(skyRoom?.name ?? "Circulación")} (${f(skyW)}×${f(skyL)} m)',$,$,#${skyPl},#${skyPrd},$,.CURTAIN_PANEL.);`);
+      pushRoof(skySolid, "Vidrio templado 6 mm (Tragaluz)", skyP, "lucernario");
       // Balcón voladizo arquitectónico con baranda de vidrio templado (h=1.05m) en casas de 2 pisos
       if (levels >= 2) {
         const balW = Math.min(3.2, W * 0.45);
