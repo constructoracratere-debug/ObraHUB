@@ -816,30 +816,34 @@ export function IfcLive({
 
     if (!urbanization || !showUrban || urbanization.units.length <= 1) {
       root.visible = true;
+      const grid: THREE.GridHelper | undefined = (sceneRef as any).grid;
+      if (grid) grid.visible = true;
       frameTarget(root, 1.15);
       return;
     }
 
     const urbanGroup = new THREE.Group();
-    const { siteW, siteD, layout, units } = urbanization;
+    const { siteW, siteD, layout, units, porteria, kioskoPad } = urbanization;
+    const grid: THREE.GridHelper | undefined = (sceneRef as any).grid;
+    if (grid) grid.visible = false; // el terreno del lote reemplaza la grilla de 60×60 m
 
-    // 1. Terreno base del lote de la mini-urbanización
+    // 1. Terreno base del lote de la mini-urbanización (contiene 100% del proyecto)
     const land = new THREE.Mesh(
-      new THREE.PlaneGeometry(siteW + 8, siteD + 8),
+      new THREE.PlaneGeometry(siteW + 10, siteD + 10),
       new THREE.MeshStandardMaterial({ color: 0x162920, roughness: 0.95, metalness: 0.02 }),
     );
     land.rotation.x = -Math.PI / 2;
     land.position.set(siteW / 2, -0.04, -siteD / 2);
     urbanGroup.add(land);
 
-    // 2. Vías y parque central según distribución
+    // 2. Vías, acceso sur y parque central + espacio reservado para Kiosko en Guadua
     if (layout === "rotonda_circular") {
       const cx = siteW / 2;
       const cz = -siteD / 2;
       const outerR = Math.min(siteW, siteD) / 2;
       const u = units[0];
-      const innerR = Math.max(10, outerR - (u?.d ?? 8) - 4);
-      const plazaR = Math.max(4, innerR - 6);
+      const innerR = Math.max(14, outerR - (u?.d ?? 8) - 7);
+      const plazaR = Math.max(6, innerR - 6.5);
       // Vía anular asfaltada
       const roadRing = new THREE.Mesh(
         new THREE.RingGeometry(plazaR, innerR, 64),
@@ -848,6 +852,15 @@ export function IfcLive({
       roadRing.rotation.x = -Math.PI / 2;
       roadRing.position.set(cx, -0.01, cz);
       urbanGroup.add(roadRing);
+      // Vía de acceso vehicular + peatonal desde la Portería (Sur) hacia la rotonda
+      const accessLen = Math.max(6, outerR - plazaR + 2);
+      const accessRoad = new THREE.Mesh(
+        new THREE.PlaneGeometry(6.5, accessLen),
+        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 }),
+      );
+      accessRoad.rotation.x = -Math.PI / 2;
+      accessRoad.position.set(cx, -0.008, -(siteD - accessLen / 2));
+      urbanGroup.add(accessRoad);
       // Parque / plaza verde circular central
       const park = new THREE.Mesh(
         new THREE.CircleGeometry(plazaR - 0.3, 48),
@@ -857,9 +870,8 @@ export function IfcLive({
       park.position.set(cx, 0.01, cz);
       urbanGroup.add(park);
     } else {
-      // Vía central asfaltada horizontal
       const road = new THREE.Mesh(
-        new THREE.PlaneGeometry(siteW + 4, 6.0),
+        new THREE.PlaneGeometry(siteW + 4, 6.5),
         new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 }),
       );
       road.rotation.x = -Math.PI / 2;
@@ -867,7 +879,7 @@ export function IfcLive({
       urbanGroup.add(road);
       if (layout === "cluster_plaza") {
         const park = new THREE.Mesh(
-          new THREE.PlaneGeometry(12, 10),
+          new THREE.PlaneGeometry(14, 12),
           new THREE.MeshStandardMaterial({ color: 0x22663a, roughness: 0.92 }),
         );
         park.rotation.x = -Math.PI / 2;
@@ -876,22 +888,57 @@ export function IfcLive({
       }
     }
 
-    // 3. Instancias de todas las casas tipo (clones GPU livianos)
+    // 2b. Plataforma reservada para Kiosko en Guadua (Skill 0.0 Freestyle)
+    const kioskoMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(kioskoPad.r, kioskoPad.r, 0.14, 8),
+      new THREE.MeshStandardMaterial({ color: 0xd9a76a, roughness: 0.85 }),
+    );
+    kioskoMesh.position.set(kioskoPad.cx, 0.07, -kioskoPad.cy);
+    urbanGroup.add(kioskoMesh);
+
+    // 2c. Portería / Caseta de acceso vehicular y peatonal
+    const portBody = new THREE.Mesh(
+      new THREE.BoxGeometry(porteria.w, 2.8, porteria.d),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7 }),
+    );
+    portBody.position.set(porteria.x + porteria.w / 2, 1.4, -(porteria.y + porteria.d / 2));
+    urbanGroup.add(portBody);
+    const portRoof = new THREE.Mesh(
+      new THREE.BoxGeometry(porteria.w + 3.2, 0.28, porteria.d + 1.2),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5, metalness: 0.3 }),
+    );
+    portRoof.position.set(porteria.x + porteria.w / 2 + 1.4, 2.95, -(porteria.y + porteria.d / 2));
+    urbanGroup.add(portRoof);
+
+    // 3. Volumetría arquitectónica ULTRALIVIANA para las N casas (60 FPS fluidos;
+    //    el detalle LOD 400 completo vive en la vista "Casa Tipo 1:1").
+    const houseH = Math.max(2.8, (plan.levels || 1) * (plan.floorToFloor || 2.8));
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0xd6cfc2, roughness: 0.8 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x8b3a2b, roughness: 0.72 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.2 });
+    const firstU = units[0];
+    const bodyGeo = new THREE.BoxGeometry(firstU.w, houseH, firstU.d);
+    const roofGeo = new THREE.BoxGeometry(firstU.w + 0.5, 0.35, firstU.d + 0.5);
+    const doorGeo = new THREE.BoxGeometry(1.1, 2.1, 0.12);
+
     for (const u of units) {
       const pivot = new THREE.Group();
       pivot.position.set(u.x + u.w / 2, 0, -(u.y + u.d / 2));
       pivot.rotation.y = -(u.rotDeg * Math.PI) / 180;
-      const clone = root.clone(true);
-      clone.visible = true;
-      clone.position.set(-u.w / 2, 0, u.d / 2);
-      pivot.add(clone);
+      const body = new THREE.Mesh(bodyGeo, wallMat);
+      body.position.y = houseH / 2;
+      const roof = new THREE.Mesh(roofGeo, roofMat);
+      roof.position.y = houseH + 0.18;
+      const door = new THREE.Mesh(doorGeo, accentMat);
+      door.position.set(0, 1.05, u.d / 2 + 0.04);
+      pivot.add(body, roof, door);
       urbanGroup.add(pivot);
     }
 
     root.visible = false;
     scene.add(urbanGroup);
     (sceneRef as any).urbanGroup = urbanGroup;
-    frameTarget(urbanGroup, 0.95);
+    frameTarget(urbanGroup, 0.92);
   }, [urbanization, showUrban, status, view]);
 
   return (

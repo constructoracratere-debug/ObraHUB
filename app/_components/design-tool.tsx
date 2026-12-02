@@ -1372,26 +1372,35 @@ function UrbanSiteSvg({ urb }: { urb: MiniUrbanizacion }) {
       <svg viewBox={`${-pad} ${-pad} ${vbW} ${vbH}`} className="h-full max-h-full w-full max-w-full">
         {/* Lote general */}
         <rect x={0} y={0} width={urb.siteW} height={urb.siteD} rx={2} fill="#0e1e18" stroke="#1e3a2f" strokeWidth={0.35} />
-        {/* Vías y parque central */}
+        {/* Vías, acceso sur y parque central */}
         {urb.layout === "rotonda_circular" ? (
           <>
             <circle cx={cx} cy={cy} r={innerR} fill="#1e293b" stroke="#475569" strokeWidth={0.3} />
+            {/* Vía de acceso vehicular + peatonal desde Portería (Sur) */}
+            <rect x={cx - 3.25} y={cy + plazaR - 1} width={6.5} height={urb.siteD - (cy + plazaR - 1)} fill="#1e293b" />
             <circle cx={cx} cy={cy} r={plazaR} fill="#16502d" stroke="#34d399" strokeWidth={0.25} />
-            <text x={cx} y={cy - 0.8} textAnchor="middle" fill="#a7f3d0" fontSize={Math.max(1.4, urb.siteW * 0.022)} fontWeight={700}>
-              PARQUE CENTRAL
-            </text>
-            <text x={cx} y={cy + 1.4} textAnchor="middle" fill="#94a3b8" fontSize={Math.max(1.0, urb.siteW * 0.015)}>
-              {urb.units.length} casas · {urb.totalBuiltM2} m² (Sin STI)
-            </text>
           </>
         ) : (
           <>
-            <rect x={0} y={cy - 3} width={urb.siteW} height={6} fill="#1e293b" stroke="#475569" strokeWidth={0.25} />
+            <rect x={0} y={cy - 3.25} width={urb.siteW} height={6.5} fill="#1e293b" stroke="#475569" strokeWidth={0.25} />
             {urb.layout === "cluster_plaza" && (
-              <rect x={cx - 6} y={cy - 5} width={12} height={10} rx={1.2} fill="#16502d" stroke="#34d399" strokeWidth={0.25} />
+              <rect x={cx - 7} y={cy - 6} width={14} height={12} rx={1.2} fill="#16502d" stroke="#34d399" strokeWidth={0.25} />
             )}
           </>
         )}
+        {/* Espacio reservado para Kiosko en Guadua (Skill 0.0 Freestyle) */}
+        <circle cx={urb.kioskoPad.cx} cy={urb.kioskoPad.cy} r={urb.kioskoPad.r} fill="#92400e" fillOpacity={0.55} stroke="#fbbf24" strokeWidth={0.35} strokeDasharray="1.2 0.7" />
+        <text x={urb.kioskoPad.cx} y={urb.kioskoPad.cy - 0.4} textAnchor="middle" fill="#fde68a" fontSize={Math.max(1.2, urb.siteW * 0.017)} fontWeight={700}>
+          KIOSKO GUADUA
+        </text>
+        <text x={urb.kioskoPad.cx} y={urb.kioskoPad.cy + 1.3} textAnchor="middle" fill="#a7f3d0" fontSize={Math.max(0.95, urb.siteW * 0.012)}>
+          Zona reservada Ø{(urb.kioskoPad.r * 2).toFixed(0)}m
+        </text>
+        {/* Portería / Acceso vehicular y peatonal */}
+        <rect x={urb.porteria.x} y={urb.porteria.y} width={urb.porteria.w} height={urb.porteria.d} rx={0.3} fill="#e2e8f0" stroke="#38bdf8" strokeWidth={0.35} />
+        <text x={urb.porteria.x + urb.porteria.w / 2} y={urb.porteria.y + urb.porteria.d / 2 + 0.45} textAnchor="middle" fill="#0f172a" fontSize={Math.max(0.95, urb.siteW * 0.012)} fontWeight={800}>
+          PORTERÍA
+        </text>
         {/* Casas independientes */}
         {urb.units.map((u) => {
           const ux = u.x + u.w / 2;

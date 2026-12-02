@@ -52,6 +52,10 @@ export type MiniUrbanizacion = {
   roadAreaM2: number;
   greenAreaM2: number;
   greenPct: number;
+  /** Portería / acceso vehicular y peatonal en el ingreso sur */
+  porteria: { x: number; y: number; w: number; d: number };
+  /** Espacio reservado en el parque central para Kiosko en Guadua (Skill 0.0) */
+  kioskoPad: { cx: number; cy: number; r: number };
   summary: MassHousingSummary;
 };
 
@@ -161,19 +165,23 @@ export function buildMiniUrbanizacion(
   const ud = plan.outline.depth;
   const n = summary.recommendedUnits;
   const units: PlacedUnit[] = [];
-  const roadW = 6.0; // vía interna + andenes
-  const setback = 2.0; // retiro entre casas independientes
+  const roadW = 6.5; // vía interna vehicular + andenes peatonales
+  const setback = 4.0; // retiro generoso entre casas para familias (jardín/ventilación)
   let siteW = 0, siteD = 0, roadAreaM2 = 0, greenAreaM2 = 0;
 
   if (layout === "rotonda_circular") {
-    // Anillo residencial circular alrededor de parque/plaza central + vía anular
-    const innerR = Math.max(12, (n * (uw + setback)) / (2 * Math.PI));
+    // Anillo residencial circular con ABERTURA DE ACCESO AL SUR (portería + vía vehicular/peatonal)
+    // y parque central con espacio reservado para Kiosko en Guadua.
+    const arcSpan = Math.PI * 1.78; // ~320° para casas, ~40° libres al sur para portería y acceso
+    const startAngle = Math.PI * 0.61; // empieza a la izq. del acceso sur y gira horario
+    const innerR = Math.max(16, (n * (uw + setback)) / arcSpan);
     const midR = innerR + ud / 2;
-    const outerR = innerR + ud + setback + 2;
+    const outerR = innerR + ud + setback + 3;
     const cx = outerR;
     const cy = outerR;
     for (let i = 0; i < n; i++) {
-      const theta = (2 * Math.PI * i) / Math.max(1, n);
+      const t = n > 1 ? i / (n - 1) : 0.5;
+      const theta = startAngle + t * arcSpan;
       const ux = cx + midR * Math.cos(theta);
       const uy = cy + midR * Math.sin(theta);
       // Fachada principal (sur) mirando hacia la plaza circular central
@@ -189,8 +197,8 @@ export function buildMiniUrbanizacion(
     }
     siteW = r2(outerR * 2);
     siteD = r2(outerR * 2);
-    const plazaR = Math.max(4, innerR - roadW);
-    roadAreaM2 = r2(Math.PI * (innerR * innerR - plazaR * plazaR));
+    const plazaR = Math.max(6, innerR - roadW);
+    roadAreaM2 = r2(Math.PI * (innerR * innerR - plazaR * plazaR) + (outerR - plazaR) * roadW);
     greenAreaM2 = r2(Math.PI * plazaR * plazaR + Math.max(0, siteW * siteD - Math.PI * outerR * outerR) * 0.4);
   } else if (layout === "calle_central") {
     const perRow = Math.ceil(n / 2);
@@ -258,6 +266,11 @@ export function buildMiniUrbanizacion(
     pareadas: "Manzanas pareadas (Duplex eficientes)",
   };
 
+  const porteria = layout === "rotonda_circular"
+    ? { x: r2(siteW / 2 - 5.5), y: r2(siteD - 5.0), w: 4.5, d: 3.5 }
+    : { x: 1.5, y: r2(siteD / 2 - 5.2), w: 4.5, d: 3.5 };
+  const kioskoPad = { cx: r2(siteW / 2), cy: r2(siteD / 2), r: 4.5 };
+
   return {
     layout,
     layoutLabel: LABELS[layout],
@@ -273,6 +286,8 @@ export function buildMiniUrbanizacion(
     roadAreaM2,
     greenAreaM2,
     greenPct,
+    porteria,
+    kioskoPad,
     summary,
   };
 }
