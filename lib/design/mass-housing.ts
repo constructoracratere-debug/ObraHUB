@@ -195,7 +195,10 @@ export function buildMiniUrbanizacion(
       const plazaR = Math.max(3.5, innerR - 5.2);
       clusters.push({ cx, cy, plazaR: r2(plazaR), roadR: r2(innerR) });
       const countHere = Math.min(perCluster, n - placed);
-      const startAngle = Math.PI * 0.675;
+      // Abertura de acceso vehicular mirando DIRECTO hacia la avenida central:
+      // col=0 (izquierda) abre al Este (0 rad); col=1 (derecha) abre al Oeste (PI rad).
+      const gapCenter = col === 0 ? 0 : Math.PI;
+      const startAngle = gapCenter + (2 * Math.PI - arcSpan) / 2;
       for (let i = 0; i < countHere; i++) {
         const t = countHere > 1 ? i / (countHere - 1) : 0.5;
         const theta = startAngle + t * arcSpan;
