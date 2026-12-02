@@ -609,6 +609,18 @@ export function IfcLive({
           color: hex, emissive: em, emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.15,
           transparent: op < 1, opacity: op,
         });
+      } else if (view === "armadura" && it.cat === "armadura") {
+        // Código de colores de detalle en Armadura: longitudinales (naranja),
+        // flejes cerrados (cyan), traslapos 6m (amarillo), alambre #18 (plata), ganchos 135° (rojo).
+        const nm = (it.mesh.name ?? "").toLowerCase();
+        let hex = 0xf97316, em = 0x9a3412;
+        if (/alambre|amarre/i.test(nm)) { hex = 0xf1f5f9; em = 0x64748b; }
+        else if (/gancho/i.test(nm)) { hex = 0xef4444; em = 0x991b1b; }
+        else if (/\[t[2-9]|traslapo/i.test(nm)) { hex = 0xfacc15; em = 0x854d0e; }
+        else if (/fleje|estribo/i.test(nm)) { hex = 0x38bdf8; em = 0x0369a1; }
+        it.mesh.material = new THREE.MeshStandardMaterial({
+          color: hex, emissive: em, emissiveIntensity: 0.4, roughness: 0.3, metalness: 0.65,
+        });
       }
       const aislado = ["estructura", "armadura", "hidro", "electrico", "cerramiento"].includes(view) ? it.cat === view : true;
       it.mesh.castShadow = (view === "realista" && !it.ghost) || (["estructura", "armadura", "hidro", "electrico", "cerramiento"].includes(view) && aislado);
