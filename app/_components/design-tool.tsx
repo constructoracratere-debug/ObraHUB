@@ -2572,13 +2572,14 @@ function slugify(s: string): string {
 // escala) y ESCALA DEL CAJETÍN REAL (serie 1:50…1:200 auto-fit).
 const PAGE_FORMATS = {
   OBRAHUB: { w: 700, h: 500, label: "OBRAHUB 700×500" },
+  PLIEGO: { w: 1000, h: 700, label: "PLIEGO CURADURÍA 1000×700" },
   A1: { w: 841, h: 594, label: "ISO A1 841×594" },
   A2: { w: 594, h: 420, label: "ISO A2 594×420" },
 } as const;
 type PageFmt = keyof typeof PAGE_FORMATS;
 
 function PrintSheets({ plan, onClose }: { plan: FloorPlan; onClose: () => void }) {
-  const [fmt, setFmt] = useState<PageFmt>("OBRAHUB");
+  const [fmt, setFmt] = useState<PageFmt>("PLIEGO");
   const sheets = sheetContents(plan);
   const fecha = new Date().toISOString().slice(0, 10);
   const total = sheets.length;
