@@ -75,12 +75,16 @@ export function structureOf(plan: FloorPlan): StructureGeo {
   // columnas y luces de 9 m: ilegal.
   const hLibre = plan.floorToFloor - 0.25; // menos el canto de la viga de amarre
   const maxSpan = Math.min(35 * te, 1.5 * hLibre, 4.0);
+  // Tolerancia de 0.30 m cuando el plano YA trae ejes definidos para no
+  // duplicar columnas en un vano de 4.10 m.
+  const triggerSpan = rawXs.length >= 2 || rawYs.length >= 2 ? maxSpan + 0.30 : maxSpan;
   const fillSpans = (vals: number[]): number[] => {
     const out: number[] = [];
     for (let i = 0; i < vals.length; i++) {
       out.push(vals[i]);
       if (i === vals.length - 1) break;
       const gap = vals[i + 1] - vals[i];
+      if (gap <= triggerSpan) continue;
       const nAdd = Math.ceil(gap / maxSpan - 1e-9) - 1;
       for (let k = 1; k <= nAdd; k++) out.push(Math.round((vals[i] + (gap * k) / (nAdd + 1)) * 100) / 100); // a cm
     }

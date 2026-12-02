@@ -187,6 +187,8 @@ export function IfcLive({ plan, mode = "all" }: { plan: FloorPlan; mode?: "all" 
     const boxes: Array<THREE.Box3> = [];
     for (const it of store) {
       if (it.tId !== IFCWALLSTANDARDCASE) continue;
+      // Excluir tímpanos triangulares: su Box3 es un rectángulo y taparía el corte a 30%
+      if (/t[ií]mpano/i.test((it as any).name ?? "")) continue;
       const b = new THREE.Box3().setFromObject(it.mesh, true);
       if (b.isEmpty()) continue;
       const sx = b.max.x - b.min.x, sy = b.max.y - b.min.y, sz = b.max.z - b.min.z;
@@ -234,18 +236,24 @@ export function IfcLive({ plan, mode = "all" }: { plan: FloorPlan; mode?: "all" 
     }
     if (total === 0) return null;
     const g = new THREE.Group();
-    // 1) MASA DE MORTERO: los mismos volúmenes de muro, en gris claro. Se ve
-    //    SOLO por las juntas de 1 cm entre ladrillos (y en las hiladas partidas).
+    // 1) MASA DE MORTERO REHUNDIDA: 2.4 cm más delgada que el muro para que
+    //    los ladrillos sobresalgan por ambas caras y el mortero SOLO se vea en
+    //    las juntas de 1 cm (antes era más gruesa y enterraba los ladrillos).
     const mortarMat = new THREE.MeshStandardMaterial({ color: 0xc9c2b4, roughness: 1, metalness: 0 });
     for (const mb of boxes) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(mb.max.x - mb.min.x, mb.max.y - mb.min.y, mb.max.z - mb.min.z), mortarMat);
+      const sx = mb.max.x - mb.min.x, sy = mb.max.y - mb.min.y, sz = mb.max.z - mb.min.z;
+      const alongX = sx >= sz;
+      const m = new THREE.Mesh(
+        new THREE.BoxGeometry(alongX ? sx : Math.max(0.04, sx - 0.024), sy, alongX ? Math.max(0.04, sz - 0.024) : sz),
+        mortarMat,
+      );
       m.position.set((mb.min.x + mb.max.x) / 2, (mb.min.y + mb.max.y) / 2, (mb.min.z + mb.max.z) / 2);
       g.add(m);
     }
-    // 2) LADRILLOS: un InstancedMesh por espesor.
+    // 2) LADRILLOS: un InstancedMesh por espesor (sobresalen 6 mm sobre la junta de mortero).
     for (const [depth, grp] of groups) {
       if (!grp.mats.length) continue;
-      const geo = new THREE.BoxGeometry(L - J, H - J, depth - 0.016);
+      const geo = new THREE.BoxGeometry(L - J, H - J, Math.max(0.06, depth - 0.008));
       const im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0.02 }), grp.mats.length);
       grp.mats.forEach((m, i) => { im.setMatrixAt(i, m); im.setColorAt(i, grp.colors[i]); });
       im.castShadow = true; im.receiveShadow = true;
@@ -492,9 +500,10 @@ export function IfcLive({ plan, mode = "all" }: { plan: FloorPlan; mode?: "all" 
       if (scene.ladrillo) scene.ladrillo.visible = true;
       for (const it of store ?? []) {
         const isWall = it.tId === IFCWALLSTANDARDCASE;
-        // Armadura oculta (liviano). Muro sólido: oculto SOLO si hay ladrillos
-        // instanciados que lo reemplacen; si no, se ve como masa de mortero.
-        it.mesh.visible = it.cat !== "armadura" && !(isWall && !!scene.ladrillo && it.cat === "cerramiento");
+        const isGable = /t[ií]mpano/i.test((it as any).name ?? "");
+        // Armadura oculta (liviano). Muro rectangular sólido: oculto si hay
+        // ladrillos instanciados; el tímpano triangular SIEMPRE queda visible.
+        it.mesh.visible = it.cat !== "armadura" && !(isWall && !isGable && !!scene.ladrillo && it.cat === "cerramiento");
         if (it.cat === "armadura") continue;
         const name = (it as any).name as string | undefined;
         if (it.tId === IFCWINDOW) {
@@ -716,7 +725,7 @@ export function IfcLive({ plan, mode = "all" }: { plan: FloorPlan; mode?: "all" 
           m3.matrixAutoUpdate = false;
           m3.matrix.fromArray(g0.flatTransformation); // mundo Y-up directo (sin giro extra)
           root.add(m3);
-          store.push({ mesh: m3, look, ghost, cat, tId });
+          store.push({ mesh: m3, look, ghost, cat, tId, name } as any);
         });
         // Encuadre automático al tamaño del modelo (el espejo z no afecta el bbox).
         // ANTI-EDIFICIO-EN EL-AIRE: las mallas usan matrixAutoUpdate=false —
