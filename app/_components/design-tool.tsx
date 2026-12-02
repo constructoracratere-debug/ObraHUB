@@ -36,6 +36,7 @@ import { sectionPrimitives, facadePrimitives, sheetPrimitives, primsBounds, fitS
 import { buildSheets, sheetContents } from "@/lib/design/sheets";
 import { furnishRoom, labelSpot } from "@/lib/design/symbols";
 import { IfcLive } from "./ifc-live";
+import { buildMiniUrbanizacion, type UrbanLayoutKind, type MiniUrbanizacion } from "@/lib/design/mass-housing";
 import { takeoff } from "@/lib/passport/takeoff";
 import type { ConstructionDetail, DetailCategory } from "@/lib/design/knowledge-base";
 import { CATEGORY_LABELS, DETAIL_CATEGORIES, knowledgeForPrompt } from "@/lib/design/knowledge-base";
@@ -237,6 +238,8 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
   // Vista del centro: planta, corte, fachadas o LÁMINA completa.
   const [skill, setSkill] = useState<1 | 2>(1);
   const [freestyleOpen, setFreestyleOpen] = useState(false);
+  const [urbanLayout, setUrbanLayout] = useState<UrbanLayoutKind>("rotonda_circular");
+  const [showUrban2D, setShowUrban2D] = useState(true);
 
   // Persistir skill elegido por proyecto
   useEffect(() => {
@@ -748,6 +751,10 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
   };
 
   const canDownload = !!plan;
+  const urbanization: MiniUrbanizacion | null = useMemo(
+    () => (skill === 2 && plan ? buildMiniUrbanizacion(plan, urbanLayout, 1900) : null),
+    [skill, plan, urbanLayout],
+  );
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
@@ -1063,16 +1070,46 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
                *  Estructura/Instalaciones · HOLOGRAMA · B/N · Capas. Nada que
                *  descargar; respeta el filtro de piso P1/P2. */
               <div className="absolute inset-0">
-                <IfcLive plan={levelView == null ? plan : { ...plan, levels: 1, rooms: plan.rooms.filter((r) => r.level === levelView), doors: plan.doors.filter((d) => d.level === levelView), windows: plan.windows.filter((w) => w.level === levelView) }} />
+                <IfcLive
+                  plan={levelView == null ? plan : { ...plan, levels: 1, rooms: plan.rooms.filter((r) => r.level === levelView), doors: plan.doors.filter((d) => d.level === levelView), windows: plan.windows.filter((w) => w.level === levelView) }}
+                  urbanization={urbanization}
+                />
               </div>
             ) : view === "split" ? (
               <div className="absolute inset-0 flex flex-col lg:flex-row">
-                <div className="min-h-[45%] flex-1 border-b border-white/[0.07] lg:min-h-0 lg:border-b-0 lg:border-r">
-                  <PlanSvg plan={plan} onlyLevel={levelView} onEdit={applyPlan} />
+                <div className="relative min-h-[45%] flex-1 border-b border-white/[0.07] lg:min-h-0 lg:border-b-0 lg:border-r">
+                  {urbanization && (
+                    <div className="absolute left-2 top-2 z-20 flex flex-wrap items-center gap-1 rounded-xl bg-[#070d1a]/90 p-1 ring-1 ring-emerald-500/35 backdrop-blur">
+                      <button type="button" onClick={() => setShowUrban2D(true)} className={`rounded-lg px-2 py-0.5 text-[10px] font-semibold ${showUrban2D ? "bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/50" : "text-slate-400 hover:text-white"}`}>
+                        🏘️ Urbanización ({urbanization.units.length})
+                      </button>
+                      <button type="button" onClick={() => setShowUrban2D(false)} className={`rounded-lg px-2 py-0.5 text-[10px] font-semibold ${!showUrban2D ? "bg-sky-500/25 text-sky-200 ring-1 ring-sky-400/50" : "text-slate-400 hover:text-white"}`}>
+                        🏠 Casa Tipo
+                      </button>
+                      {showUrban2D && (
+                        <>
+                          <span className="mx-0.5 h-3 w-px bg-white/15" />
+                          {([["rotonda_circular", "⭕ Circular"], ["calle_central", "🛣️ Calle"], ["cluster_plaza", "🌳 Clúster"], ["pareadas", "🏘️ Pareadas"]] as const).map(([k, lbl]) => (
+                            <button key={k} type="button" onClick={() => setUrbanLayout(k)} className={`rounded-md px-1.5 py-0.5 text-[9.5px] font-medium ${urbanLayout === k ? "bg-amber-400/20 text-amber-200 ring-1 ring-amber-400/40" : "text-slate-400 hover:text-white"}`}>
+                              {lbl}
+                            </button>
+                          ))}
+                        </>
+                      )}
+                    </div>
+                  )}
+                  {urbanization && showUrban2D ? (
+                    <UrbanSiteSvg urb={urbanization} />
+                  ) : (
+                    <PlanSvg plan={plan} onlyLevel={levelView} onEdit={applyPlan} />
+                  )}
                 </div>
                 <div className="relative min-h-[45%] flex-1">
                   {plan.structure ? (
-                    <IfcLive plan={levelView == null ? plan : { ...plan, levels: 1, rooms: plan.rooms.filter((r) => r.level === levelView), doors: plan.doors.filter((d) => d.level === levelView), windows: plan.windows.filter((w) => w.level === levelView) }} />
+                    <IfcLive
+                      plan={levelView == null ? plan : { ...plan, levels: 1, rooms: plan.rooms.filter((r) => r.level === levelView), doors: plan.doors.filter((d) => d.level === levelView), windows: plan.windows.filter((w) => w.level === levelView) }}
+                      urbanization={urbanization}
+                    />
                   ) : (
                     <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
                       <span className="text-3xl">🏗️</span>
@@ -1082,7 +1119,9 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
                   )}
                 </div>
               </div>
-            ) : view === "planta" ? <PlanSvg plan={plan} onlyLevel={levelView} onEdit={applyPlan} />
+            ) : view === "planta" ? (
+              urbanization && showUrban2D ? <UrbanSiteSvg urb={urbanization} /> : <PlanSvg plan={plan} onlyLevel={levelView} onEdit={applyPlan} />
+            )
             : view === "corte" ? (() => {
                 const shift = (ps: Prim[], dx: number, dy: number): Prim[] => ps.map((p) =>
                   p.t === "L" ? { ...p, x1: p.x1 + dx, y1: p.y1 + dy, x2: p.x2 + dx, y2: p.y2 + dy }
@@ -1294,6 +1333,67 @@ function KnowledgePanel() {
 }
 
 /** Export blindado: cualquier crash de render se muestra, nunca pantalla vacía. */
+/** 🏙️ Plano 2D de implantación urbana de la Mini-Urbanización (Skill 2). */
+function UrbanSiteSvg({ urb }: { urb: MiniUrbanizacion }) {
+  const pad = 4;
+  const vbW = urb.siteW + pad * 2;
+  const vbH = urb.siteD + pad * 2;
+  const cx = urb.siteW / 2;
+  const cy = urb.siteD / 2;
+  const firstU = urb.units[0];
+  const outerR = Math.min(urb.siteW, urb.siteD) / 2;
+  const innerR = Math.max(10, outerR - (firstU?.d ?? 8) - 4);
+  const plazaR = Math.max(4, innerR - 6);
+
+  return (
+    <div className="relative flex h-full w-full flex-col items-center justify-center bg-[#060b16] p-3 pt-12">
+      <svg viewBox={`${-pad} ${-pad} ${vbW} ${vbH}`} className="h-full max-h-full w-full max-w-full">
+        {/* Lote general */}
+        <rect x={0} y={0} width={urb.siteW} height={urb.siteD} rx={2} fill="#0e1e18" stroke="#1e3a2f" strokeWidth={0.35} />
+        {/* Vías y parque central */}
+        {urb.layout === "rotonda_circular" ? (
+          <>
+            <circle cx={cx} cy={cy} r={innerR} fill="#1e293b" stroke="#475569" strokeWidth={0.3} />
+            <circle cx={cx} cy={cy} r={plazaR} fill="#16502d" stroke="#34d399" strokeWidth={0.25} />
+            <text x={cx} y={cy - 0.8} textAnchor="middle" fill="#a7f3d0" fontSize={Math.max(1.4, urb.siteW * 0.022)} fontWeight={700}>
+              PARQUE CENTRAL
+            </text>
+            <text x={cx} y={cy + 1.4} textAnchor="middle" fill="#94a3b8" fontSize={Math.max(1.0, urb.siteW * 0.015)}>
+              {urb.units.length} casas · {urb.totalBuiltM2} m² (Sin STI)
+            </text>
+          </>
+        ) : (
+          <>
+            <rect x={0} y={cy - 3} width={urb.siteW} height={6} fill="#1e293b" stroke="#475569" strokeWidth={0.25} />
+            {urb.layout === "cluster_plaza" && (
+              <rect x={cx - 6} y={cy - 5} width={12} height={10} rx={1.2} fill="#16502d" stroke="#34d399" strokeWidth={0.25} />
+            )}
+          </>
+        )}
+        {/* Casas independientes */}
+        {urb.units.map((u) => {
+          const ux = u.x + u.w / 2;
+          const uy = u.y + u.d / 2;
+          return (
+            <g key={u.id} transform={`translate(${ux}, ${uy}) rotate(${u.rotDeg})`}>
+              <rect x={-u.w / 2} y={-u.d / 2} width={u.w} height={u.d} rx={0.25} fill="#1d3557" stroke="#f59e0b" strokeWidth={0.28} />
+              {/* Fachada principal (acceso) resaltada en verde esmeralda */}
+              <line x1={-u.w / 2 + 0.4} y1={-u.d / 2} x2={u.w / 2 - 0.4} y2={-u.d / 2} stroke="#34d399" strokeWidth={0.55} />
+              <text x={0} y={0.5} textAnchor="middle" fill="#fef3c7" fontSize={Math.max(1.1, Math.min(u.w, u.d) * 0.22)} fontWeight={700}>
+                {u.id}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+      <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#070d1a]/90 px-2.5 py-1.5 text-[10px] text-slate-300 ring-1 ring-white/10">
+        <span className="font-semibold text-emerald-300">{urb.layoutLabel}</span>
+        <span>Lote {urb.siteW}×{urb.siteD} m ({urb.siteAreaM2} m²) · Verde {urb.greenPct}% · Total {urb.totalBuiltM2} m² &lt; 2,000 m² ✓</span>
+      </div>
+    </div>
+  );
+}
+
 export function DesignTool(props: { projectSlug?: string; initialPrompt?: string }) {
   return (
     <DesignErrorBoundary>

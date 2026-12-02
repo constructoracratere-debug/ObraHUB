@@ -26,7 +26,7 @@ export const DEFAULT_TARGET_M2 = 1900;
 export const MAX_UNIT_AREA_M2 = 180;
 export const MAX_UNIT_LEVELS = 2;
 
-export type UrbanLayoutKind = "calle_central" | "cluster_plaza" | "pareadas";
+export type UrbanLayoutKind = "rotonda_circular" | "calle_central" | "cluster_plaza" | "pareadas";
 
 export type PlacedUnit = {
   id: string;
@@ -148,7 +148,7 @@ export function buildMassHousingPlan(plan: FloorPlan, targetTotalM2 = DEFAULT_TA
  */
 export function buildMiniUrbanizacion(
   plan: FloorPlan,
-  layout: UrbanLayoutKind = "calle_central",
+  layout: UrbanLayoutKind = "rotonda_circular",
   targetTotalM2 = DEFAULT_TARGET_M2,
 ): MiniUrbanizacion {
   const summary = buildMassHousingPlan(plan, targetTotalM2);
@@ -165,7 +165,34 @@ export function buildMiniUrbanizacion(
   const setback = 2.0; // retiro entre casas independientes
   let siteW = 0, siteD = 0, roadAreaM2 = 0, greenAreaM2 = 0;
 
-  if (layout === "calle_central") {
+  if (layout === "rotonda_circular") {
+    // Anillo residencial circular alrededor de parque/plaza central + vía anular
+    const innerR = Math.max(12, (n * (uw + setback)) / (2 * Math.PI));
+    const midR = innerR + ud / 2;
+    const outerR = innerR + ud + setback + 2;
+    const cx = outerR;
+    const cy = outerR;
+    for (let i = 0; i < n; i++) {
+      const theta = (2 * Math.PI * i) / Math.max(1, n);
+      const ux = cx + midR * Math.cos(theta);
+      const uy = cy + midR * Math.sin(theta);
+      // Fachada principal (sur) mirando hacia la plaza circular central
+      const rotDeg = r2((((theta * 180) / Math.PI) + 90 + 360) % 360);
+      units.push({
+        id: `C-${String(i + 1).padStart(2, "0")}`,
+        x: r2(ux - uw / 2),
+        y: r2(uy - ud / 2),
+        w: uw,
+        d: ud,
+        rotDeg,
+      });
+    }
+    siteW = r2(outerR * 2);
+    siteD = r2(outerR * 2);
+    const plazaR = Math.max(4, innerR - roadW);
+    roadAreaM2 = r2(Math.PI * (innerR * innerR - plazaR * plazaR));
+    greenAreaM2 = r2(Math.PI * plazaR * plazaR + Math.max(0, siteW * siteD - Math.PI * outerR * outerR) * 0.4);
+  } else if (layout === "calle_central") {
     const perRow = Math.ceil(n / 2);
     for (let i = 0; i < n; i++) {
       const row = i < perRow ? 0 : 1;
@@ -225,6 +252,7 @@ export function buildMiniUrbanizacion(
   const siteAreaM2 = r2(siteW * siteD);
   const greenPct = siteAreaM2 > 0 ? r2((greenAreaM2 / siteAreaM2) * 100) : 0;
   const LABELS: Record<UrbanLayoutKind, string> = {
+    rotonda_circular: "Anillo circular (Rotonda + parque central)",
     calle_central: "Calle central (Bulevar 2 filas)",
     cluster_plaza: "Clúster con plaza verde central",
     pareadas: "Manzanas pareadas (Duplex eficientes)",

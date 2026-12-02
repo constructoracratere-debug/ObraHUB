@@ -43,7 +43,7 @@ check(`Altura libre espaciosa >= 2.70 m (${mass.floorToFloorM} m)`, mass.spaciou
 check(`Secuencia constructiva natural completa (9 fases)`, mass.phases.length === 9 && mass.phases[5].name.includes("Levantar muros") && mass.phases[6].name.includes("Fundir columnas"));
 check(`Takeoff multiplicado en masa (${mass.massTakeoff.length} ítems)`, mass.massTakeoff.length >= 10 && mass.massTakeoff[0].massQty === Math.round(mass.unitTakeoff[0].qty * mass.recommendedUnits * 100) / 100);
 
-for (const layout of ["calle_central", "cluster_plaza", "pareadas"]) {
+for (const layout of ["rotonda_circular", "calle_central", "cluster_plaza", "pareadas"]) {
   const urb = buildMiniUrbanizacion(plan, layout, 1900);
   check(`Mini-urbanización [${layout}]: ${urb.units.length} casas ≤ 180 m², total ${urb.totalBuiltM2} m² < 2000 m², lote ${urb.siteW}×${urb.siteD} m, verde ${urb.greenPct}%`, urb.unitValid && urb.exemptFromSTI && urb.units.length === 19 && urb.siteAreaM2 > 0 && urb.greenPct > 0);
 }

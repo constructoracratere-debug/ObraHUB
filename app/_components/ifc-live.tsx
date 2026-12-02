@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { IfcAPI, IFCCOLUMN, IFCBEAM, IFCSLAB, IFCFOOTING, IFCWALLSTANDARDCASE, IFCWINDOW, IFCDOOR, IFCFURNISHINGELEMENT, IFCPLATE, IFCMEMBER, IFCDISCRETEACCESSORY, IFCBUILDINGELEMENTPART, IFCMECHANICALFASTENER, IFCREINFORCINGBAR, IFCCOVERING, IFCFLOWTERMINAL, IFCFLOWSEGMENT, IFCDISTRIBUTIONELEMENT, IFCSTAIRFLIGHT } from "web-ifc";
 import type { FloorPlan } from "@/lib/design/schema";
+import type { MiniUrbanizacion } from "@/lib/design/mass-housing";
 import { planToIfc } from "@/lib/design/ifc";
 import { mat3d, wallMatOf, roofMatOf, furnitureMatOf, type Mat3D } from "@/lib/design/materials3d";
 import { STRUCTURE_LABELS } from "@/lib/design/schema";
@@ -64,7 +65,16 @@ const catOf = (tId: number, name: string): ParteCat => {
  * 🩻 Rayos X (envolvente fantasma, estructura e instalaciones sólidas) ·
  * ⬛ Plot B/N.
  */
-export function IfcLive({ plan, mode = "all" }: { plan: FloorPlan; mode?: "all" | "structural" }) {
+export function IfcLive({
+  plan,
+  mode = "all",
+  urbanization = null,
+}: {
+  plan: FloorPlan;
+  mode?: "all" | "structural";
+  urbanization?: MiniUrbanizacion | null;
+}) {
+  const [showUrban, setShowUrban] = useState(true);
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -771,9 +781,140 @@ export function IfcLive({ plan, mode = "all" }: { plan: FloorPlan; mode?: "all" 
     return () => { cancelled = true; };
   }, [plan, mode, ready2]);
 
+  // 🏙️ Skill 2 — Renderizado 3D de la MINI-URBANIZACIÓN completa (clones GPU + vías + parque)
+  useEffect(() => {
+    const scene = sceneRef.current;
+    const root: THREE.Group | undefined = (sceneRef as any).root;
+    if (!scene || !root || status !== "ok") return;
+
+    const prev: THREE.Group | undefined = (sceneRef as any).urbanGroup;
+    if (prev) {
+      scene.remove(prev);
+      (sceneRef as any).urbanGroup = undefined;
+    }
+
+    const frameTarget = (targetObj: THREE.Object3D, distFactor = 1.15) => {
+      targetObj.updateMatrixWorld(true);
+      const b = new THREE.Box3().setFromObject(targetObj, true);
+      if (b.isEmpty()) return;
+      const c = b.getCenter(new THREE.Vector3());
+      const sz = b.getSize(new THREE.Vector3()).length() || 10;
+      const grid: THREE.GridHelper | undefined = (sceneRef as any).grid;
+      if (grid) grid.position.set(c.x, b.min.y, c.z);
+      const cam: THREE.PerspectiveCamera = (sceneRef as any).cam;
+      const ctl: any = (sceneRef as any).ctl;
+      if (cam && ctl) {
+        ctl.target.copy(c);
+        const dir = new THREE.Vector3(0.65, 0.7, 0.65).normalize();
+        cam.position.copy(c.clone().add(dir.multiplyScalar(sz * distFactor)));
+        cam.near = Math.max(0.1, sz / 300);
+        cam.far = Math.max(500, sz * 25);
+        cam.updateProjectionMatrix();
+        ctl.update();
+      }
+    };
+
+    if (!urbanization || !showUrban || urbanization.units.length <= 1) {
+      root.visible = true;
+      frameTarget(root, 1.15);
+      return;
+    }
+
+    const urbanGroup = new THREE.Group();
+    const { siteW, siteD, layout, units } = urbanization;
+
+    // 1. Terreno base del lote de la mini-urbanización
+    const land = new THREE.Mesh(
+      new THREE.PlaneGeometry(siteW + 8, siteD + 8),
+      new THREE.MeshStandardMaterial({ color: 0x162920, roughness: 0.95, metalness: 0.02 }),
+    );
+    land.rotation.x = -Math.PI / 2;
+    land.position.set(siteW / 2, -0.04, -siteD / 2);
+    urbanGroup.add(land);
+
+    // 2. Vías y parque central según distribución
+    if (layout === "rotonda_circular") {
+      const cx = siteW / 2;
+      const cz = -siteD / 2;
+      const outerR = Math.min(siteW, siteD) / 2;
+      const u = units[0];
+      const innerR = Math.max(10, outerR - (u?.d ?? 8) - 4);
+      const plazaR = Math.max(4, innerR - 6);
+      // Vía anular asfaltada
+      const roadRing = new THREE.Mesh(
+        new THREE.RingGeometry(plazaR, innerR, 64),
+        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9, side: THREE.DoubleSide }),
+      );
+      roadRing.rotation.x = -Math.PI / 2;
+      roadRing.position.set(cx, -0.01, cz);
+      urbanGroup.add(roadRing);
+      // Parque / plaza verde circular central
+      const park = new THREE.Mesh(
+        new THREE.CircleGeometry(plazaR - 0.3, 48),
+        new THREE.MeshStandardMaterial({ color: 0x22663a, roughness: 0.92 }),
+      );
+      park.rotation.x = -Math.PI / 2;
+      park.position.set(cx, 0.01, cz);
+      urbanGroup.add(park);
+    } else {
+      // Vía central asfaltada horizontal
+      const road = new THREE.Mesh(
+        new THREE.PlaneGeometry(siteW + 4, 6.0),
+        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 }),
+      );
+      road.rotation.x = -Math.PI / 2;
+      road.position.set(siteW / 2, -0.01, -siteD / 2);
+      urbanGroup.add(road);
+      if (layout === "cluster_plaza") {
+        const park = new THREE.Mesh(
+          new THREE.PlaneGeometry(12, 10),
+          new THREE.MeshStandardMaterial({ color: 0x22663a, roughness: 0.92 }),
+        );
+        park.rotation.x = -Math.PI / 2;
+        park.position.set(siteW / 2, 0.01, -siteD / 2);
+        urbanGroup.add(park);
+      }
+    }
+
+    // 3. Instancias de todas las casas tipo (clones GPU livianos)
+    for (const u of units) {
+      const pivot = new THREE.Group();
+      pivot.position.set(u.x + u.w / 2, 0, -(u.y + u.d / 2));
+      pivot.rotation.y = -(u.rotDeg * Math.PI) / 180;
+      const clone = root.clone(true);
+      clone.visible = true;
+      clone.position.set(-u.w / 2, 0, u.d / 2);
+      pivot.add(clone);
+      urbanGroup.add(pivot);
+    }
+
+    root.visible = false;
+    scene.add(urbanGroup);
+    (sceneRef as any).urbanGroup = urbanGroup;
+    frameTarget(urbanGroup, 0.95);
+  }, [urbanization, showUrban, status, view]);
+
   return (
     <div ref={containerRef} className="absolute inset-0" onDoubleClick={() => { revRef.current = ""; setStatus("loading"); setTimeout(() => setReady2(r => !r), 50); }}>
       <canvas ref={canvasRef} className="h-full w-full" />
+      {urbanization && urbanization.units.length > 1 && (
+        <div className="absolute left-2 top-2 z-30 flex items-center gap-1 rounded-xl bg-[#070d1a]/90 p-1 ring-1 ring-emerald-500/35 backdrop-blur">
+          <button
+            type="button"
+            onClick={() => setShowUrban(true)}
+            className={`rounded-lg px-2.5 py-1 text-[10px] font-semibold transition ${showUrban ? "bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/50" : "text-slate-400 hover:text-white"}`}
+          >
+            🏘️ Urbanización ({urbanization.units.length} casas)
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowUrban(false)}
+            className={`rounded-lg px-2.5 py-1 text-[10px] font-semibold transition ${!showUrban ? "bg-sky-500/25 text-sky-200 ring-1 ring-sky-400/50" : "text-slate-400 hover:text-white"}`}
+          >
+            🏠 Casa Tipo (1:1)
+          </button>
+        </div>
+      )}
       {status !== "ok" && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <p className="rounded-lg bg-[#070d1a]/85 px-3 py-2 text-[11px] text-slate-400">
