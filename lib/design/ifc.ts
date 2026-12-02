@@ -610,8 +610,42 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
         rebar(x + barX, y + barY, fft - 0.30, "z", 0.30, `Gancho 135° Ø3/8" Col (${f(x)},${f(y)}) N${lvl + 1}`, 0.0048);
       }
 
-      // ── B. CADENA DE AMARRE (viga superior): 4Ø3/8" LONG + FLEJES ──
-      // La cadena corre en TODO el perímetro a nivel de techo (fft - 0.25 .. fft)
+      // ── B. CADENA DE AMARRE (viga superior): 4Ø3/8" LONG + TRASLAPOS 6m + FLEJES @10/@20 ──
+      // Largo comercial de varilla en Colombia = 6.00 m; traslapo NSR-10 >= 40·db (0.45 m).
+      const COMMERCIAL_BAR_LEN = 6.0;
+      const LAP_LEN = 0.45;
+      const emitSplicedBar = (
+        x0: number, y0: number, z0: number,
+        axis: "x" | "y", totalLen: number, label: string, radius: number,
+      ) => {
+        if (totalLen <= COMMERCIAL_BAR_LEN) {
+          rebar(x0, y0, z0, axis, totalLen, label, radius);
+          return;
+        }
+        const step = COMMERCIAL_BAR_LEN - LAP_LEN;
+        let pos = 0;
+        let segIdx = 0;
+        while (pos < totalLen - 0.05) {
+          const segLen = Math.min(COMMERCIAL_BAR_LEN, totalLen - pos);
+          const off = (segIdx % 2) * 0.014; // desplazamiento paralelo visible en zona de traslapo
+          const sx = axis === "x" ? x0 + pos : x0 + off;
+          const sy = axis === "y" ? y0 + pos : y0 + off;
+          rebar(sx, sy, z0, axis, segLen, `${label} [T${segIdx + 1} ${f(segLen)}m]`, radius);
+          // 3 amarres de alambre recocido #18 en cada zona de traslapo
+          if (segIdx > 0) {
+            for (const frac of [0.08, 0.5, 0.92]) {
+              const tPos = pos + LAP_LEN * frac;
+              const tx = axis === "x" ? x0 + tPos : x0 - 0.008;
+              const ty = axis === "y" ? y0 + tPos : y0 - 0.008;
+              rebar(tx, ty, z0 - 0.012, "z", 0.024, `Alambre #18 amarre traslapo ${label} T${segIdx}`, 0.0022);
+            }
+          }
+          if (pos + segLen >= totalLen - 0.01) break;
+          pos += step;
+          segIdx++;
+        }
+      };
+
       const cadZ = fft - 0.125; // centro vertical de la cadena
       const cadW = 0.20, cadH = 0.25; // sección de la cadena
       const cOff = cadW / 2 - COVER;
@@ -620,18 +654,19 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
       for (let pi = 0; pi < perim.length; pi++) {
         const p = perim[pi];
         const len = p.horiz ? p.x2 - p.x1 : p.y2 - p.y1;
-        // 4 barras longitudinales de la cadena (empiezan en x1/y1, NO en el centro)
+        // 4 barras longitudinales con corte comercial 6.00 m + traslapos + alambre #18
         for (const [dTrans, dVert] of [[-cOff, -cZ], [cOff, -cZ], [-cOff, cZ], [cOff, cZ]] as Array<[number, number]>) {
           if (p.horiz) {
-            rebar(p.x1, p.y1 + dTrans, cadZ + dVert, "x", len, `Ø3/8" Cadena ${pi === 0 ? "Sur" : "Norte"} N${lvl + 1}${dTrans > 0 ? "N" : "S"}${dVert > 0 ? "Sup" : "Inf"}`, 0.0048);
+            emitSplicedBar(p.x1, p.y1 + dTrans, cadZ + dVert, "x", len, `Ø3/8" Cadena ${pi === 0 ? "Sur" : "Norte"} N${lvl + 1}${dTrans > 0 ? "N" : "S"}${dVert > 0 ? "Sup" : "Inf"}`, 0.0048);
           } else {
-            rebar(p.x1 + dTrans, p.y1, cadZ + dVert, "y", len, `Ø3/8" Cadena ${pi === 2 ? "Oeste" : "Este"} N${lvl + 1}${dTrans > 0 ? "E" : "O"}${dVert > 0 ? "Sup" : "Inf"}`, 0.0048);
+            emitSplicedBar(p.x1 + dTrans, p.y1, cadZ + dVert, "y", len, `Ø3/8" Cadena ${pi === 2 ? "Oeste" : "Este"} N${lvl + 1}${dTrans > 0 ? "E" : "O"}${dVert > 0 ? "Sup" : "Inf"}`, 0.0048);
           }
         }
-        // Flejes de la cadena @ 0.20m
+        // Flejes cerrados 4 lados @0.10m en confinamiento (0.60m extremos) y @0.20m centro (NSR-10 E.4.4.4)
         const fw2 = cadW - 2 * COVER;
         const fh2 = cadH - 2 * COVER;
-        for (let d = 0.15; d < len - 0.10; d += 0.20) {
+        for (let d = 0.08; d < len - 0.08; ) {
+          const sp = d < 0.60 || d > len - 0.60 ? 0.10 : 0.20;
           const fx = p.horiz ? p.x1 + d : p.x1;
           const fy = p.horiz ? p.y1 : p.y1 + d;
           if (p.horiz) {
@@ -645,30 +680,33 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
             rebar(fx - fw2 / 2, fy, cadZ - cZ, "z", fh2, `Fleje Cad ${pi} N${lvl + 1} d=${f(d)}O`, 0.0032);
             rebar(fx + fw2 / 2, fy, cadZ - cZ, "z", fh2, `Fleje Cad ${pi} N${lvl + 1} d=${f(d)}E`, 0.0032);
           }
+          d += sp;
         }
       }
 
-      // Vigas interiores (ejes internos colXs / colYs): 4Ø3/8" + flejes Ø1/4" @0.20m
+      // Vigas interiores (ejes internos colXs / colYs): 4Ø3/8" con traslapo 6m + flejes Ø1/4" @0.10/@0.20m
       const innerYs = colYs.filter((y) => y > te + 0.1 && y < D - te - 0.1);
       const innerXs = colXs.filter((x) => x > te + 0.1 && x < W - te - 0.1);
       for (const iy of innerYs) {
         const lenX = W - 2 * te;
         for (const [dTrans, dVert] of [[-cOff, -cZ], [cOff, -cZ], [-cOff, cZ], [cOff, cZ]] as Array<[number, number]>) {
-          rebar(te, iy + dTrans, cadZ + dVert, "x", lenX, `Ø3/8" Viga int y=${f(iy)} N${lvl + 1}${dTrans > 0 ? "N" : "S"}${dVert > 0 ? "Sup" : "Inf"}`, 0.0048);
+          emitSplicedBar(te, iy + dTrans, cadZ + dVert, "x", lenX, `Ø3/8" Viga int y=${f(iy)} N${lvl + 1}${dTrans > 0 ? "N" : "S"}${dVert > 0 ? "Sup" : "Inf"}`, 0.0048);
         }
         const fw2 = cadW - 2 * COVER;
         const fh2 = cadH - 2 * COVER;
-        for (let d = 0.20; d < lenX - 0.15; d += 0.20) {
+        for (let d = 0.08; d < lenX - 0.08; ) {
+          const sp = d < 0.60 || d > lenX - 0.60 ? 0.10 : 0.20;
           rebar(te + d, iy - fw2 / 2, cadZ - cZ, "y", fw2, `Fleje VigIntY y=${f(iy)} N${lvl + 1} d=${f(d)}I`, 0.0032);
           rebar(te + d, iy - fw2 / 2, cadZ + cZ, "y", fw2, `Fleje VigIntY y=${f(iy)} N${lvl + 1} d=${f(d)}S`, 0.0032);
           rebar(te + d, iy - fw2 / 2, cadZ - cZ, "z", fh2, `Fleje VigIntY y=${f(iy)} N${lvl + 1} d=${f(d)}VS`, 0.0032);
           rebar(te + d, iy + fw2 / 2, cadZ - cZ, "z", fh2, `Fleje VigIntY y=${f(iy)} N${lvl + 1} d=${f(d)}VN`, 0.0032);
+          d += sp;
         }
       }
       for (const ix of innerXs) {
         const lenY = D - 2 * te;
         for (const [dTrans, dVert] of [[-cOff, -cZ], [cOff, -cZ], [-cOff, cZ], [cOff, cZ]] as Array<[number, number]>) {
-          rebar(ix + dTrans, te, cadZ + dVert, "y", lenY, `Ø3/8" Viga int x=${f(ix)} N${lvl + 1}${dTrans > 0 ? "E" : "O"}${dVert > 0 ? "Sup" : "Inf"}`, 0.0048);
+          emitSplicedBar(ix + dTrans, te, cadZ + dVert, "y", lenY, `Ø3/8" Viga int x=${f(ix)} N${lvl + 1}${dTrans > 0 ? "E" : "O"}${dVert > 0 ? "Sup" : "Inf"}`, 0.0048);
         }
         const fw2 = cadW - 2 * COVER;
         const fh2 = cadH - 2 * COVER;

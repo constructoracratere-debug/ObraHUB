@@ -550,56 +550,163 @@ function primsBoundsOf(prims: Prim[]): { minX: number; minY: number; maxX: numbe
  *  banco de barras y esquema de refuerzo — en cuadrícula 2×2 (QA de plot). */
 export function despiecesPrimitives(plan: FloorPlan): Prim[] {
   const { vX, hY, labelsX, labelsY } = axesOf(plan);
-  // Vigas: cada vano entre ejes.
-  const vigas: string[][] = [];
+  const W = plan.outline.width;
+  const D = plan.outline.depth;
+  const levels = Math.max(1, plan.levels ?? 1);
+  const fft = plan.floorToFloor || 2.8;
+  const BAR_LEN = 6.0; // largo comercial estándar en Colombia (m)
+  const LAP = 0.45;    // traslapo mínimo NSR-10 >= 40·db (m)
+
+  // Conteo real de vigas (perimetrales + interiores) y columnas (cruces X×Y)
+  const nCols = vX.length * hY.length;
+  const beamLensX = hY.length; // número de vigas continuas en X (largo W)
+  const beamLensY = vX.length; // número de vigas continuas en Y (largo D)
+  const totalVigasN = (beamLensX + beamLensY) * (levels + 1); // +1 por cimentación
+
+  // Helper: cantidad de varillas comerciales de 6.00 m y traslapos para una longitud L
+  const barPlan = (L: number) => {
+    if (L <= BAR_LEN) return { tramos: 1, traslapos: 0, mlPorBarra: L };
+    const tramos = Math.ceil((L - LAP) / (BAR_LEN - LAP));
+    const traslapos = tramos - 1;
+    return { tramos, traslapos, mlPorBarra: L + traslapos * LAP };
+  };
+
+  const boxL = (arr: Prim[], l: string, x: number, y: number, w: number, h: number) => {
+    arr.push(
+      { t: "L", l, x1: x, y1: y, x2: x + w, y2: y },
+      { t: "L", l, x1: x + w, y1: y, x2: x + w, y2: y + h },
+      { t: "L", l, x1: x + w, y1: y + h, x2: x, y2: y + h },
+      { t: "L", l, x1: x, y1: y + h, x2: x, y2: y },
+    );
+  };
+
+  // ── CAJA 1: ELEVACIÓN LONGITUDINAL DE VIGA TIPO (LARGO REAL W) + TRASLAPOS 6m + SECCIÓN ──
+  const b1: Prim[] = [];
+  const scaleL = Math.min(3.4 / Math.max(W, 4), 0.55);
+  const drawW = W * scaleL;
+  const vH = 0.65;
+  const vY = 1.1;
+  // Contorno de concreto de la viga
+  boxL(b1, "ESTRUCTURA-VIGAS", 0, vY, drawW, vH);
+  // Barras longitudinales superior e inferior (capa S-ACERO-LONG rojo)
+  b1.push({ t: "L", l: "S-ACERO-LONG", x1: 0.08, y1: vY + 0.10, x2: drawW - 0.08, y2: vY + 0.10 });
+  b1.push({ t: "L", l: "S-ACERO-LONG", x1: 0.08, y1: vY + vH - 0.10, x2: drawW - 0.08, y2: vY + vH - 0.10 });
+  // Traslapos físicos si W > 6.00 m (capa S-ACERO-TRASLAPO amarillo)
+  const bpW = barPlan(W);
+  if (bpW.traslapos > 0) {
+    for (let k = 1; k <= bpW.traslapos; k++) {
+      const tx = ((k * (BAR_LEN - LAP)) / W) * drawW;
+      const tLen = Math.max(0.22, (LAP / W) * drawW);
+      b1.push({ t: "L", l: "S-ACERO-TRASLAPO", x1: tx, y1: vY + 0.15, x2: Math.min(drawW - 0.1, tx + tLen), y2: vY + 0.15, dash: true });
+      b1.push({ t: "L", l: "S-ACERO-TRASLAPO", x1: tx, y1: vY + vH - 0.15, x2: Math.min(drawW - 0.1, tx + tLen), y2: vY + vH - 0.15, dash: true });
+      b1.push({ t: "T", l: "S-DESPIECE", x: tx, y: vY + vH + 0.12, h: 0.10, s: `TRASLAPO Lt=${LAP.toFixed(2)}m (Alambre #18)` });
+    }
+  }
+  // Flejes cerrados @0.10m en zonas de confinamiento (0.60m) y @0.20m en centro (capa S-ACERO-ESTRIBOS cyan)
+  const confW = Math.min(0.60 * scaleL, drawW * 0.22);
+  for (let x = 0.08; x <= drawW - 0.08; ) {
+    const inConf = x <= confW || x >= drawW - confW;
+    b1.push({ t: "L", l: "S-ACERO-ESTRIBOS", x1: x, y1: vY + 0.07, x2: x, y2: vY + vH - 0.07 });
+    x += inConf ? 0.08 : 0.16;
+  }
+  b1.push({ t: "T", l: "S-DESPIECE", x: 0, y: vY + vH + 0.34, h: 0.12, s: `VIGA L=${W.toFixed(2)}m · 4Ø3/8" (Var. 6m · ${bpW.traslapos} trasl.)` });
+  b1.push({ t: "T", l: "S-DESPIECE", x: 0, y: vY - 0.44, h: 0.10, s: `Est. Ø1/4" @0.10/@0.20 · Gancho 135°` });
+  // Sección transversal acotada 0.20×0.25 m
+  const sx = drawW + 0.45;
+  boxL(b1, "ESTRUCTURA-VIGAS", sx, vY, 0.55, 0.65);
+  boxL(b1, "S-ACERO-ESTRIBOS", sx + 0.08, vY + 0.08, 0.39, 0.49);
+  for (const [cx, cy] of [[sx + 0.12, vY + 0.12], [sx + 0.43, vY + 0.12], [sx + 0.12, vY + 0.53], [sx + 0.43, vY + 0.53]]) {
+    b1.push({ t: "C", l: "S-ACERO-LONG", x: cx, y: cy, r: 0.03 });
+  }
+  b1.push({ t: "T", l: "S-DESPIECE", x: sx, y: vY - 0.22, h: 0.10, s: "SECC 0.20×0.25" });
+
+  // ── CAJA 2: ELEVACIÓN LONGITUDINAL DE COLUMNA TIPO + PATAS EN L + TRASLAPOS + SECCIÓN ──
+  const b2: Prim[] = [];
+  const totalH = fft * levels;
+  const drawH = 2.4;
+  const colDrawW = 0.48;
+  boxL(b2, "ESTRUCTURA-COLUMNAS", 0.4, 0.2, colDrawW, drawH);
+  // Barras longitudinales + patas en L en base (0.30 m)
+  b2.push({ t: "L", l: "S-ACERO-LONG", x1: 0.15, y1: 0.24, x2: 0.48, y2: 0.24 });
+  b2.push({ t: "L", l: "S-ACERO-LONG", x1: 0.48, y1: 0.24, x2: 0.48, y2: 0.2 + drawH - 0.06 });
+  b2.push({ t: "L", l: "S-ACERO-LONG", x1: 0.4 + colDrawW - 0.08, y1: 0.24, x2: 0.4 + colDrawW + 0.25, y2: 0.24 });
+  b2.push({ t: "L", l: "S-ACERO-LONG", x1: 0.4 + colDrawW - 0.08, y1: 0.24, x2: 0.4 + colDrawW - 0.08, y2: 0.2 + drawH - 0.06 });
+  // Estribos @0.10 en confinamiento y @0.15 en centro
+  for (let y = 0.30; y <= 0.2 + drawH - 0.10; ) {
+    const inConf = y < 0.70 || y > 0.2 + drawH - 0.50;
+    b2.push({ t: "L", l: "S-ACERO-ESTRIBOS", x1: 0.46, y1: y, x2: 0.4 + colDrawW - 0.06, y2: y });
+    y += inConf ? 0.07 : 0.13;
+  }
+  // Traslapo en arranque de piso 2 si hay 2 pisos
+  if (levels > 1) {
+    const midY = 0.2 + drawH / 2;
+    b2.push({ t: "L", l: "S-ACERO-TRASLAPO", x1: 0.52, y1: midY, x2: 0.52, y2: midY + 0.30, dash: true });
+    b2.push({ t: "T", l: "S-DESPIECE", x: 1.05, y: midY + 0.10, h: 0.10, s: `Traslapo P2 Lt=${LAP.toFixed(2)}m` });
+  }
+  b2.push({ t: "T", l: "S-DESPIECE", x: 1.05, y: 2.35, h: 0.12, s: `COLUMNA CONFIN. (${nCols} u.) H=${totalH.toFixed(2)}m` });
+  b2.push({ t: "T", l: "S-DESPIECE", x: 1.05, y: 2.08, h: 0.10, s: `4Ø3/8" · Patas L=0.30m en zapata` });
+  b2.push({ t: "T", l: "S-DESPIECE", x: 1.05, y: 1.84, h: 0.10, s: `Est. Ø1/4" @0.10m (0.60m) / @0.15m centro` });
+  b2.push({ t: "T", l: "S-DESPIECE", x: 1.05, y: 1.60, h: 0.10, s: `Recubrimiento 2.5 cm · Gancho 135°` });
+  // Sección transversal 0.15×0.20 m
+  boxL(b2, "ESTRUCTURA-COLUMNAS", 1.2, 0.35, 0.45, 0.55);
+  boxL(b2, "S-ACERO-ESTRIBOS", 1.27, 0.42, 0.31, 0.41);
+  for (const [cx, cy] of [[1.31, 0.46], [1.54, 0.46], [1.31, 0.79], [1.54, 0.79]]) {
+    b2.push({ t: "C", l: "S-ACERO-LONG", x: cx, y: cy, r: 0.025 });
+  }
+  b2.push({ t: "T", l: "S-DESPIECE", x: 1.15, y: 0.15, h: 0.10, s: "SECC 0.15×0.20" });
+
+  // ── CAJA 3: CUADRO TOTAL DE DESPIECE DE ACERO (CURADURÍA · VARILLAS 6.00 m + ALAMBRE #18) ──
+  const bpD = barPlan(D);
+  const mlVigLong = (beamLensX * bpW.mlPorBarra + beamLensY * bpD.mlPorBarra) * 4 * (levels + 1);
+  const mlColLong = nCols * 4 * (totalH + 0.30 + (levels > 1 ? LAP : 0));
+  const estVigCant = Math.round(((beamLensX * W + beamLensY * D) / 0.16) * (levels + 1));
+  const estColCant = Math.round((nCols * totalH) / 0.13);
+  const mlEstVig = estVigCant * 0.82; // perímetro fleje 0.15×0.20 + ganchos 135°
+  const mlEstCol = estColCant * 0.68; // perímetro fleje 0.10×0.15 + ganchos 135°
+  const mlZapParr = nCols * 12 * 0.90; // parrilla 6+6 Ø3/8" por zapata
+  const kg38 = (mlVigLong + mlColLong + mlZapParr) * 0.56;
+  const kg14 = (mlEstVig + mlEstCol) * 0.25;
+  const totalKg = kg38 + kg14;
+  const alambreKg = Math.max(5, Math.round(totalKg * 0.015 * 10) / 10);
+
+  const b3: Prim[] = [];
+  tabla(b3, 0, 0, `BANCO DE BARRAS (VARILLA 6.00 m)`,
+    ["M.", "ELEMENTO", "Ø", "ML", "KG", "V6m"],
+    [
+      ["M1", `Vigas (${totalVigasN})`, `3/8"`, mlVigLong.toFixed(0), (mlVigLong * 0.56).toFixed(0), String(Math.ceil(mlVigLong / BAR_LEN))],
+      ["M2", `Cols (${nCols})`, `3/8"`, mlColLong.toFixed(0), (mlColLong * 0.56).toFixed(0), String(Math.ceil(mlColLong / BAR_LEN))],
+      ["M3", `Zapatas (${nCols})`, `3/8"`, mlZapParr.toFixed(0), (mlZapParr * 0.56).toFixed(0), String(Math.ceil(mlZapParr / BAR_LEN))],
+      ["M4", `Est. Vig.`, `1/4"`, mlEstVig.toFixed(0), (mlEstVig * 0.25).toFixed(0), String(Math.ceil(mlEstVig / BAR_LEN))],
+      ["M5", `Est. Col.`, `1/4"`, mlEstCol.toFixed(0), (mlEstCol * 0.25).toFixed(0), String(Math.ceil(mlEstCol / BAR_LEN))],
+      ["TT", `Alamb.#18 ${alambreKg}k`, "-", (mlVigLong + mlColLong + mlZapParr + mlEstVig + mlEstCol).toFixed(0), totalKg.toFixed(0), String(Math.ceil((mlVigLong + mlColLong + mlZapParr) / BAR_LEN) + Math.ceil((mlEstVig + mlEstCol) / BAR_LEN))],
+    ],
+    [0.55, 1.65, 0.58, 0.68, 0.68, 0.62],
+  );
+
+  // ── CAJA 4: TABLA DE EJES DE VIGAS Y NOTAS NORMATIVAS CURADURÍA ──
+  const vigasRows: string[][] = [];
   let nv = 0;
   hY.forEach((_y, yi) => {
-    for (let i = 0; i < vX.length - 1; i++) {
-      nv++;
-      vigas.push([`V-${100 + nv}`, `${labelsX[i]}-${labelsX[i + 1]}/${labelsY[yi]}`, (vX[i + 1] - vX[i]).toFixed(2), "0.30×0.25", `Ø1/4@0.15`]);
-    }
+    nv++;
+    vigasRows.push([`VX-${nv}`, `Eje ${labelsY[yi]} (${labelsX[0]}-${labelsX[labelsX.length - 1]})`, `${W.toFixed(2)}m`, `4Ø3/8"`, `${bpW.traslapos} trasl.`]);
   });
   vX.forEach((_x, xi) => {
-    for (let i = 0; i < hY.length - 1; i++) {
-      nv++;
-      vigas.push([`V-${100 + nv}`, `${labelsY[i]}-${labelsY[i + 1]}/${labelsX[xi]}`, (hY[i + 1] - hY[i]).toFixed(2), "0.30×0.25", `Ø1/4@0.15`]);
-    }
+    nv++;
+    vigasRows.push([`VY-${nv}`, `Eje ${labelsX[xi]} (${labelsY[0]}-${labelsY[labelsY.length - 1]})`, `${D.toFixed(2)}m`, `4Ø3/8"`, `${bpD.traslapos} trasl.`]);
   });
-  // Columnas: una por cruce.
-  const cols: string[][] = [];
-  let nc = 0;
-  vX.forEach((_x, xi) => hY.forEach((_y, yi) => {
-    nc++;
-    cols.push([`C-${nc}`, `${labelsX[xi]}/${labelsY[yi]}`, plan.floorToFloor.toFixed(2), `4Ø5/8"`, `Ø1/4@0.15`]);
-  }));
-  // Caja 1 — despiece de vigas.
-  const b1: Prim[] = [];
-  tabla(b1, 0, 0, `DESPIECE DE VIGAS (${nv} u.) — ESQUEMA`,
-    ["ID", "EJE", "LUZ", "SECC.", "ESTRIBO"],
-    vigas.slice(0, 11), [0.7, 1.2, 0.5, 1.1, 1.05]);
-  // Caja 2 — columnas.
-  const b2: Prim[] = [];
-  tabla(b2, 0, 0, `DESPIECE DE COLUMNAS (${nc} u.)`,
-    ["ID", "EJE", "ALT.", "REFUERZO", "ESTRIBO"],
-    cols.slice(0, 11), [0.65, 1.0, 0.55, 0.9, 1.0]);
-  // Caja 3 — zapatas + banco de barras.
-  const b3: Prim[] = [];
-  tabla(b3, 0, 0, `DESPIECE DE ZAPATAS (${nc} u.)`,
-    ["ID", "DIMENSIÓN", "REFUERZO"],
-    cols.slice(0, 5).map((_c, i) => [`Z-${i + 1}`, "1.10×1.10", `Ø3/8@0.20`]),
-    [0.65, 1.7, 1.25]);
-  tabla(b3, 0, -3.1, "BANCO DE BARRAS (kg/m)",
-    ["Ø", "kg/m", "L. COMERCIAL"],
-    [["1/4", "0.25", "6.00 m"], ["3/8", "0.56", "6.00 m"], ["1/2", "0.99", "6.00 m"], ["5/8", "1.55", "6.00 m"]],
-    [0.6, 0.65, 1.15]);
-  // Caja 4 — esquema de viga + nota final.
-  const b4: Prim[] = [...detalleE2Viga()];
-  b4.push({ t: "T", l: "TEXTOS", x: 0, y: 0.2, h: 0.12, s: "Longitudes de despiece DEFINITIVAS las diseña y firma" });
-  b4.push({ t: "T", l: "TEXTOS", x: 0, y: -0.02, h: 0.12, s: "el ingeniero matriculado (gancho 0.15 m incluido)." });
+  const b4: Prim[] = [];
+  tabla(b4, 0, 0, `VIGAS CONTINUAS (${nv} ejes × ${levels + 1} niv.)`,
+    ["ID", "EJE", "L(m)", "ACERO", "TRASL."],
+    vigasRows.slice(0, 7),
+    [0.68, 1.55, 0.78, 0.85, 0.90],
+  );
+  b4.push({ t: "T", l: "S-DESPIECE", x: 0, y: -3.6, h: 0.12, s: "NSR-10 Título E · fy=420 MPa · f'c=21 MPa · Varilla 6.00 m" });
+  b4.push({ t: "T", l: "S-DESPIECE", x: 0, y: -3.85, h: 0.12, s: "Alambre recocido #18 en todos los cruces y traslapos." });
+
   return gridBoxes([
-    { code: "V", title: `DESPIECE DE VIGAS (${nv} u.)`, prims: b1 },
-    { code: "C", title: `DESPIECE DE COLUMNAS (${nc} u.)`, prims: b2 },
-    { code: "Z", title: `ZAPATAS Y BANCO DE BARRAS`, prims: b3 },
-    { code: "R", title: "REFUERZO TÍPICO DE VIGA", prims: b4 },
+    { code: "V", title: `DESPIECE DE VIGAS (6.00 m + TRASLAPOS)`, prims: b1 },
+    { code: "C", title: `DESPIECE DE COLUMNAS (${nCols} u. · PATAS L)`, prims: b2 },
+    { code: "T", title: `BANCO DE BARRAS Y PEDIDO (CURADURÍA)`, prims: b3 },
+    { code: "E", title: `EJES DE VIGAS Y ESPECIFICACIONES NSR-10`, prims: b4 },
   ]);
 }

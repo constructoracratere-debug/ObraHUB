@@ -66,6 +66,7 @@ class DxfBuilder {
   private static cad(l: string): string {
     const m = l.match(/^ESTRUCTURA-(COLUMNAS|VIGAS|LOSAS|CIMENTACION)$/);
     if (m) return "S-" + m[1];
+    if (/^S-(ACERO-LONG|ACERO-ESTRIBOS|ACERO-TRASLAPO|DESPIECE)$/.test(l)) return l;
     if (/^FACHADA/.test(l)) return "A-FACHADA";
     if (/^(MUROS|CORTE|PUERTAS|VENTANAS|MOBILIARIO|SANITARIOS|TEXTOS|COTAS|EJES|ROTULO|ROTULO-TXT|ACABADOS)$/.test(l)) return "A-" + l;
     if (/^ESTRUCTURA/.test(l)) return "S-ELEMENTOS";
@@ -81,6 +82,10 @@ class DxfBuilder {
     // real por entidad — el color NO controla la plumilla, el plot es B/N).
     const spec: { color: number; lt: Linetype; lw: number; cls: string } =
       /^(A-MUROS|A-CORTE)$/.test(name) ? { color: 7, lt: "CONTINUOUS", lw: LW.cut, cls: "cut" }
+      : /^S-ACERO-LONG$/.test(name) ? { color: 1, lt: "CONTINUOUS", lw: LW.cut, cls: "cut" }
+      : /^S-ACERO-ESTRIBOS$/.test(name) ? { color: 4, lt: "CONTINUOUS", lw: LW.thin, cls: "profile" }
+      : /^S-ACERO-TRASLAPO$/.test(name) ? { color: 2, lt: "DASHED", lw: LW.profile, cls: "profile" }
+      : /^S-DESPIECE$/.test(name) ? { color: 7, lt: "CONTINUOUS", lw: LW.thin, cls: "text" }
       : /^(S-COLUMNAS|S-VIGAS|S-LOSAS|S-CIMENTACION|S-ELEMENTOS)$/.test(name) ? { color: 8, lt: "CONTINUOUS", lw: LW.cut, cls: "cut" }
       : /^I-ELECTRICO$/.test(name) ? { color: 2, lt: "DASHED", lw: LW.thin, cls: "elec" }
       : /^I-HIDRAULICO$/.test(name) ? { color: 4, lt: "DASHED", lw: LW.thin, cls: "hid" }
