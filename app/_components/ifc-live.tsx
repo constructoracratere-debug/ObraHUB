@@ -898,7 +898,7 @@ export function IfcLive({
     <div ref={containerRef} className="absolute inset-0" onDoubleClick={() => { revRef.current = ""; setStatus("loading"); setTimeout(() => setReady2(r => !r), 50); }}>
       <canvas ref={canvasRef} className="h-full w-full" />
       {urbanization && urbanization.units.length > 1 && (
-        <div className="absolute left-2 top-2 z-30 flex items-center gap-1 rounded-xl bg-[#070d1a]/90 p-1 ring-1 ring-emerald-500/35 backdrop-blur">
+        <div className="absolute left-3 top-14 z-30 flex items-center gap-1 rounded-xl bg-[#070d1a]/90 p-1 ring-1 ring-emerald-500/35 backdrop-blur">
           <button
             type="button"
             onClick={() => setShowUrban(true)}

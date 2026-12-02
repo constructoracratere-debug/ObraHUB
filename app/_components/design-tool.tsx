@@ -1079,7 +1079,7 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
               <div className="absolute inset-0 flex flex-col lg:flex-row">
                 <div className="relative min-h-[45%] flex-1 border-b border-white/[0.07] lg:min-h-0 lg:border-b-0 lg:border-r">
                   {urbanization && (
-                    <div className="absolute left-2 top-2 z-20 flex flex-wrap items-center gap-1 rounded-xl bg-[#070d1a]/90 p-1 ring-1 ring-emerald-500/35 backdrop-blur">
+                    <div className="absolute left-3 top-14 z-20 flex flex-wrap items-center gap-1 rounded-xl bg-[#070d1a]/90 p-1 ring-1 ring-emerald-500/35 backdrop-blur">
                       <button type="button" onClick={() => setShowUrban2D(true)} className={`rounded-lg px-2 py-0.5 text-[10px] font-semibold ${showUrban2D ? "bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/50" : "text-slate-400 hover:text-white"}`}>
                         🏘️ Urbanización ({urbanization.units.length})
                       </button>
