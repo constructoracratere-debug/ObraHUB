@@ -1032,6 +1032,14 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
                 🖨️ B/N
               </button>
               <button
+                type="button"
+                onClick={() => applyPlan({ ...plan, roofType: plan.roofType === "terraza_plana" ? "dos_aguas" : "terraza_plana" })}
+                title="Cambiar cubierta en vivo: Dos aguas (inclinada 30%) o Terraza plana modernista (losa plana + antepecho 1.0 m)"
+                className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${plan.roofType === "terraza_plana" ? "bg-sky-500/20 text-sky-200 ring-1 ring-sky-400/40" : "text-slate-400 hover:bg-white/[0.06]"}`}
+              >
+                {plan.roofType === "terraza_plana" ? "🟦 Terraza plana" : "🏠 Dos aguas"}
+              </button>
+              <button
                 type="button" onClick={() => setSheetsOpen(true)}
                 title="Láminas A-01/A-02/A-03 en A2 — imprimir o guardar como PDF"
                 className="rounded-md px-2.5 py-1 text-[11px] font-medium text-slate-400 transition hover:bg-white/[0.06]">

@@ -215,6 +215,8 @@ export type FloorPlan = {
   levels: number;
   /** Altura piso a piso (m). */
   floorToFloor: number;
+  /** Tipo de cubierta: "dos_aguas" (inclinada 30% con cerchas) o "terraza_plana" (losa plana + antepecho 1.0 m). */
+  roofType?: "dos_aguas" | "terraza_plana";
   outline: { width: number; depth: number };
   wallThickness: { exterior: number; interior: number };
   site?: SiteFicha;
@@ -670,6 +672,7 @@ export function sanitizeFloorPlan(raw: unknown): FloorPlan {
     units: "m",
     levels,
     floorToFloor: dim(o.floorToFloor, 2.2, 4, 2.6),
+    roofType: o.roofType === "terraza_plana" ? "terraza_plana" : "dos_aguas",
     outline: { width: outlineW, depth: outlineD },
     wallThickness: { exterior: wallExt, interior: wallInt },
     site,

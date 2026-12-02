@@ -748,11 +748,16 @@ export function facadePrimitives(plan: FloorPlan, side: WallSide): Prim[] {
   const totalH = fft * levels;
   const facadeW = side === "norte" || side === "sur" ? W : D;
 
-  // Envolvente + cubierta real a dos aguas (30% pendiente + aleros 0.45 m)
+  // Envolvente + cubierta: Terraza plana modernista (voladizo + antepecho 1.0m) ó Dos aguas (30% + alero 0.45m)
   const alero = 0.45;
   const rise = Math.min(1.65, Math.max(0.75, (D / 2) * 0.30));
   out.push({ t: "H", l: L, x: 0, y: 0, w: facadeW, h: totalH });
-  if (side === "norte" || side === "sur") {
+  if (plan.roofType === "terraza_plana") {
+    // Losa voladiza horizontal + antepecho de seguridad de terraza (1.00 m) + pasamanos superior
+    out.push({ t: "F", l: L, x: -alero, y: totalH - 0.15, w: facadeW + 2 * alero, h: 0.18 });
+    out.push({ t: "H", l: L, x: 0, y: totalH + 0.03, w: facadeW, h: 0.95 });
+    out.push({ t: "L", l: L, x1: -0.05, y1: totalH + 1.02, x2: facadeW + 0.05, y2: totalH + 1.02 });
+  } else if (side === "norte" || side === "sur") {
     // Faldón frontal: cumbrera + aleros izq/der + líneas de teja arquitectónica
     out.push({ t: "H", l: L, x: -alero, y: totalH, w: facadeW + 2 * alero, h: rise });
     out.push({ t: "L", l: L, x1: -alero, y1: totalH + rise, x2: facadeW + alero, y2: totalH + rise });

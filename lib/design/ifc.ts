@@ -931,7 +931,7 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
     // el último nivel: 2 faldones inclinados 30% + cerchas (@1.20) +
     // cumbrera; entrepisos intermedios siguen en losa.
     const CERCHADA = new Set(["mamposteria_confinada", "bahareque_encamisado", "madera", "guadua", "tierra", "acero_liviano"]);
-    const esCubierta = lvl === levels - 1 && CERCHADA.has(system);
+    const esCubierta = lvl === levels - 1 && CERCHADA.has(system) && plan.roofType !== "terraza_plana";
     if (esCubierta) {
       const alero = 0.45; // alero generoso tropical (protección solar/lluvia + expresión arquitectónica)
       const pitch = 0.30; // 30% — teja de barro (E.6.3)
