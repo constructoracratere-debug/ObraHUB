@@ -15,6 +15,7 @@
  */
 
 import type { FloorPlan, Room, WallSide } from "./schema";
+import { findCundinamarcaMunicipio, wgs84ToMagnaOrigenNacional } from "../geo/cundinamarca";
 import { furnishRoom, labelSpot, escalera } from "./symbols";
 
 /** Primitiva de dibujo (unidades: metros, CAD — Y hacia arriba). */
@@ -672,18 +673,26 @@ export function localizacionPrimitives(plan: FloorPlan): Prim[] {
   out.push({ t: "T", l: "COTAS", x: W + 0.65, y: D / 2, h: 0.16, s: fmt(D), r: 90 });
   // Datos del sitio (ficha del urbanista) — coordenadas cuando existen.
   const s = plan.site;
+  const mun = s?.city ? findCundinamarcaMunicipio(s.city) : null;
+  const lat = typeof s?.latitude === "number" ? s.latitude : mun?.lat;
+  const lng = typeof s?.longitude === "number" ? s.longitude : mun?.lng;
   const x0 = -pad - vw;
   let dy = -pad - vw - 0.6;
   out.push({ t: "T", l: "TEXTOS", x: x0, y: dy, h: 0.24, s: "LOCALIZACIÓN DEL PROYECTO" });
   dy -= 0.4;
-  const cityLine = s?.city ? `${s.city.toUpperCase()}${s.department ? " · " + s.department.toUpperCase() : ""}` : "VERIFICAR MUNICIPIO";
+  const cityLine = mun
+    ? `${mun.name.toUpperCase()} · CUNDINAMARCA (DANE ${mun.dane})`
+    : s?.city ? `${s.city.toUpperCase()}${s.department ? " · " + s.department.toUpperCase() : ""}` : "CUNDINAMARCA · VERIFICAR MUNICIPIO";
   out.push({ t: "T", l: "TEXTOS", x: x0, y: dy, h: 0.17, s: cityLine });
-  if (typeof s?.latitude === "number" && typeof s?.longitude === "number") {
+  if (typeof lat === "number" && typeof lng === "number") {
+    const magna = wgs84ToMagnaOrigenNacional(lat, lng);
     dy -= 0.34;
-    out.push({ t: "T", l: "TEXTOS", x: x0, y: dy, h: 0.17, s: `N ${Math.abs(s.latitude).toFixed(4)} · ${s.longitude < 0 ? "O" : "E"} ${Math.abs(s.longitude).toFixed(4)}` });
+    out.push({ t: "T", l: "TEXTOS", x: x0, y: dy, h: 0.15, s: `MAGNA-SIRGAS EPSG:9377 · N ${magna.norte.toFixed(1)} · E ${magna.este.toFixed(1)}` });
+    dy -= 0.30;
+    out.push({ t: "T", l: "TEXTOS", x: x0, y: dy, h: 0.14, s: `WGS84 ${lat.toFixed(4)}°, ${lng.toFixed(4)}°${mun ? ` · ${mun.potSource} · Aa=${mun.Aa} Av=${mun.Av}` : ""}` });
   }
-  dy -= 0.34;
-  out.push({ t: "T", l: "TEXTOS", x: x0, y: dy, h: 0.14, s: "ESQUEMA — VERIFICAR AMOJONAMIENTO EN TERRENO" });
+  dy -= 0.32;
+  out.push({ t: "T", l: "TEXTOS", x: x0, y: dy, h: 0.13, s: "ESQUEMA — VERIFICAR AMOJONAMIENTO EN TERRENO (IGAC / SINUPOT)" });
   return out;
 }
 
