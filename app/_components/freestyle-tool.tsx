@@ -136,7 +136,6 @@ function FreestyleIfc3D({ ifcText, viewMode }: { ifcText: string; viewMode: View
         const d1 = new THREE.DirectionalLight(0xffffff, 1.35); d1.position.set(15, 25, 15); scene.add(d1);
         const d2 = new THREE.DirectionalLight(0x99bbff, 0.5); d2.position.set(-15, 10, -10); scene.add(d2);
         const root = new THREE.Group();
-        root.scale.set(1, 1, -1);
         scene.add(root);
         scene.add(new THREE.GridHelper(30, 30, 0x1e3a5f, 0x11203a));
         const { clientWidth: w, clientHeight: h } = boxRef.current;

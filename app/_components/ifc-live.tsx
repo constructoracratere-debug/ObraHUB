@@ -623,12 +623,10 @@ export function IfcLive({ plan, mode = "all" }: { plan: FloorPlan; mode?: "all" 
             scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
             pmrem.dispose();
           } catch { /* entorno opcional */ }
-          // SIN rotación: web-ifc ya entrega flatTransformation normalizada a
-          // Y-up (igual que el visor de Documentos). El scale.z=-1 des-espeja
-          // el plano (web-ifc mapea y→-z): así el 3D se lee IGUAL que el 2D —
-          // x a la derecha, y=0 arriba — y el edificio queda en z 0..D > 0.
+          // SIN espejo: web-ifc ya mapea IFC (x, y, z) → Three (x, z, -y), así
+          // la fachada Sur (y=0, acceso) mira al frente (+Z) con x=0 a la
+          // izquierda y x=W a la derecha — 100% idéntico al plano 2D.
           const root = new THREE.Group();
-          root.scale.set(1, 1, -1);
           scene.add(root);
           const grid = new THREE.GridHelper(60, 60, 0x1e3a5f, 0x11203a);
           scene.add(grid);
