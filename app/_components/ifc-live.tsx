@@ -988,7 +988,19 @@ export function IfcLive({
       treeSpots.push({ x: px - 5.8, z: pz + 0.8, scale: 1.15, guayacan: true });
       treeSpots.push({ x: px + 10.2, z: pz + 0.8, scale: 1.1, guayacan: false });
 
-      if (treeSpots.length > 0) {
+      // Filtro anti-colisión: ningún árbol puede quedar a menos de 2.4 m de una casa o del Kiosko
+      const safeTreeSpots = treeSpots.filter((t) => {
+        const ty = -t.z;
+        if (Math.hypot(t.x - kioskoPad.cx, ty - kioskoPad.cy) < kioskoPad.r + 2.2) return false;
+        for (const u of units) {
+          const ux = u.x + u.w / 2, uy = u.y + u.d / 2;
+          const minR = Math.hypot(u.w, u.d) / 2 + 2.4;
+          if (Math.hypot(t.x - ux, ty - uy) < minR) return false;
+        }
+        return true;
+      });
+
+      if (safeTreeSpots.length > 0) {
         // Árboles arquitectónicos sutiles: tronco estilizado + copa orgánica de 2 capas en paleta botánica sobria
         const trunkGeo = new THREE.CylinderGeometry(0.08, 0.14, 2.4, 8);
         const crownMainGeo = new THREE.IcosahedronGeometry(1.15, 2);
@@ -997,15 +1009,15 @@ export function IfcLive({
         const sageMat = new THREE.MeshStandardMaterial({ color: 0x3a6b4c, roughness: 0.9, metalness: 0.0 });
         const guayMat = new THREE.MeshStandardMaterial({ color: 0xc99a45, roughness: 0.88, metalness: 0.0 });
 
-        const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeSpots.length);
-        const greenSpots = treeSpots.filter((t) => !t.guayacan);
-        const guaySpots = treeSpots.filter((t) => t.guayacan);
+        const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, safeTreeSpots.length);
+        const greenSpots = safeTreeSpots.filter((t) => !t.guayacan);
+        const guaySpots = safeTreeSpots.filter((t) => t.guayacan);
         const greensA = new THREE.InstancedMesh(crownMainGeo, sageMat, Math.max(1, greenSpots.length));
         const greensB = new THREE.InstancedMesh(crownSubGeo, sageMat, Math.max(1, greenSpots.length));
         const guaysA = new THREE.InstancedMesh(crownMainGeo, guayMat, Math.max(1, guaySpots.length));
         const dummy = new THREE.Object3D();
 
-        treeSpots.forEach((t, i) => {
+        safeTreeSpots.forEach((t, i) => {
           dummy.position.set(t.x, 1.2 * t.scale, t.z);
           dummy.scale.setScalar(t.scale);
           dummy.updateMatrix();
