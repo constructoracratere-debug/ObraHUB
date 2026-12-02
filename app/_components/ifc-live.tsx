@@ -814,7 +814,9 @@ export function IfcLive({
       }
     };
 
-    if (!urbanization || !showUrban || urbanization.units.length <= 1) {
+    // Si el usuario selecciona una vista técnica (Estructura, Armadura, Hidrosanitarias,
+    // Eléctricas, Cerramiento), mostrar SIEMPRE el modelo IFC real 1:1.
+    if (!urbanization || !showUrban || view !== "realista" || urbanization.units.length <= 1) {
       root.visible = true;
       const grid: THREE.GridHelper | undefined = (sceneRef as any).grid;
       if (grid) grid.visible = true;
@@ -823,7 +825,7 @@ export function IfcLive({
     }
 
     const urbanGroup = new THREE.Group();
-    const { siteW, siteD, layout, units, porteria, kioskoPad } = urbanization;
+    const { siteW, siteD, layout, units, porteria, kioskoPad, clusters } = urbanization;
     const grid: THREE.GridHelper | undefined = (sceneRef as any).grid;
     if (grid) grid.visible = false; // el terreno del lote reemplaza la grilla de 60×60 m
 
@@ -836,39 +838,25 @@ export function IfcLive({
     land.position.set(siteW / 2, -0.04, -siteD / 2);
     urbanGroup.add(land);
 
-    // 2. Vías, acceso sur y parque central + espacio reservado para Kiosko en Guadua
-    if (layout === "rotonda_circular") {
-      const cx = siteW / 2;
-      const cz = -siteD / 2;
-      const outerR = Math.min(siteW, siteD) / 2;
-      const u = units[0];
-      const innerR = Math.max(14, outerR - (u?.d ?? 8) - 7);
-      const plazaR = Math.max(6, innerR - 6.5);
-      // Vía anular asfaltada
-      const roadRing = new THREE.Mesh(
-        new THREE.RingGeometry(plazaR, innerR, 64),
-        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9, side: THREE.DoubleSide }),
-      );
-      roadRing.rotation.x = -Math.PI / 2;
-      roadRing.position.set(cx, -0.01, cz);
-      urbanGroup.add(roadRing);
-      // Vía de acceso vehicular + peatonal desde la Portería (Sur) hacia la rotonda
-      const accessLen = Math.max(6, outerR - plazaR + 2);
-      const accessRoad = new THREE.Mesh(
-        new THREE.PlaneGeometry(6.5, accessLen),
-        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 }),
-      );
-      accessRoad.rotation.x = -Math.PI / 2;
-      accessRoad.position.set(cx, -0.008, -(siteD - accessLen / 2));
-      urbanGroup.add(accessRoad);
-      // Parque / plaza verde circular central
-      const park = new THREE.Mesh(
-        new THREE.CircleGeometry(plazaR - 0.3, 48),
-        new THREE.MeshStandardMaterial({ color: 0x22663a, roughness: 0.92 }),
-      );
-      park.rotation.x = -Math.PI / 2;
-      park.position.set(cx, 0.01, cz);
-      urbanGroup.add(park);
+    // 2. Vías, plazoletas vecinales (círculos pequeños) y acceso sur desde Portería
+    if (layout === "rotonda_circular" && clusters?.length) {
+      const roadMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9, side: THREE.DoubleSide });
+      const parkMat = new THREE.MeshStandardMaterial({ color: 0x22663a, roughness: 0.92 });
+      // Avenida central conectora desde la Portería (Sur) hacia las plazoletas
+      const ave = new THREE.Mesh(new THREE.PlaneGeometry(6.0, siteD - 4), roadMat);
+      ave.rotation.x = -Math.PI / 2;
+      ave.position.set(siteW / 2, -0.012, -siteD / 2);
+      urbanGroup.add(ave);
+      for (const cl of clusters) {
+        const ring = new THREE.Mesh(new THREE.RingGeometry(cl.plazaR, cl.roadR, 48), roadMat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(cl.cx, -0.008, -cl.cy);
+        urbanGroup.add(ring);
+        const pk = new THREE.Mesh(new THREE.CircleGeometry(cl.plazaR - 0.25, 36), parkMat);
+        pk.rotation.x = -Math.PI / 2;
+        pk.position.set(cl.cx, 0.01, -cl.cy);
+        urbanGroup.add(pk);
+      }
     } else {
       const road = new THREE.Mesh(
         new THREE.PlaneGeometry(siteW + 4, 6.5),

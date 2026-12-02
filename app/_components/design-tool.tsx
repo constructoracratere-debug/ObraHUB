@@ -1349,13 +1349,16 @@ function UrbanSiteSvg({ urb }: { urb: MiniUrbanizacion }) {
       <svg viewBox={`${-pad} ${-pad} ${vbW} ${vbH}`} className="h-full max-h-full w-full max-w-full">
         {/* Lote general */}
         <rect x={0} y={0} width={urb.siteW} height={urb.siteD} rx={2} fill="#0e1e18" stroke="#1e3a2f" strokeWidth={0.35} />
-        {/* Vías, acceso sur y parque central */}
-        {urb.layout === "rotonda_circular" ? (
+        {/* Vías, plazoletas vecinales (círculos pequeños) y acceso sur */}
+        {urb.layout === "rotonda_circular" && urb.clusters?.length ? (
           <>
-            <circle cx={cx} cy={cy} r={innerR} fill="#1e293b" stroke="#475569" strokeWidth={0.3} />
-            {/* Vía de acceso vehicular + peatonal desde Portería (Sur) */}
-            <rect x={cx - 3.25} y={cy + plazaR - 1} width={6.5} height={urb.siteD - (cy + plazaR - 1)} fill="#1e293b" />
-            <circle cx={cx} cy={cy} r={plazaR} fill="#16502d" stroke="#34d399" strokeWidth={0.25} />
+            <rect x={cx - 3.0} y={4} width={6.0} height={urb.siteD - 4} fill="#1e293b" />
+            {urb.clusters.map((cl, idx) => (
+              <g key={idx}>
+                <circle cx={cl.cx} cy={cl.cy} r={cl.roadR} fill="#1e293b" stroke="#475569" strokeWidth={0.3} />
+                <circle cx={cl.cx} cy={cl.cy} r={cl.plazaR} fill="#16502d" stroke="#34d399" strokeWidth={0.25} />
+              </g>
+            ))}
           </>
         ) : (
           <>

@@ -56,6 +56,8 @@ export type MiniUrbanizacion = {
   porteria: { x: number; y: number; w: number; d: number };
   /** Espacio reservado en el parque central para Kiosko en Guadua (Skill 0.0) */
   kioskoPad: { cx: number; cy: number; r: number };
+  /** Círculos vecinales pequeños (6–8 casas c/u) para layout rotonda_circular */
+  clusters?: Array<{ cx: number; cy: number; plazaR: number; roadR: number }>;
   summary: MassHousingSummary;
 };
 
@@ -168,38 +170,52 @@ export function buildMiniUrbanizacion(
   const roadW = 6.5; // vía interna vehicular + andenes peatonales
   const setback = 4.0; // retiro generoso entre casas para familias (jardín/ventilación)
   let siteW = 0, siteD = 0, roadAreaM2 = 0, greenAreaM2 = 0;
+  let clusters: Array<{ cx: number; cy: number; plazaR: number; roadR: number }> | undefined;
 
   if (layout === "rotonda_circular") {
-    // Anillo residencial circular con ABERTURA DE ACCESO AL SUR (portería + vía vehicular/peatonal)
-    // y parque central con espacio reservado para Kiosko en Guadua.
-    const arcSpan = Math.PI * 1.78; // ~320° para casas, ~40° libres al sur para portería y acceso
-    const startAngle = Math.PI * 0.61; // empieza a la izq. del acceso sur y gira horario
-    const innerR = Math.max(16, (n * (uw + setback)) / arcSpan);
+    // Agrupaciones de CÍRCULOS PEQUEÑOS vecinales (6–8 casas por plazoleta)
+    // conectados por avenida central desde la Portería hasta el Kiosko en Guadua.
+    const perCluster = n <= 8 ? n : Math.min(8, Math.max(6, Math.ceil(n / Math.ceil(n / 7))));
+    const nClusters = Math.max(1, Math.ceil(n / perCluster));
+    const cols = nClusters <= 2 ? nClusters : 2;
+    const rows = Math.ceil(nClusters / cols);
+    const arcSpan = Math.PI * 1.65;
+    const innerR = Math.max(8.5, (perCluster * (uw + setback * 0.75)) / arcSpan);
     const midR = innerR + ud / 2;
-    const outerR = innerR + ud + setback + 3;
-    const cx = outerR;
-    const cy = outerR;
-    for (let i = 0; i < n; i++) {
-      const t = n > 1 ? i / (n - 1) : 0.5;
-      const theta = startAngle + t * arcSpan;
-      const ux = cx + midR * Math.cos(theta);
-      const uy = cy + midR * Math.sin(theta);
-      // Fachada principal (sur) mirando hacia la plaza circular central
-      const rotDeg = r2((((theta * 180) / Math.PI) + 90 + 360) % 360);
-      units.push({
-        id: `C-${String(i + 1).padStart(2, "0")}`,
-        x: r2(ux - uw / 2),
-        y: r2(uy - ud / 2),
-        w: uw,
-        d: ud,
-        rotDeg,
-      });
+    const cellR = innerR + ud + 3.0;
+    const cellPitch = cellR * 2 + 4.0;
+    clusters = [];
+    let placed = 0;
+    for (let ci = 0; ci < nClusters; ci++) {
+      const col = ci % cols;
+      const row = Math.floor(ci / cols);
+      const cx = r2(cellR + 3 + col * cellPitch);
+      const cy = r2(cellR + 3 + row * cellPitch);
+      const plazaR = Math.max(3.5, innerR - 5.2);
+      clusters.push({ cx, cy, plazaR: r2(plazaR), roadR: r2(innerR) });
+      const countHere = Math.min(perCluster, n - placed);
+      const startAngle = Math.PI * 0.675;
+      for (let i = 0; i < countHere; i++) {
+        const t = countHere > 1 ? i / (countHere - 1) : 0.5;
+        const theta = startAngle + t * arcSpan;
+        const ux = cx + midR * Math.cos(theta);
+        const uy = cy + midR * Math.sin(theta);
+        const rotDeg = r2((((theta * 180) / Math.PI) + 90 + 360) % 360);
+        units.push({
+          id: `C-${String(placed + 1).padStart(2, "0")}`,
+          x: r2(ux - uw / 2),
+          y: r2(uy - ud / 2),
+          w: uw,
+          d: ud,
+          rotDeg,
+        });
+        placed++;
+      }
     }
-    siteW = r2(outerR * 2);
-    siteD = r2(outerR * 2);
-    const plazaR = Math.max(6, innerR - roadW);
-    roadAreaM2 = r2(Math.PI * (innerR * innerR - plazaR * plazaR) + (outerR - plazaR) * roadW);
-    greenAreaM2 = r2(Math.PI * plazaR * plazaR + Math.max(0, siteW * siteD - Math.PI * outerR * outerR) * 0.4);
+    siteW = r2(cols * cellPitch + 6);
+    siteD = r2(rows * cellPitch + 10);
+    roadAreaM2 = r2(clusters.length * Math.PI * (innerR * innerR - Math.max(3.5, innerR - 5.2) ** 2) + siteD * 6.0);
+    greenAreaM2 = r2(Math.max(0, siteW * siteD - roadAreaM2 - n * uw * ud) * 0.55);
   } else if (layout === "calle_central") {
     const perRow = Math.ceil(n / 2);
     for (let i = 0; i < n; i++) {
@@ -288,6 +304,7 @@ export function buildMiniUrbanizacion(
     greenPct,
     porteria,
     kioskoPad,
+    clusters,
     summary,
   };
 }
