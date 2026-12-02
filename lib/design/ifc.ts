@@ -18,6 +18,7 @@ import { WALL_ASSEMBLIES, CONCRETE, MEP_BLOCKS, MATERIALS } from "./materials";
 import { mat3d, wallMatOf, roofMatOf, furnitureMatOf } from "./materials3d";
 import { furniture3D } from "./symbols";
 import { structureOf, chainPerimeter } from "./geometry";
+import { FDN_BEAM_MIN } from "./nsr10-check";
 import { buildPlumbingNetwork, type Pipe, type Fitting } from "./plumbing";
 import { buildElectricalNetwork, AWG_MM } from "./electrical";
 
@@ -1108,6 +1109,81 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
           lines.push(`#${exP}= IFCBUILDINGELEMENTPROXY('${guid(`EX${x},${y}`)}',#${owner},'Excavación Z(${f(x)},${f(y)}) 1.70×1.70 Df=1.50 — NSR-10 E.3.3 (mín. hasta suelo firme)',$,$,#${pl2},#${shapeRep(ex, `EX${x},${y}`)},$,.USERDEFINED.);`);
           relAssoc(exP, material("Excavación en tierra (Df 1.50)"), `EXM${x},${y}`);
           products.push(exP);
+      }
+
+      // ══ VIGAS DE CIMENTACIÓN + SOBRECIMIENTO — NSR-10 E.2.2.1 / E.2.2.4 ════
+      // Antes las zapatas quedaban SUELTAS (sin anillo de amarre inferior).
+      // Anillo cerrado bajo los muros perimetrales + tramos interiores entre
+      // columnas, apoyado sobre los pedestales. Valores de la Tabla E.2.2-1:
+      //   1 piso  : 250×200 mm · 4 No.3 · estribos No.2 @200
+      //   2 pisos : 250×300 mm · 4 No.4 · estribos No.2 @200
+      // E.2.2.4: fondo de viga a ≥ 500 mm bajo NPT; sobrecimiento sobresale ≥ 80 mm.
+      if (lvl === 0) {
+        const fdn = levels >= 2 ? FDN_BEAM_MIN[2] : FDN_BEAM_MIN[1];
+        const bw = fdn.width, bh = fdn.height;
+        const beamBottom = -0.50;                       // E.2.2.4 (mínimo legal)
+        const beamTop = beamBottom + bh;
+        const sobTop = 0.08;                            // sobrecimiento: sobresale 80 mm
+        const barD = fdn.longDia === 4 ? 0.0064 : 0.0048; // Ø1/2" (No.4) o Ø3/8" (No.3)
+        const stD = 0.0032;                              // Ø1/4" (No.2)
+        const cv = 0.05;                                 // recubrimiento
+        const fdnMat = material(MATERIALS.concreto);
+        // tramos del anillo: perímetro exterior + ejes de columnas interiores
+        const segs: Array<{ x1: number; y1: number; x2: number; y2: number; horiz: boolean; len: number }> = [];
+        const addSeg = (x1: number, y1: number, x2: number, y2: number) => {
+          const len = Math.hypot(x2 - x1, y2 - y1);
+          if (len > 0.3) segs.push({ x1, y1, x2, y2, horiz: Math.abs(y2 - y1) < 0.01, len });
+        };
+        const xs = [...new Set(nodes.map(([x]) => x))].sort((a, b) => a - b);
+        const ys = [...new Set(nodes.map(([, y]) => y))].sort((a, b) => a - b);
+        // perímetro (anillo cerrado)
+        for (let i = 1; i < xs.length; i++) { addSeg(xs[i - 1], ys[0], xs[i], ys[0]); addSeg(xs[i - 1], ys[ys.length - 1], xs[i], ys[ys.length - 1]); }
+        for (let i = 1; i < ys.length; i++) { addSeg(xs[0], ys[i - 1], xs[0], ys[i]); addSeg(xs[xs.length - 1], ys[i - 1], xs[xs.length - 1], ys[i]); }
+        // ejes interiores entre columnas
+        for (const xi of xs.slice(1, -1)) for (let i = 1; i < ys.length; i++) addSeg(xi, ys[i - 1], xi, ys[i]);
+        for (const yi of ys.slice(1, -1)) for (let i = 1; i < xs.length; i++) addSeg(xs[i - 1], yi, xs[i], yi);
+        segs.forEach((sg, si) => {
+          const cx = (sg.x1 + sg.x2) / 2, cy = (sg.y1 + sg.y2) / 2;
+          const w = sg.horiz ? sg.len : bw, d = sg.horiz ? bw : sg.len;
+          // VIGA de cimentación
+          const bs = solidBox(cx, cy, beamBottom, w, d, bh, sg.horiz ? "x" : "y");
+          styled(bs, MATERIALS.concreto);
+          const bPrd = shapeRep(bs, `FDB${si}`);
+          const bPl = ent(`FDBPL${si}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
+          const bp = id();
+          lines.push(`#${bp}= IFCBEAM('${guid(`FDB${si}`)}',#${owner},'${esc(`Viga de cimentación ${sg.horiz ? "eje X" : "eje Y"} ${si + 1}/${segs.length} — ${Math.round(bw * 1000)}×${Math.round(bh * 1000)} mm · 4 No.${fdn.longDia} · estribos No.2 @200 (NSR-10 E.2.2.1)`)}',$,$,#${bPl},#${bPrd},$,.BEAM.);`);
+          relAssoc(bp, fdnMat, `FDBM${si}`);
+          qto(bp, [["L", "Longitud", sg.len], ["V", "Concreto m3", sg.len * bw * bh]], `QFDB${si}`);
+          products.push(bp);
+          // SOBRECIMIENTO (concreto) sobre la viga hasta +80 mm sobre NPT
+          const sw = sg.horiz ? sg.len : Math.min(bw, 0.15), sd = sg.horiz ? Math.min(bw, 0.15) : sg.len;
+          const ss = solidBox(cx, cy, beamTop, sw, sd, sobTop - beamTop, sg.horiz ? "x" : "y");
+          styled(ss, MATERIALS.concreto);
+          const sPrd = shapeRep(ss, `SBC${si}`);
+          const sPl = ent(`SBCPL${si}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
+          const sp = id();
+          lines.push(`#${sp}= IFCWALL('${guid(`SBC${si}`)}',#${owner},'${esc(`Sobrecimiento ${si + 1}/${segs.length} — concreto sobre viga de cimentación, sobresale 80 mm (NSR-10 E.2.2.4)`)}',$,$,#${sPl},#${sPrd},$,.SOLIDWALL.);`);
+          relAssoc(sp, fdnMat, `SBCM${si}`);
+          products.push(sp);
+          // ARMADURA: 4 No.3/No.4 (sup+inf) + estribos No.2 @200 mm en toda la longitud
+          const off = bw / 2 - cv;
+          const zLo = beamBottom + cv, zHi = beamTop - cv;
+          const along = (z: number, o: number, name: string) =>
+            sg.horiz ? rebar(sg.x1, cy + o, z, "x", sg.len, name, barD) : rebar(cx + o, sg.y1, z, "y", sg.len, name, barD);
+          for (const [z, tag] of [[zLo, "Inf"], [zHi, "Sup"]] as Array<[number, string]>) {
+            along(z, -off, `Ø${fdn.longDia === 4 ? "1/2" : "3/8"}" Viga cimentación ${tag} A ${si + 1} (NSR-10 E.2.2.1)`);
+            along(z, off, `Ø${fdn.longDia === 4 ? "1/2" : "3/8"}" Viga cimentación ${tag} B ${si + 1} (NSR-10 E.2.2.1)`);
+          }
+          // estribos cerrados cada 200 mm (No.2): 4 lados
+          const iw = bw - 2 * cv + 0.006, ih = bh - 2 * cv + 0.006;
+          for (let s = 0.10; s < sg.len - 0.05; s += fdn.stirrupSpacing) {
+            const px = sg.horiz ? sg.x1 + s : cx, py = sg.horiz ? cy : sg.y1 + s;
+            rebar(px - iw / 2, py - iw / 2, zLo, "x", iw, `Estribo No.2 Viga cimentación ${si + 1} s=${f(s)} inf`, stD);
+            rebar(px - iw / 2, py + iw / 2, zHi, "x", iw, `Estribo No.2 Viga cimentación ${si + 1} s=${f(s)} sup`, stD);
+            rebar(px - iw / 2, py - iw / 2, zLo, "y", iw, `Estribo No.2 Viga cimentación ${si + 1} s=${f(s)} O`, stD);
+            rebar(px + iw / 2, py - iw / 2, zLo, "y", iw, `Estribo No.2 Viga cimentación ${si + 1} s=${f(s)} E`, stD);
+          }
+        });
       }
     }
 

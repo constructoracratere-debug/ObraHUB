@@ -4,7 +4,7 @@
 import { execSync } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
-execSync("npx tsc lib/design/ifc.ts lib/design/schema.ts lib/design/materials.ts lib/design/materials3d.ts lib/design/symbols.ts lib/design/views.ts lib/design/knowledge.ts lib/design/validate.ts lib/design/geometry.ts --outDir .tmp-r3d --module commonjs --target es2020 --skipLibCheck --esModuleInterop", { stdio: "inherit" });
+execSync("npx tsc lib/design/ifc.ts lib/design/schema.ts lib/design/materials.ts lib/design/materials3d.ts lib/design/symbols.ts lib/design/views.ts lib/design/knowledge.ts lib/design/validate.ts lib/design/geometry.ts lib/design/plumbing.ts lib/design/electrical.ts lib/design/nsr10-check.ts --outDir .tmp-r3d --module commonjs --target es2020 --skipLibCheck --esModuleInterop", { stdio: "inherit" });
 const req = createRequire(import.meta.url);
 const { planToIfc } = req(path.join(process.cwd(), ".tmp-r3d", "ifc.js"));
 const { sanitizeFloorPlan } = req(path.join(process.cwd(), ".tmp-r3d", "schema.js"));
@@ -159,5 +159,41 @@ check(`columnas/vigas/muros dentro de la huella ${W}×${D}: ${outFoot.length} fu
 for (const r of outFoot.slice(0, 5)) console.log("   FUERA DE HUELLA:", r.type, fmt(r));
 
 api.CloseModel(mid);
+
+// ══ CONSTRUCTOR EXPERTO — verificador NSR-10 Título E sobre el IFC REAL ════
+// Cada regla inspecciona la GEOMETRÍA (no el texto). Se valida con
+// CIMENTACIÓN: la viga de cimentación y los pedestales sólo existen ahí.
+{
+  const { checkNsr10TituloE } = req(path.join(process.cwd(), ".tmp-r3d", "nsr10-check.js"));
+  const ifcF = planToIfc(plan, { includeFoundations: true });
+  const midF = api.OpenModel(new TextEncoder().encode(ifcF), { COORDINATE_TO_ORIGIN: false });
+  const boxesF = [];
+  api.StreamAllMeshes(midF, (mesh) => {
+    const g0 = mesh.geometries.get(0);
+    const geom = api.GetGeometry(midF, g0.geometryExpressID);
+    const verts = api.GetVertexArray(geom.GetVertexData(), geom.GetVertexDataSize());
+    const matrix = new THREE.Matrix4().fromArray(g0.flatTransformation);
+    const v = new THREE.Vector3();
+    const min = { x: 1e9, y: 1e9, z: 1e9 }, max = { x: -1e9, y: -1e9, z: -1e9 };
+    for (let k = 0; k < verts.length; k += 6) {
+      v.set(verts[k], verts[k + 1], verts[k + 2]).applyMatrix4(matrix);
+      min.x = Math.min(min.x, v.x); min.y = Math.min(min.y, v.y); min.z = Math.min(min.z, v.z);
+      max.x = Math.max(max.x, v.x); max.y = Math.max(max.y, v.y); max.z = Math.max(max.z, v.z);
+    }
+    let tId = 0, nm = "";
+    try { tId = api.GetLineType(midF, mesh.expressID); } catch {}
+    try { const n0 = api.GetLine(midF, mesh.expressID).Name; nm = String(n0?.value ?? n0 ?? ""); } catch {}
+    geom.delete?.();
+    boxesF.push({ id: mesh.expressID, type: tId, name: nm, min: [min.x, min.y, min.z], max: [max.x, max.y, max.z] });
+  });
+  api.CloseModel(midF);
+  const rep = checkNsr10TituloE(boxesF, plan.levels);
+  for (const f of rep.findings) {
+    console.log(`${f.ok ? "  ✓" : "  ✗"} NSR-10 ${f.rule.padEnd(9)} ${f.measured}`);
+    if (!f.ok) for (const o of f.offenders.slice(0, 3)) console.log(`       → ${o}`);
+  }
+  check(`NSR-10 Título E (constructor experto): ${rep.passed}/${rep.findings.length} reglas cumplen sobre el IFC real`, rep.ok);
+}
+
 console.log(`\n${pass} ✓ · ${fail} ✗`);
 process.exit(fail ? 1 : 0);

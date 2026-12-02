@@ -68,8 +68,26 @@ export function structureOf(plan: FloorPlan): StructureGeo {
   const rawXs = axes.filter((a) => a.orientation === "vertical").map((a) => a.at);
   const rawYs = axes.filter((a) => a.orientation === "horizontal").map((a) => a.at);
   // Sin retícula: dos ejes en los muros perimetrales (casa mínima 4 columnas).
-  const xs = clampAxes(rawXs.length ? rawXs : [te / 2, W - te / 2], colW / 2, W - colW / 2);
-  const ys = clampAxes(rawYs.length ? rawYs : [te / 2, D - te / 2], colD / 2, D - colD / 2);
+  // NSR-10 E.4.3.3: separación máxima entre columnas de amarre =
+  //   min(35·t, 1.5·h, 4.0 m)  (t = espesor del muro, h = altura libre).
+  // Si la retícula del LLM (o su ausencia) deja luces mayores, se SUBDIVIDE
+  // con ejes intermedios — antes una casa 12×9 sin retícula salía con 4
+  // columnas y luces de 9 m: ilegal.
+  const hLibre = plan.floorToFloor - 0.25; // menos el canto de la viga de amarre
+  const maxSpan = Math.min(35 * te, 1.5 * hLibre, 4.0);
+  const fillSpans = (vals: number[]): number[] => {
+    const out: number[] = [];
+    for (let i = 0; i < vals.length; i++) {
+      out.push(vals[i]);
+      if (i === vals.length - 1) break;
+      const gap = vals[i + 1] - vals[i];
+      const nAdd = Math.ceil(gap / maxSpan - 1e-9) - 1;
+      for (let k = 1; k <= nAdd; k++) out.push(Math.round((vals[i] + (gap * k) / (nAdd + 1)) * 100) / 100); // a cm
+    }
+    return out;
+  };
+  const xs = fillSpans(clampAxes(rawXs.length ? rawXs : [te / 2, W - te / 2], colW / 2, W - colW / 2));
+  const ys = fillSpans(clampAxes(rawYs.length ? rawYs : [te / 2, D - te / 2], colD / 2, D - colD / 2));
   const nodes: GeoNode[] = [];
   for (const x of xs) for (const y of ys) nodes.push({ x, y });
   return { kind, xs, ys, nodes, colW, colD, W, D, te };
