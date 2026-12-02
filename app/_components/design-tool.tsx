@@ -1023,7 +1023,7 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
             <div className="absolute left-2 top-2 z-10 flex items-center gap-0.5 rounded-lg border border-white/[0.08] bg-[#0a1120]/85 p-0.5 backdrop-blur">
               {([
                 ["planta", "📐 Planta"], ["corte", "✂️ Corte"], ["fachadas", "🏞️ Fachadas"],
-                ["lamina", "🗂️ Lámina"], ["pasaporte", "🌱 Pasaporte"], ["conocimiento", "📚 Conocimiento"],
+                ["lamina", "🗂️ Lámina"], ["pasaporte", "🌱 Pasaporte"],
                 // El 3D sólo tras Estructura: antes alucina cerramientos en
                 // voladizos (muros donde no hay columna).
                 ...(plan?.structure ? ([["split", "🧩 2D+3D"], ["three", "🌐 3D"]] as Array<["split" | "three", string]>) : []),
