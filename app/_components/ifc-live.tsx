@@ -915,6 +915,94 @@ export function IfcLive({
     barrier.position.set(px + 4.8, 1.05, pz);
     urbanGroup.add(portBody, portGlass, portRoof, portColFar, signWall, pergola, barrier);
 
+    // 2d. Paisajismo urbano (Landscaping colombiano: árboles nativos + Guayacanes amarillos
+    //     + farolas LED + bancas de parque — visible en Realista, 60 FPS con InstancedMesh).
+    if (view === "realista") {
+      const treeSpots: Array<{ x: number; z: number; scale: number; guayacan: boolean }> = [];
+      // Doble hilera arbolada sobre la avenida central
+      for (let y = 8; y < siteD - 8; y += 9.5) {
+        treeSpots.push({ x: siteW / 2 - 4.2, z: -y, scale: 0.95 + ((y * 7) % 3) * 0.12, guayacan: Math.round(y) % 2 === 0 });
+        treeSpots.push({ x: siteW / 2 + 4.2, z: -y, scale: 0.95 + ((y * 5) % 3) * 0.12, guayacan: Math.round(y) % 3 === 0 });
+      }
+      // Árboles en cada plazoleta circular vecinal
+      if (clusters?.length) {
+        for (const cl of clusters) {
+          for (let a = 0; a < 4; a++) {
+            const ang = (a * Math.PI) / 2 + 0.4;
+            const rr = Math.max(1.8, cl.plazaR - 1.4);
+            treeSpots.push({ x: cl.cx + Math.cos(ang) * rr, z: -(cl.cy + Math.sin(ang) * rr), scale: 0.9, guayacan: a === 0 });
+          }
+        }
+      }
+      // Árboles flanqueando la Portería y el Kiosko en Guadua
+      treeSpots.push({ x: px - 5.8, z: pz + 0.8, scale: 1.15, guayacan: true });
+      treeSpots.push({ x: px + 10.2, z: pz + 0.8, scale: 1.1, guayacan: false });
+
+      if (treeSpots.length > 0) {
+        const trunkGeo = new THREE.CylinderGeometry(0.14, 0.22, 2.2, 7);
+        const crownGeo = new THREE.DodecahedronGeometry(1.45, 1);
+        const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3d2e, roughness: 0.92 });
+        const greenMat = new THREE.MeshStandardMaterial({ color: 0x2d7a47, roughness: 0.85 });
+        const guayMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.78 });
+
+        const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeSpots.length);
+        const greenSpots = treeSpots.filter((t) => !t.guayacan);
+        const guaySpots = treeSpots.filter((t) => t.guayacan);
+        const greens = new THREE.InstancedMesh(crownGeo, greenMat, Math.max(1, greenSpots.length));
+        const guays = new THREE.InstancedMesh(crownGeo, guayMat, Math.max(1, guaySpots.length));
+        const dummy = new THREE.Object3D();
+
+        treeSpots.forEach((t, i) => {
+          dummy.position.set(t.x, 1.1 * t.scale, t.z);
+          dummy.scale.setScalar(t.scale);
+          dummy.updateMatrix();
+          trunks.setMatrixAt(i, dummy.matrix);
+        });
+        greenSpots.forEach((t, i) => {
+          dummy.position.set(t.x, 2.8 * t.scale, t.z);
+          dummy.scale.set(t.scale, t.scale * 0.85, t.scale);
+          dummy.updateMatrix();
+          greens.setMatrixAt(i, dummy.matrix);
+        });
+        guaySpots.forEach((t, i) => {
+          dummy.position.set(t.x, 2.85 * t.scale, t.z);
+          dummy.scale.set(t.scale * 1.05, t.scale * 0.85, t.scale * 1.05);
+          dummy.updateMatrix();
+          guays.setMatrixAt(i, dummy.matrix);
+        });
+        trunks.instanceMatrix.needsUpdate = true;
+        greens.instanceMatrix.needsUpdate = true;
+        guays.instanceMatrix.needsUpdate = true;
+        urbanGroup.add(trunks);
+        if (greenSpots.length) urbanGroup.add(greens);
+        if (guaySpots.length) urbanGroup.add(guays);
+      }
+
+      // Luminarias / Farolas LED sobre la avenida central
+      const poleGeo = new THREE.CylinderGeometry(0.06, 0.08, 3.6, 6);
+      const lampGeo = new THREE.SphereGeometry(0.18, 8, 8);
+      const lampMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfde047, emissiveIntensity: 0.9 });
+      for (let y = 10; y < siteD - 6; y += 14) {
+        for (const sx of [-3.4, 3.4]) {
+          const pole = new THREE.Mesh(poleGeo, pSteelMat);
+          pole.position.set(siteW / 2 + sx, 1.8, -y);
+          const lamp = new THREE.Mesh(lampGeo, lampMat);
+          lamp.position.set(siteW / 2 + sx, 3.65, -y);
+          urbanGroup.add(pole, lamp);
+        }
+      }
+
+      // Bancas de parque en madera alrededor del Kiosko en Guadua
+      const benchGeo = new THREE.BoxGeometry(1.8, 0.45, 0.55);
+      for (let b = 0; b < 4; b++) {
+        const ang = (b * Math.PI) / 2 + Math.PI / 4;
+        const bench = new THREE.Mesh(benchGeo, pWoodMat);
+        bench.position.set(kioskoPad.cx + Math.cos(ang) * (kioskoPad.r + 1.4), 0.23, -(kioskoPad.cy + Math.sin(ang) * (kioskoPad.r + 1.4)));
+        bench.rotation.y = -ang + Math.PI / 2;
+        urbanGroup.add(bench);
+      }
+    }
+
     // 3. REAL DEAL a 60 FPS con THREE.InstancedMesh:
     //    Cada malla visible del modelo IFC real (Estructura, Armadura con flejes/traslapos,
     //    Hidrosanitarias, Eléctricas, Cerramiento o Realista) se instancia en GPU en las N
