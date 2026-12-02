@@ -23,6 +23,37 @@ import { takeoff, type TakeoffLine } from "../passport/takeoff";
 
 export const STI_THRESHOLD_M2 = 2000;
 export const DEFAULT_TARGET_M2 = 1900;
+export const MAX_UNIT_AREA_M2 = 180;
+export const MAX_UNIT_LEVELS = 2;
+
+export type UrbanLayoutKind = "calle_central" | "cluster_plaza" | "pareadas";
+
+export type PlacedUnit = {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  d: number;
+  rotDeg: number;
+};
+
+export type MiniUrbanizacion = {
+  layout: UrbanLayoutKind;
+  layoutLabel: string;
+  unitAreaM2: number;
+  unitValid: boolean;
+  unitRuleNote: string;
+  units: PlacedUnit[];
+  totalBuiltM2: number;
+  exemptFromSTI: boolean;
+  siteW: number;
+  siteD: number;
+  siteAreaM2: number;
+  roadAreaM2: number;
+  greenAreaM2: number;
+  greenPct: number;
+  summary: MassHousingSummary;
+};
 
 export type MassPhase = {
   step: number;
@@ -108,5 +139,112 @@ export function buildMassHousingPlan(plan: FloorPlan, targetTotalM2 = DEFAULT_TA
     totalDurationDays,
     unitTakeoff,
     massTakeoff,
+  };
+}
+
+/**
+ * 🏙️ Implantación urbana de Mini-Urbanización (≤ 1,900 m² · unidades ≤ 180 m² y ≤ 2 pisos).
+ * Genera 3 distribuciones reales ("pequeña ciudad") con vías, retiros y zona verde.
+ */
+export function buildMiniUrbanizacion(
+  plan: FloorPlan,
+  layout: UrbanLayoutKind = "calle_central",
+  targetTotalM2 = DEFAULT_TARGET_M2,
+): MiniUrbanizacion {
+  const summary = buildMassHousingPlan(plan, targetTotalM2);
+  const unitValid = summary.unitAreaM2 <= MAX_UNIT_AREA_M2 && summary.levels <= MAX_UNIT_LEVELS;
+  const unitRuleNote = unitValid
+    ? `✓ Unidad independiente ${summary.unitAreaM2} m² (≤ ${MAX_UNIT_AREA_M2} m²) · ${summary.levels} piso(s) (≤ ${MAX_UNIT_LEVELS}) — NSR-10 Título E.`
+    : `⚠️ Unidad excede límite de mini-urbanización (máx. ${MAX_UNIT_AREA_M2} m² y ${MAX_UNIT_LEVELS} pisos).`;
+
+  const uw = plan.outline.width;
+  const ud = plan.outline.depth;
+  const n = summary.recommendedUnits;
+  const units: PlacedUnit[] = [];
+  const roadW = 6.0; // vía interna + andenes
+  const setback = 2.0; // retiro entre casas independientes
+  let siteW = 0, siteD = 0, roadAreaM2 = 0, greenAreaM2 = 0;
+
+  if (layout === "calle_central") {
+    const perRow = Math.ceil(n / 2);
+    for (let i = 0; i < n; i++) {
+      const row = i < perRow ? 0 : 1;
+      const col = i < perRow ? i : i - perRow;
+      units.push({
+        id: `C-${String(i + 1).padStart(2, "0")}`,
+        x: r2(setback + col * (uw + setback)),
+        y: r2(row === 0 ? setback : setback + ud + roadW),
+        w: uw,
+        d: ud,
+        rotDeg: row === 0 ? 0 : 180,
+      });
+    }
+    siteW = r2(setback + perRow * (uw + setback));
+    siteD = r2(setback * 2 + ud * 2 + roadW);
+    roadAreaM2 = r2(siteW * roadW);
+    greenAreaM2 = r2(Math.max(0, siteW * siteD - roadAreaM2 - n * uw * ud) * 0.5);
+  } else if (layout === "cluster_plaza") {
+    // Casas rodeando una plaza verde central de 12×10 m
+    const plazaW = 12, plazaD = 10;
+    const topN = Math.ceil(n / 2);
+    const botN = n - topN;
+    for (let i = 0; i < topN; i++) {
+      units.push({ id: `C-${String(i + 1).padStart(2, "0")}`, x: r2(setback + i * (uw + setback)), y: r2(setback + ud + plazaD + roadW), w: uw, d: ud, rotDeg: 180 });
+    }
+    for (let i = 0; i < botN; i++) {
+      units.push({ id: `C-${String(topN + i + 1).padStart(2, "0")}`, x: r2(setback + i * (uw + setback)), y: setback, w: uw, d: ud, rotDeg: 0 });
+    }
+    siteW = r2(Math.max(plazaW + 2 * setback, setback + topN * (uw + setback)));
+    siteD = r2(setback * 2 + ud * 2 + plazaD + roadW);
+    roadAreaM2 = r2(siteW * roadW);
+    greenAreaM2 = r2(plazaW * plazaD + Math.max(0, siteW * siteD - roadAreaM2 - plazaW * plazaD - n * uw * ud) * 0.35);
+  } else {
+    // Manzanas pareadas (bloques de 2 casas adosadas con retiro de 3 m entre bloques)
+    const pairs = Math.ceil(n / 2);
+    const pairsPerRow = Math.ceil(pairs / 2);
+    for (let i = 0; i < n; i++) {
+      const pairIdx = Math.floor(i / 2);
+      const sideInPair = i % 2;
+      const row = pairIdx < pairsPerRow ? 0 : 1;
+      const col = pairIdx < pairsPerRow ? pairIdx : pairIdx - pairsPerRow;
+      units.push({
+        id: `C-${String(i + 1).padStart(2, "0")}`,
+        x: r2(setback + col * (uw * 2 + 3.0) + sideInPair * uw),
+        y: r2(row === 0 ? setback : setback + ud + roadW),
+        w: uw,
+        d: ud,
+        rotDeg: row === 0 ? 0 : 180,
+      });
+    }
+    siteW = r2(setback + pairsPerRow * (uw * 2 + 3.0));
+    siteD = r2(setback * 2 + ud * 2 + roadW);
+    roadAreaM2 = r2(siteW * roadW);
+    greenAreaM2 = r2(Math.max(0, siteW * siteD - roadAreaM2 - n * uw * ud) * 0.55);
+  }
+
+  const siteAreaM2 = r2(siteW * siteD);
+  const greenPct = siteAreaM2 > 0 ? r2((greenAreaM2 / siteAreaM2) * 100) : 0;
+  const LABELS: Record<UrbanLayoutKind, string> = {
+    calle_central: "Calle central (Bulevar 2 filas)",
+    cluster_plaza: "Clúster con plaza verde central",
+    pareadas: "Manzanas pareadas (Duplex eficientes)",
+  };
+
+  return {
+    layout,
+    layoutLabel: LABELS[layout],
+    unitAreaM2: summary.unitAreaM2,
+    unitValid,
+    unitRuleNote,
+    units,
+    totalBuiltM2: summary.totalBuiltM2,
+    exemptFromSTI: summary.exemptFromSTI,
+    siteW,
+    siteD,
+    siteAreaM2,
+    roadAreaM2,
+    greenAreaM2,
+    greenPct,
+    summary,
   };
 }
