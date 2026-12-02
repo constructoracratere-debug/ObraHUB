@@ -75,6 +75,7 @@ export function IfcLive({
   urbanization?: MiniUrbanizacion | null;
 }) {
   const [showUrban, setShowUrban] = useState(true);
+  const [nightMode, setNightMode] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -1001,6 +1002,19 @@ export function IfcLive({
         bench.rotation.y = -ang + Math.PI / 2;
         urbanGroup.add(bench);
       }
+      // Luces nocturnas cálidas (PointLight 2700K) en Portería, Kiosko y avenida cuando nightMode=true
+      if (nightMode) {
+        const portLight = new THREE.PointLight(0xffcf77, 18, 22, 1.5);
+        portLight.position.set(px + 3.4, 2.85, pz);
+        const kioskoLight = new THREE.PointLight(0xffd27d, 22, 26, 1.5);
+        kioskoLight.position.set(kioskoPad.cx, 3.2, -kioskoPad.cy);
+        urbanGroup.add(portLight, kioskoLight);
+        for (let y = 14; y < siteD - 10; y += 22) {
+          const aveLight = new THREE.PointLight(0xffd27d, 12, 18, 1.6);
+          aveLight.position.set(siteW / 2, 3.6, -y);
+          urbanGroup.add(aveLight);
+        }
+      }
     }
 
     // 3. REAL DEAL a 60 FPS con THREE.InstancedMesh:
@@ -1057,29 +1071,73 @@ export function IfcLive({
     scene.add(urbanGroup);
     (sceneRef as any).urbanGroup = urbanGroup;
     frameTarget(urbanGroup, 0.92);
-  }, [urbanization, showUrban, status, view]);
+  }, [urbanization, showUrban, status, view, nightMode]);
+
+  // 🌙 Modo Noche / ☀️ Modo Día: ajusta cielo, luz solar/luna y apliques cálidos en Casa Tipo 1:1
+  useEffect(() => {
+    const scene = sceneRef.current;
+    const sun: THREE.DirectionalLight | undefined = (sceneRef as any).sun;
+    if (!scene || status !== "ok") return;
+
+    const prevNight: THREE.Group | undefined = (sceneRef as any).nightLights;
+    if (prevNight) {
+      scene.remove(prevNight);
+      (sceneRef as any).nightLights = undefined;
+    }
+
+    if (nightMode) {
+      scene.background = new THREE.Color(0x040712);
+      if (sun) { sun.color.setHex(0x64748b); sun.intensity = 0.25; }
+      const ng = new THREE.Group();
+      const W = plan.outline.width;
+      const D = plan.outline.depth;
+      const fft = plan.floorToFloor || 2.8;
+      // Luz interior cálida que sale por ventanales y lucernario + aplique bajo voladizo de acceso
+      const indoor = new THREE.PointLight(0xffcc77, 14, 16, 1.4);
+      indoor.position.set(W / 2, fft * 0.65, -D / 2);
+      const canopyLed = new THREE.PointLight(0xffe0a3, 10, 10, 1.6);
+      canopyLed.position.set(W / 2, fft - 0.3, 0.35);
+      ng.add(indoor, canopyLed);
+      scene.add(ng);
+      (sceneRef as any).nightLights = ng;
+    } else {
+      scene.background = new THREE.Color(0x09101f);
+      if (sun) { sun.color.setHex(0xffffff); sun.intensity = 1.4; }
+    }
+  }, [nightMode, status, plan]);
 
   return (
     <div ref={containerRef} className="absolute inset-0" onDoubleClick={() => { revRef.current = ""; setStatus("loading"); setTimeout(() => setReady2(r => !r), 50); }}>
       <canvas ref={canvasRef} className="h-full w-full" />
-      {urbanization && urbanization.units.length > 1 && (
-        <div className="absolute left-3 top-14 z-30 flex items-center gap-1 rounded-xl bg-[#070d1a]/90 p-1 ring-1 ring-emerald-500/35 backdrop-blur">
-          <button
-            type="button"
-            onClick={() => setShowUrban(true)}
-            className={`rounded-lg px-2.5 py-1 text-[10px] font-semibold transition ${showUrban ? "bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/50" : "text-slate-400 hover:text-white"}`}
-          >
-            🏘️ Urbanización ({urbanization.units.length} casas)
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowUrban(false)}
-            className={`rounded-lg px-2.5 py-1 text-[10px] font-semibold transition ${!showUrban ? "bg-sky-500/25 text-sky-200 ring-1 ring-sky-400/50" : "text-slate-400 hover:text-white"}`}
-          >
-            🏠 Casa Tipo (1:1)
-          </button>
-        </div>
-      )}
+      <div className="absolute left-3 top-14 z-30 flex items-center gap-1 rounded-xl bg-[#070d1a]/90 p-1 ring-1 ring-emerald-500/35 backdrop-blur">
+        {urbanization && urbanization.units.length > 1 && (
+          <>
+            <button
+              type="button"
+              onClick={() => setShowUrban(true)}
+              className={`rounded-lg px-2.5 py-1 text-[10px] font-semibold transition ${showUrban ? "bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/50" : "text-slate-400 hover:text-white"}`}
+            >
+              🏘️ Urbanización ({urbanization.units.length} casas)
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowUrban(false)}
+              className={`rounded-lg px-2.5 py-1 text-[10px] font-semibold transition ${!showUrban ? "bg-sky-500/25 text-sky-200 ring-1 ring-sky-400/50" : "text-slate-400 hover:text-white"}`}
+            >
+              🏠 Casa Tipo (1:1)
+            </button>
+            <span className="mx-0.5 h-3 w-px bg-white/15" />
+          </>
+        )}
+        <button
+          type="button"
+          onClick={() => setNightMode((n) => !n)}
+          title="Alternar iluminación arquitectónica Día / Noche (farolas LED, voladizo y luz interior cálida)"
+          className={`rounded-lg px-2 py-1 text-[10px] font-semibold transition ${nightMode ? "bg-amber-400/25 text-amber-200 ring-1 ring-amber-400/50" : "text-slate-300 hover:text-white"}`}
+        >
+          {nightMode ? "🌙 Noche" : "☀️ Día"}
+        </button>
+      </div>
       {status !== "ok" && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <p className="rounded-lg bg-[#070d1a]/85 px-3 py-2 text-[11px] text-slate-400">
