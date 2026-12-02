@@ -139,10 +139,46 @@ export function PassportTool({ onOpenDesign, projectSlug }: { onOpenDesign: () =
             <span className="text-slate-400">🏠 Área: <strong className="text-white">{Math.round(plan.outline.width * plan.outline.depth * plan.levels)} m²</strong></span>
             <span className="text-slate-400">📁 Capítulos: <strong className="text-white">{budget.capitulos.length}</strong></span>
             <span className="text-slate-400">🔢 Ítems: <strong className="text-white">{budget.capitulos.reduce((s, c) => s + c.items.length, 0)}</strong></span>
-            <span className="ml-auto rounded-full bg-amber-500/15 px-2.5 py-1 text-[10px] font-semibold text-amber-200 ring-1 ring-amber-400/30" title={(budget.sinPrecio ?? []).map((x) => `${x.material} (${x.qty} ${x.unit})`).join(" · ") || "Todos los materiales tienen precio"}>
-              ⚠ {unpriced} materiales sin precio — NO están en el total
-            </span>
+            {unpriced > 0 && (
+              <span className="ml-auto rounded-full bg-amber-500/15 px-2.5 py-1 text-[10px] font-semibold text-amber-200 ring-1 ring-amber-400/30" title={(budget.sinPrecio ?? []).map((x) => `${x.material} (${x.qty} ${x.unit})`).join(" · ")}>
+                ⚠ {unpriced} sin precio
+              </span>
+            )}
           </div>
+          {/* Barra apilada visual: dónde se va cada peso de la obra */}
+          {direct > 0 && budget.capitulos.length > 0 && (
+            <div className="mt-4 space-y-2 border-t border-white/[0.08] pt-3.5">
+              <div className="flex h-3 w-full overflow-hidden rounded-full bg-white/[0.06] ring-1 ring-white/10">
+                {budget.capitulos.map((c, ci) => {
+                  const sub = c.items.reduce((x, i) => x + i.costoDirecto * i.cantidad, 0);
+                  const pct = (sub / direct) * 100;
+                  const colors = ["bg-emerald-400", "bg-sky-400", "bg-amber-400", "bg-rose-400", "bg-violet-400", "bg-cyan-400", "bg-orange-400"];
+                  return (
+                    <div
+                      key={c.nombre}
+                      style={{ width: `${Math.max(1.5, pct)}%` }}
+                      className={`${colors[ci % colors.length]} transition-all`}
+                      title={`${c.nombre}: ${cop(sub)} (${pct.toFixed(1)}%)`}
+                    />
+                  );
+                })}
+              </div>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-[10.5px]">
+                {budget.capitulos.map((c, ci) => {
+                  const sub = c.items.reduce((x, i) => x + i.costoDirecto * i.cantidad, 0);
+                  const pct = (sub / direct) * 100;
+                  const dots = ["bg-emerald-400", "bg-sky-400", "bg-amber-400", "bg-rose-400", "bg-violet-400", "bg-cyan-400", "bg-orange-400"];
+                  return (
+                    <span key={c.nombre} className="inline-flex items-center gap-1.5 text-slate-300">
+                      <span className={`h-2 w-2 rounded-full ${dots[ci % dots.length]}`} />
+                      <span className="font-medium text-white">{c.nombre}</span>
+                      <span className="text-slate-400">{pct.toFixed(0)}%</span>
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
