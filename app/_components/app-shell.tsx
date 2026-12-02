@@ -3169,7 +3169,7 @@ en Latinoamérica
               ) : activeTool === "kit" ? (
                 <KitTool projectSlug={activeProjectSlug ?? undefined} onNavigate={(t) => setActiveTool(t as ToolId)} />
               ) : activeTool === "estructural" ? (
-                <StructuralTool onOpenDesign={() => setActiveTool("diseno")} />
+                <StructuralTool projectSlug={activeProjectSlug ?? undefined} onOpenDesign={() => setActiveTool("diseno")} />
               ) : activeTool === "mantenimiento" ? (
                 <MaintenanceTool projectSlug={activeProjectSlug ?? "proyecto"} projectName={activeProject?.name ?? ""} />
               ) : activeTool === "seguimiento" ? (
