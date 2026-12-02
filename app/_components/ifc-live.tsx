@@ -1275,6 +1275,38 @@ export function IfcLive({
           sp.position.set(ft.at[0], zOff + ft.at[2], -ft.at[1]);
           g.add(sp);
         }
+        // Equipos sanitarios y de cocina reconocibles en cerámica blanca (sanitario, lavamanos, ducha, lavaplatos, lavadero)
+        const mCer = new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0x334155, emissiveIntensity: 0.25, roughness: 0.22 });
+        const mSteelFx = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.3, metalness: 0.75 });
+        for (const pt of (plan.hydro?.points ?? []).filter((p) => p.level === lvl)) {
+          const fx = pt.x, fz = -pt.y;
+          if (pt.kind === "sanitario") {
+            const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.15, 0.40, 12), mCer);
+            bowl.position.set(fx, zOff + 0.20, fz);
+            const tank = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.42, 0.18), mCer);
+            tank.position.set(fx, zOff + 0.52, fz - 0.16);
+            g.add(bowl, tank);
+          } else if (pt.kind === "lavamanos") {
+            const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.10, 0.78, 10), mCer);
+            ped.position.set(fx, zOff + 0.39, fz);
+            const basin = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.14, 0.42), mCer);
+            basin.position.set(fx, zOff + 0.82, fz);
+            g.add(ped, basin);
+          } else if (pt.kind === "ducha") {
+            const tray = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.08, 0.85), mCer);
+            tray.position.set(fx, zOff + 0.04, fz);
+            const head = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.04, 0.08, 10), mSteelFx);
+            head.position.set(fx, zOff + 2.05, fz);
+            g.add(tray, head);
+          } else {
+            // Lavaplatos / Lavadero
+            const counter = new THREE.Mesh(new THREE.BoxGeometry(0.80, 0.85, 0.55), mCer);
+            counter.position.set(fx, zOff + 0.425, fz);
+            const sink = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.06, 0.40), mSteelFx);
+            sink.position.set(fx, zOff + 0.86, fz);
+            g.add(counter, sink);
+          }
+        }
       }
     } else if (view === "electrico") {
       const mPhase = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 0.55, roughness: 0.3 });

@@ -1266,15 +1266,19 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
     // Puertas YA snapeadas (doorsN): hoja y opening comparten coordenadas.
     for (const d of doorsN.filter((x) => x.level === lvl)) {
       const alongD = d.axis === "y";
-      const s3 = solidBox(d.x, d.y, 0, alongD ? 0.06 : Math.max(d.width - 0.04, 0.3), alongD ? Math.max(d.width - 0.04, 0.3) : 0.06, 2.1, "x");
+      // Altura total piso→cara inferior de viga de amarre (hoja 2.10m + montante fijo superior sin dintel)
+      const doorH = Math.max(2.1, fft - 0.25);
+      const montanteH = Math.max(0, doorH - 2.1);
+      const s3 = solidBox(d.x, d.y, 0, alongD ? 0.06 : Math.max(d.width - 0.04, 0.3), alongD ? Math.max(d.width - 0.04, 0.3) : 0.06, doorH, "x");
       styled(s3, MATERIALS.hojaPuerta);
       const pr3 = shapeRep(s3, `DR${d.x},${d.y},${z0}`);
       const host3 = openingRegistry.find((o) => o.kind === "door" && o.along === (alongD ? "y" : "x") && Math.abs(o.at - (alongD ? d.y : d.x)) < 0.05 && Math.abs(o.w - d.width) < 0.02);
       const pl3 = ent(`DRPL:${d.x},${d.y},${z0}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${host3 ? host3.openingPl : storeyPlace},#${axisZ});`);
       const dr = id();
-      lines.push(`#${dr}= IFCDOOR('${guid(`DR${d.x},${d.y},${lvl}`)}',#${owner},'Puerta ${esc(d.from)}→${esc(d.to)} ${f(d.width)}m madera',$,$,#${pl3},#${pr3},$,2.1,${f(d.width)},.DOOR.,.SINGLE_SWING_LEFT.,$);`);
+      const doorDesc = montanteH > 0.05 ? `hoja 2.10m + montante ${f(montanteH)}m hasta viga` : `h=${f(doorH)}m`;
+      lines.push(`#${dr}= IFCDOOR('${guid(`DR${d.x},${d.y},${lvl}`)}',#${owner},'Puerta ${esc(d.from)}→${esc(d.to)} ${f(d.width)}×${f(doorH)}m (${doorDesc})',$,$,#${pl3},#${pr3},$,${f(doorH)},${f(d.width)},.DOOR.,.SINGLE_SWING_LEFT.,$);`);
       relAssoc(dr, material(MATERIALS.hojaPuerta), `DRM${d.x},${d.y},${lvl}`);
-      qto(dr, [["L", "Ancho", d.width], ["L", "Alto", 2.1], ["A", "Área vano", d.width * 2.1]], `Q5DR:${d.x},${d.y},${lvl}`);
+      qto(dr, [["L", "Ancho", d.width], ["L", "Alto total (con montante)", doorH], ["A", "Área vano", d.width * doorH]], `Q5DR:${d.x},${d.y},${lvl}`);
       fillOpening("door", alongD ? "y" : "x", alongD ? d.y : d.x, d.width, 0, dr, `DR${d.x},${d.y},${z0}`);
       products.push(dr);
     }

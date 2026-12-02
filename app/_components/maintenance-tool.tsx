@@ -121,28 +121,79 @@ function addMonthsIso(baseIso: string, months: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+type ClaimStatus = "abierta" | "en_proceso" | "resuelta";
+type ClaimRecord = {
+  id: string;
+  date: string;
+  area: string;
+  category: "Estructura" | "Humedad / Cubierta" | "Hidrosanitario" | "Eléctrico" | "Acabados";
+  description: string;
+  responsible: string;
+  status: ClaimStatus;
+  closedDate?: string;
+};
+
 export function MaintenanceTool({ projectSlug, projectName }: { projectSlug: string; projectName: string }) {
   const storageKey = `obrahub-7d-${projectSlug}`;
   const [deliveryDate, setDeliveryDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
   const [doneMap, setDoneMap] = useState<Record<string, string>>({});
+  const [claims, setClaims] = useState<ClaimRecord[]>([]);
   const [catFilter, setCatFilter] = useState<string>("Todas");
+  const [newArea, setNewArea] = useState("");
+  const [newCat, setNewCat] = useState<ClaimRecord["category"]>("Acabados");
+  const [newDesc, setNewDesc] = useState("");
+  const [newResp, setNewResp] = useState("Constructora / Garantía");
 
   useEffect(() => {
+    setDoneMap({});
+    setClaims([]);
     try {
       const raw = localStorage.getItem(storageKey);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed.deliveryDate) setDeliveryDate(parsed.deliveryDate);
         if (parsed.doneMap) setDoneMap(parsed.doneMap);
+        if (Array.isArray(parsed.claims)) setClaims(parsed.claims);
       }
     } catch { /* ignore */ }
   }, [storageKey]);
 
-  const persist = (nextDate: string, nextDone: Record<string, string>) => {
+  const persist = (nextDate: string, nextDone: Record<string, string>, nextClaims: ClaimRecord[] = claims) => {
     setDeliveryDate(nextDate);
     setDoneMap(nextDone);
-    try { localStorage.setItem(storageKey, JSON.stringify({ deliveryDate: nextDate, doneMap: nextDone })); } catch { /* ignore */ }
+    setClaims(nextClaims);
+    try { localStorage.setItem(storageKey, JSON.stringify({ deliveryDate: nextDate, doneMap: nextDone, claims: nextClaims })); } catch { /* ignore */ }
   };
+
+  const addClaim = () => {
+    if (!newArea.trim() || !newDesc.trim()) return;
+    const item: ClaimRecord = {
+      id: `REC-${String(claims.length + 1).padStart(3, "0")}`,
+      date: new Date().toISOString().slice(0, 10),
+      area: newArea.trim(),
+      category: newCat,
+      description: newDesc.trim(),
+      responsible: newResp.trim() || "Constructora",
+      status: "abierta",
+    };
+    persist(deliveryDate, doneMap, [item, ...claims]);
+    setNewArea("");
+    setNewDesc("");
+  };
+
+  const cycleClaimStatus = (id: string) => {
+    const order: ClaimStatus[] = ["abierta", "en_proceso", "resuelta"];
+    const today = new Date().toISOString().slice(0, 10);
+    const next = claims.map((c) => {
+      if (c.id !== id) return c;
+      const st = order[(order.indexOf(c.status) + 1) % order.length];
+      return { ...c, status: st, closedDate: st === "resuelta" ? today : undefined };
+    });
+    persist(deliveryDate, doneMap, next);
+  };
+
+  const warranty1Yr = addMonthsIso(deliveryDate, 12);
+  const warranty10Yr = addMonthsIso(deliveryDate, 120);
 
   const categories = useMemo(() => ["Todas", ...Array.from(new Set(DEFAULT_MANUAL.map((i) => i.category)))], []);
   const items = useMemo(
@@ -262,6 +313,88 @@ export function MaintenanceTool({ projectSlug, projectName }: { projectSlug: str
               </div>
             );
           })}
+        </div>
+
+        {/* 🛡️ Garantías Legales + Bitácora de Reclamaciones Postventa (Ley 1480 / Ley 1796) */}
+        <div className="mt-8 rounded-2xl border border-amber-400/25 bg-amber-500/[0.04] p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-amber-300">🛡️ Garantías Legales & Reclamaciones Postventa</p>
+              <p className="mt-0.5 text-xs text-slate-400">Seguimiento organizado para propietarios y constructora (Ley 1480 · Ley 1796).</p>
+            </div>
+            <div className="flex flex-wrap gap-2 text-[11px]">
+              <span className="rounded-lg bg-emerald-500/15 px-2.5 py-1 text-emerald-200 ring-1 ring-emerald-400/30">
+                Acabados / MEP (1 año): hasta <strong className="font-mono">{warranty1Yr}</strong>
+              </span>
+              <span className="rounded-lg bg-sky-500/15 px-2.5 py-1 text-sky-200 ring-1 ring-sky-400/30">
+                Estabilidad Estructural (10 años): hasta <strong className="font-mono">{warranty10Yr}</strong>
+              </span>
+            </div>
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-4">
+            <input
+              value={newArea}
+              onChange={(e) => setNewArea(e.target.value)}
+              placeholder="Espacio / Equipo (ej. Baño P1, Cubierta)"
+              className="rounded-lg border border-white/10 bg-[#070d1a] px-3 py-2 text-xs text-white placeholder:text-slate-500"
+            />
+            <select
+              value={newCat}
+              onChange={(e) => setNewCat(e.target.value as ClaimRecord["category"])}
+              className="rounded-lg border border-white/10 bg-[#070d1a] px-3 py-2 text-xs text-white"
+            >
+              {(["Acabados", "Hidrosanitario", "Eléctrico", "Humedad / Cubierta", "Estructura"] as const).map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+            <input
+              value={newDesc}
+              onChange={(e) => setNewDesc(e.target.value)}
+              placeholder="Descripción del hallazgo o reclamación…"
+              className="rounded-lg border border-white/10 bg-[#070d1a] px-3 py-2 text-xs text-white placeholder:text-slate-500"
+            />
+            <button
+              type="button"
+              onClick={addClaim}
+              className="rounded-lg bg-amber-500/25 px-3 py-2 text-xs font-semibold text-amber-100 ring-1 ring-amber-400/40 transition hover:bg-amber-500/35"
+            >
+              + Registrar reclamación
+            </button>
+          </div>
+
+          {claims.length === 0 ? (
+            <p className="mt-4 text-center text-xs text-slate-500">Sin reclamaciones registradas para este proyecto.</p>
+          ) : (
+            <div className="mt-4 space-y-2">
+              {claims.map((c) => (
+                <div key={c.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#070d1a]/70 px-3.5 py-2.5 text-xs">
+                  <div className="min-w-0 flex-1">
+                    <span className="font-mono text-[10px] font-bold text-amber-300">{c.id}</span>
+                    <span className="mx-1.5 text-slate-600">·</span>
+                    <strong className="text-white">{c.area}</strong>
+                    <span className="ml-2 rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-slate-300">{c.category}</span>
+                    <p className="mt-0.5 text-slate-300">{c.description}</p>
+                    <p className="mt-0.5 text-[10px] text-slate-500">Reportado: {c.date} · Resp: {c.responsible}{c.closedDate ? ` · Cerrado: ${c.closedDate}` : ""}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => cycleClaimStatus(c.id)}
+                    title="Clic para cambiar estado: Abierta → En proceso → Resuelta"
+                    className={`rounded-lg px-2.5 py-1 text-[10.5px] font-semibold ring-1 transition ${
+                      c.status === "resuelta"
+                        ? "bg-emerald-500/20 text-emerald-200 ring-emerald-400/40"
+                        : c.status === "en_proceso"
+                          ? "bg-amber-500/20 text-amber-200 ring-amber-400/40"
+                          : "bg-rose-500/20 text-rose-200 ring-rose-400/40"
+                    }`}
+                  >
+                    {c.status === "resuelta" ? "✓ Resuelta" : c.status === "en_proceso" ? "🔧 En proceso" : "● Abierta"}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>
