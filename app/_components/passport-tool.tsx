@@ -20,6 +20,8 @@ export function PassportTool({ onOpenDesign, projectSlug }: { onOpenDesign: () =
     // 1) El kit del proyecto es la fuente oficial (publicada por Diseño).
     // 2) Fallback: último plano local del navegador.
     (async () => {
+      setPlan(null);
+      setReady(false);
       if (projectSlug) {
         try {
           const r = await fetch(`/api/projects/${encodeURIComponent(projectSlug)}/kit`);
@@ -28,7 +30,17 @@ export function PassportTool({ onOpenDesign, projectSlug }: { onOpenDesign: () =
             const kitPlan = kd?.kit?.plan;
             if (kitPlan) { setPlan(sanitizeFloorPlan(kitPlan)); setReady(true); return; }
           }
-        } catch { /* seguimos al fallback */ }
+        } catch { /* seguimos al caché local del MISMO proyecto */ }
+        try {
+          const rawSess = localStorage.getItem(`obrahub-design-v1-${projectSlug}`);
+          if (rawSess) {
+            const parsed = JSON.parse(rawSess);
+            const p = parsed?.plan ?? parsed;
+            if (p?.outline && p?.rooms) { setPlan(sanitizeFloorPlan(p)); setReady(true); return; }
+          }
+        } catch { /* sin plano en este proyecto */ }
+        setReady(true);
+        return;
       }
       try {
         const raw = localStorage.getItem("obrahub-last-plan");

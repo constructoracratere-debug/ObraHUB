@@ -75,7 +75,7 @@ function driftCheck(plan: FloorPlan, spans: number[], wLineal: number) {
   return fr.disp.map((d, i) => ({ nivel: i + 1, delta_mm: Math.abs(d[1]) * 1000, limit_mm: limit * 1000, ok: Math.abs(d[1]) < limit }));
 }
 
-export function StructuralTool({ onOpenDesign }: { onOpenDesign: () => void }) {
+export function StructuralTool({ projectSlug, onOpenDesign }: { projectSlug?: string; onOpenDesign: () => void }) {
   const [plan, setPlan] = useState<FloorPlan | null>(null);
   const [ready, setReady] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
@@ -84,21 +84,40 @@ export function StructuralTool({ onOpenDesign }: { onOpenDesign: () => void }) {
   const [colH, setColH] = useState(30); // cm
   const [fcPsi, setFcPsi] = useState(3000); // resistencia del concreto
 
-  // ── CONEXIÓN: leer el plan del diseño arquitectónico (sesión en la nube) ──
+  // ── CONEXIÓN: leer el plan EXCLUSIVAMENTE del proyecto activo (cero fuga entre proyectos) ──
   const loadPlan = useCallback(async () => {
+    setPlan(null);
+    setReady(false);
     try {
+      if (projectSlug) {
+        const rawSess = localStorage.getItem(`obrahub-design-v1-${projectSlug}`);
+        if (rawSess) {
+          const parsed = JSON.parse(rawSess);
+          const p = parsed?.plan ?? parsed;
+          if (p?.outline && p?.rooms) { setPlan(sanitizeFloorPlan(p)); setReady(true); return; }
+        }
+        setReady(true);
+        return;
+      }
       const raw = localStorage.getItem("obrahub-last-plan");
       if (raw) { setPlan(sanitizeFloorPlan(JSON.parse(raw))); setReady(true); return; }
     } catch { }
     setReady(true);
-  }, []);
+  }, [projectSlug]);
   useEffect(() => { void loadPlan(); }, [loadPlan]);
 
-  // ── GUARDAR de vuelta a la sesión del diseño (conectado) ──
+  // ── GUARDAR de vuelta a la sesión del MISMO proyecto ──
   const saveToDesign = async () => {
     if (!plan) return;
+    const updated = { ...plan, structure: { ...plan.structure!, system: plan.structure?.system ?? "mamposteria_confinada", justification: (plan.structure?.justification ?? "") + ` [Sección col ${colW}×${colH}cm, fc=${fcPsi}psi]` } };
     try {
-      localStorage.setItem("obrahub-last-plan", JSON.stringify({ ...plan, structure: { ...plan.structure!, system: plan.structure?.system ?? "mamposteria_confinada", justification: (plan.structure?.justification ?? "") + ` [Sección col ${colW}×${colH}cm, fc=${fcPsi}psi]` } }));
+      if (projectSlug) {
+        const key = `obrahub-design-v1-${projectSlug}`;
+        const prev = JSON.parse(localStorage.getItem(key) ?? "{}");
+        localStorage.setItem(key, JSON.stringify({ ...prev, plan: updated }));
+      } else {
+        localStorage.setItem("obrahub-last-plan", JSON.stringify(updated));
+      }
       setSaved(new Date().toLocaleTimeString("es-CO"));
       setTimeout(() => setSaved(null), 3000);
     } catch { }
