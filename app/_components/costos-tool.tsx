@@ -3,6 +3,18 @@
 import { useState, useEffect } from "react";
 import type { APUBudget, APUItem } from "@/lib/budget";
 import { formatCOP } from "@/lib/prices";
+import { SiteMeasureModal, type MeasuredEntry } from "./site-measure-modal";
+
+const TRADE_PRESETS: Array<{ id: string; label: string; sample: string }> = [
+  { id: "pintura", label: "🎨 Pintura", sample: "Estuco plástico, lijado y 2 manos de pintura vinílica tipo 1 en muros interiores y cielorraso, incluyendo protección de pisos y andamios." },
+  { id: "carpinteria", label: "🪚 Carpintería", sample: "Fabricación e instalación de cocina integral en RH 18 mm con mesón en cuarzo/granito, bisagras cierre lento, puertas y clósets a medida." },
+  { id: "remodelacion", label: "🔨 Remodelación", sample: "Remodelación integral de baño y cocina: demolición de enchape, pañete impermeabilizado, enchape cerámico piso y muro, grifería y aparatos." },
+  { id: "obra_gris", label: "🧱 Obra Negra / Gris", sample: "Mampostería en ladrillo H-10 o bloque, pañete mortero 1:4, afinado de piso, vigas y columnas de confinamiento NSR-10 Título E." },
+  { id: "plomeria", label: "🚰 Plomería", sample: "Red hidrosanitaria nueva en PVC presión 1/2\" y PVC sanitario 2\"-4\", puntos de agua fría/caliente, desagües, sifones y pruebas de presión RAS." },
+  { id: "electricidad", label: "⚡ Electricidad", sample: "Instalación eléctrica residencial RETIE: tablero de distribución con breakers + diferencial RCD, conduit PVC, cableado AWG 12/14 (fase/neutro/tierra), tomas y luminarias LED." },
+  { id: "drywall", label: "📐 Drywall / PVC", sample: "Suministro e instalación de cielorraso en drywall / PVC con estructura metálica galvanizada, cinta, masilla, lijado y acabado pintado." },
+  { id: "obra_total", label: "🏠 Obra Total", sample: "Construcción completa llave en mano (cimentación, estructura, mampostería, cubierta, instalaciones hidrosanitarias y eléctricas, acabados y aseo final)." },
+];
 
 export function CostosTool({
   initialPrompt,
@@ -16,6 +28,8 @@ export function CostosTool({
   onGenerateSchedule?: (contextPrompt: string) => void;
 }) {
   const [prompt, setPrompt] = useState("");
+  const [measureOpen, setMeasureOpen] = useState(false);
+  const [measures, setMeasures] = useState<MeasuredEntry[]>([]);
   const [budget, setBudget] = useState<APUBudget | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -192,11 +206,85 @@ export function CostosTool({
 
   return (
     <div className="w-full py-2 sm:py-4">
+      {measureOpen && (
+        <SiteMeasureModal
+          onClose={() => setMeasureOpen(false)}
+          onAddMeasure={(m) => {
+            setMeasures((prev) => [...prev, m]);
+            const area = (m.widthM * m.heightM * m.qty).toFixed(2);
+            const line = `${m.label}: ${m.widthM}m × ${m.heightM}m × ${m.qty} = ${area} m²`;
+            setPrompt((p) => (p.trim() ? `${p.trim()}\n- ${line}` : `Presupuesto detallado para:\n- ${line}`));
+          }}
+        />
+      )}
+
+      {/* Selector rápido de oficio / tipo de trabajo (carpinteros, pintores, maestros, obra total) */}
+      <div className="mb-3 flex flex-wrap items-center gap-1.5">
+        {TRADE_PRESETS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setPrompt((p) => (p.trim() ? `${p.trim()}\n${t.sample}` : t.sample))}
+            className="rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 py-1.5 text-[11px] font-medium text-slate-300 transition hover:border-emerald-400/40 hover:bg-emerald-500/10 hover:text-emerald-200"
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Medidas capturadas por cámara/foto o ingresadas manualmente (100% editables) */}
+      {measures.length > 0 && (
+        <div className="mb-4 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.05] p-3">
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-[11px] font-bold uppercase tracking-wide text-emerald-300">📏 Medidas del sitio ({measures.length}) — editables</p>
+            <p className="text-xs font-semibold text-white">
+              Total: {measures.reduce((s, m) => s + m.widthM * m.heightM * m.qty, 0).toFixed(2)} m²
+            </p>
+          </div>
+          <div className="space-y-1.5">
+            {measures.map((m) => (
+              <div key={m.id} className="flex flex-wrap items-center gap-2 rounded-lg bg-[#050b14]/80 px-2.5 py-1.5 text-xs">
+                {m.photoUrl && <img src={m.photoUrl} alt={m.label} className="h-8 w-8 rounded object-cover ring-1 ring-white/15" />}
+                <input
+                  value={m.label}
+                  onChange={(e) => setMeasures((arr) => arr.map((x) => (x.id === m.id ? { ...x, label: e.target.value } : x)))}
+                  className="min-w-[120px] flex-1 rounded bg-white/[0.04] px-2 py-1 text-xs text-white"
+                />
+                <input
+                  type="number" step="0.05" value={m.widthM}
+                  onChange={(e) => setMeasures((arr) => arr.map((x) => (x.id === m.id ? { ...x, widthM: Number(e.target.value) || 0 } : x)))}
+                  className="w-16 rounded bg-white/[0.04] px-1.5 py-1 text-right text-xs text-white"
+                  title="Largo (m)"
+                />
+                <span className="text-slate-500">×</span>
+                <input
+                  type="number" step="0.05" value={m.heightM}
+                  onChange={(e) => setMeasures((arr) => arr.map((x) => (x.id === m.id ? { ...x, heightM: Number(e.target.value) || 0 } : x)))}
+                  className="w-16 rounded bg-white/[0.04] px-1.5 py-1 text-right text-xs text-white"
+                  title="Alto/Ancho (m)"
+                />
+                <span className="font-mono text-emerald-300">{(m.widthM * m.heightM * m.qty).toFixed(2)} m²</span>
+                <button type="button" onClick={() => setMeasures((arr) => arr.filter((x) => x.id !== m.id))} className="text-slate-500 hover:text-rose-400">✕</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Prompt input */}
       <div className="mb-6">
-        <label htmlFor="budget-prompt" className="mb-1.5 block text-sm font-medium text-slate-300">
-          Describe el trabajo a presupuestar
-        </label>
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <label htmlFor="budget-prompt" className="block text-sm font-medium text-slate-300">
+            Describe el trabajo a presupuestar
+          </label>
+          <button
+            type="button"
+            onClick={() => setMeasureOpen(true)}
+            className="rounded-lg bg-emerald-500/20 px-3 py-1 text-xs font-semibold text-emerald-200 ring-1 ring-emerald-400/40 transition hover:bg-emerald-500/30"
+          >
+            📷 Medir con Cámara / Foto
+          </button>
+        </div>
         <textarea
           id="budget-prompt"
           rows={3}
