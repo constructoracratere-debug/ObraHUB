@@ -1016,6 +1016,43 @@ export function IfcLive({
         bench.rotation.y = -ang + Math.PI / 2;
         urbanGroup.add(bench);
       }
+
+      // Parque Infantil (Playground) junto al Kiosko en Guadua: piso de caucho, columpios, torre+tobogán y balancín
+      const pgX = kioskoPad.cx + kioskoPad.r + 4.8;
+      const pgZ = -kioskoPad.cy;
+      const pgMatPad = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.9 });
+      const pgRed = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.45 });
+      const pgYellow = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 });
+      const pgPad = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.08, 4.8), pgMatPad);
+      pgPad.position.set(pgX, 0.04, pgZ);
+      // Pórtico de columpios
+      const swL = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.3, 6), pgRed);
+      swL.position.set(pgX - 2.2, 1.15, pgZ - 1.0);
+      const swR = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.3, 6), pgRed);
+      swR.position.set(pgX - 0.2, 1.15, pgZ - 1.0);
+      const swTop = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.2, 6), pgRed);
+      swTop.rotation.z = Math.PI / 2;
+      swTop.position.set(pgX - 1.2, 2.28, pgZ - 1.0);
+      const seat1 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.06, 0.22), pgYellow);
+      seat1.position.set(pgX - 1.6, 0.65, pgZ - 1.0);
+      const seat2 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.06, 0.22), pgYellow);
+      seat2.position.set(pgX - 0.8, 0.65, pgZ - 1.0);
+      // Torre de juegos en madera + techo + tobogán amarillo
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.5, 1.4), pWoodMat);
+      tower.position.set(pgX + 1.5, 0.8, pgZ + 0.4);
+      const tRoof = new THREE.Mesh(new THREE.ConeGeometry(1.25, 0.9, 4), pgRed);
+      tRoof.position.set(pgX + 1.5, 2.35, pgZ + 0.4);
+      tRoof.rotation.y = Math.PI / 4;
+      const slide = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 2.2), pgYellow);
+      slide.position.set(pgX + 1.5, 0.85, pgZ + 1.9);
+      slide.rotation.x = 0.55;
+      // Sube y baja (balancín)
+      const seesawBase = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.2, 0.55, 6), pgRed);
+      seesawBase.position.set(pgX - 1.2, 0.28, pgZ + 1.3);
+      const seesawBar = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.08, 0.25), pgYellow);
+      seesawBar.position.set(pgX - 1.2, 0.58, pgZ + 1.3);
+      seesawBar.rotation.z = 0.16;
+      urbanGroup.add(pgPad, swL, swR, swTop, seat1, seat2, tower, tRoof, slide, seesawBase, seesawBar);
       // Luces nocturnas cálidas (PointLight 2700K) en Portería, Kiosko y avenida cuando nightMode=true
       if (nightMode) {
         const portLight = new THREE.PointLight(0xffcf77, 18, 22, 1.5);
