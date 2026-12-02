@@ -17,8 +17,8 @@ type ViewMode = "realista" | "estructura" | "armadura" | "hidro" | "electrico" |
 
 /** Clasifica una pieza por nombre/tipo — nuestros nombres son deterministas,
  *  así la categoría es exacta para TODOS los sistemas (E·C·F·madera). */
-const RE_HIDRO = /sanitario|lavamanos|ducha|lavaplatos|lavadero|calentador|sif|tuber|hidr/i;
-const RE_ELEC = /tablero|tomacorriente|interruptor|iluminaci|cable|electr|retie|cobre/i;
+const RE_HIDRO = /sanitario|lavamanos|ducha|lavaplatos|lavadero|calentador|sif|tuber|hidr|agua\s*fr|agua\s*cal|desag|ventilaci|bajante|codo|tee|acople|pvc\s*san|pvc\s*pres|ras\b/i;
+const RE_ELEC = /tablero|toma|interruptor|iluminaci|luminaria|bombill|cable|conduit|breaker|taco|diferencial|rcd|fase|neutro|tierra|electr|retie|cobre|circuito/i;
 const catOf = (tId: number, name: string): ParteCat => {
   const n = name.toLowerCase();
   // ARMADURA: TODO el acero de refuerzo (barras, flejes, DAL, malla, ganchos)
