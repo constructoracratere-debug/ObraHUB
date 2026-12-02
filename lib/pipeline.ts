@@ -35,17 +35,44 @@ const LABOR: Record<TakeoffLine["category"], { mo: number; eq: number }> = {
 };
 
 /** Rendimiento por MATERIAL (unidades homogéneas — jamás sumar und+m³+m²).
- *  Cuadrilla estándar: 1 oficial + 2 ayudantes por frente. */
+ *  Cuadrilla estándar: 1 oficial + 2 ayudantes por frente.
+ *  [regex, unidades/día, rotulo del rendimiento]. NOTA: rendimientos de
+ *  referencia (práctica de obra CO), NO de una norma — ajustar por cuadrilla. */
 const ITEM_RATE: Array<[RegExp, number, string]> = [
-  [/ladrillo/i, 800, "800 ladrillos/día"],
-  [/acero/i, 150, "150 kg/día (armadora)"],
+  [/localizaci|replanteo/i, 250, "250 m²/día (topografía)"],
+  [/cerca|cerramiento/i, 40, "40 ml/día"],
+  [/excavaci/i, 12, "12 m³/día (retro + cuadrilla)"],
   [/zapata/i, 6, "6 m³/día (fundida zapatas)"],
-  [/concreto/i, 4, "4 m³/día (fundida + vaciado)"],
-  [/pañete|mortero/i, Infinity, "incluido en muro"],
+  [/viga de cimentaci/i, 8, "8 ml/día (formale + fundida)"],
+  [/solado|nivelaci/i, 30, "30 m²/día"],
+  [/pedestal/i, 10, "10 und/día"],
+  [/placa|contrapiso/i, 40, "40 m²/día (fundida placa)"],
+  [/ladrillo/i, 800, "800 ladrillos/día"],
+  [/mamposter/i, 12, "12 m²/día (mampostería)"],
+  [/mortero de pega/i, Infinity, "incluido en muro"],
+  [/acero/i, 150, "150 kg/día (armadora)"],
+  [/fleje|estribo/i, Infinity, "incluido en columna"],
+  [/DAL/i, Infinity, "incluido en muro"],
+  [/alambre/i, Infinity, "incluido en armadora"],
+  [/columna/i, 4, "4 m³/día (fundida columnas)"],
+  [/viga/i, 6, "6 ml/día (fundida vigas)"],
+  [/losa|entrepiso/i, 35, "35 m²/día (fundida losa)"],
+  [/escalera/i, 3, "3 ml/día"],
+  [/pañete|repello/i, 28, "28 m²/día (pañetero)"],
+  [/estuco/i, 32, "32 m²/día (estucador)"],
+  [/pintura/i, 40, "40 m²/día (pintor, 2 manos)"],
+  [/impermeabiliz/i, 60, "60 m²/día (impermeabilización)"],
+  [/cercha|cumbrera/i, 20, "20 m²/día (estructura de cubierta)"],
+  [/cubierta|teja/i, 25, "25 m²/día (tejador)"],
   [/puerta/i, 3, "3 und/día (carpintero)"],
   [/ventana/i, 4, "4 m²/día"],
   [/cer[áa]mica/i, 30, "30 m²/día"],
   [/acabado piso/i, 30, "30 m²/día"],
+  [/tuber|tubo|desag|alimentaci|sif|registro/i, 35, "35 ml/día (plomero)"],
+  [/cable|conduct|circuito/i, 60, "60 ml/día (electricista)"],
+  [/tablero|interruptor|tomacorriente|break|diferencial/i, 12, "12 und/día (electricista)"],
+  [/sanitario|lavamanos|ducha|lavaplatos|lavadero/i, 6, "6 und/día (plomero)"],
+  [/aseo|limpieza/i, 120, "120 m²/día"],
 ];
 
 const AIU = { administracion: 10, imprevistos: 3, utilidad: 10 };
@@ -190,16 +217,37 @@ function orderChapters(items: APUItem[]): APUBudget["capitulos"] {
 }
 
 // ── CRONOGRAMA ─────────────────────────────────────────────────────────────
-
 export type ScheduleTask = {
+  /** código del ítem APU (P-001, F-017…): llave que une presupuesto ↔ cronograma ↔ bitácora */
+  id?: string;
   name: string;
   startDate: string;
   endDate: string;
   progress?: number;
+  /** ids (código APU) de las actividades que deben terminar ANTES */
   dependencies?: string[];
+  /** traslape por dependencia (FS + lag, en días laborables): negativo = la
+   *  actividad siguiente arranca ANTES de terminar la anterior. 0/ausente = FS. */
+  depLags?: Record<string, number>;
   taskType?: "task" | "milestone" | "summary";
   description?: string;
   sortOrder?: number;
+  /** capítulo al que pertenece (para agrupar en el Gantt) */
+  chapter?: string;
+  durationDays?: number;
+  /** unidades por día que rinde la cuadrilla */
+  ratePerDay?: number;
+  qty?: number;
+  unit?: string;
+  /** costo directo de la actividad (mismo número del presupuesto) */
+  costDirect?: number;
+  /** % del costo directo total (Curva S ponderada por peso real) */
+  weightPct?: number;
+  /** holgura total en días: 0 = ruta crítica */
+  floatDays?: number;
+  critical?: boolean;
+  /** id del capítulo agrupador */
+  parent?: string;
 };
 
 const DAY = 86400000;
@@ -209,78 +257,199 @@ const DAY = 86400000;
 const pad = (n: number) => String(n).padStart(2, "0");
 const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const addDays = (d: Date, n: number) => new Date(d.getTime() + n * DAY);
+const isSunday = (d: Date) => d.getDay() === 0;
+/** Avanza n días LABORABLES (salta domingos; sábados laborables en obra CO). */
+const addWorkdays = (d: Date, n: number) => {
+  let r = new Date(d);
+  for (let i = 0; i < Math.max(0, n); i++) { r = addDays(r, 1); while (isSunday(r)) r = addDays(r, 1); }
+  return r;
+};
+/** Fin (inclusive) de una actividad que arranca en start y dura days laborables. */
+const endOfWork = (start: Date, days: number) => addWorkdays(start, Math.max(1, Math.ceil(days)) - 1);
 
-/** Presupuesto → cronograma con dependencias reales (ruta crítica constructiva). */
+const rateOf = (desc: string): [number, string] => {
+  const hit = ITEM_RATE.find(([re]) => re.test(desc));
+  return hit ? [hit[1], hit[2]] : [10, "10 und/día (genérico)"];
+};
+
+/** Etapa constructiva de un ítem (para dependencias e hitos). */
+type Stage = "prelim" | "excava" | "cimenta" | "placa" | "estructura" | "mamposteria" | "cubierta" | "instal" | "carpinteria" | "acabados" | "entrega";
+const STAGE_OF: Array<[RegExp, Stage]> = [
+  // ACABADOS primero: "pañete"/"estuco" vienen en categoría mampostería del
+  // takeoff, pero constructivamente son acabado (van DESPUÉS de instalaciones).
+  [/pañete|repello|estuco|pintura|cer[áa]mica|acabado piso/i, "acabados"],
+  [/localizaci|replanteo|cerca|campamento/i, "prelim"],
+  [/excavaci|nivelaci|solado/i, "excava"],
+  [/zapata|viga de cimentaci|pedestal/i, "cimenta"],
+  [/impermeabiliz|contrapiso|placa de piso/i, "placa"],
+  [/ladrillo|mamposter|mortero de pega|DAL/i, "mamposteria"],
+  [/cercha|cumbrera|cubierta|teja/i, "cubierta"],
+  [/tuber|tubo|desag|alimentaci|sif|registro|cable|conduct|circuito|tablero|interruptor|tomacorriente|sanitario|lavamanos|ducha|lavaplatos|lavadero/i, "instal"],
+  [/puerta|ventana/i, "carpinteria"],
+  [/aseo|limpieza|entrega/i, "entrega"],
+  // estructura SIEMPRE al final: así "acero de zapata" no roba la etapa
+  [/columna|viga|losa|entrepiso|escalera|acero|fleje|alambre/i, "estructura"],
+];
+const stageOf = (desc: string): Stage => STAGE_OF.find(([re]) => re.test(desc))?.[1] ?? "acabados";
+
+/** Hito que se firma al cerrar cada etapa (los que pide un interventor). */
+const STAGE_MILESTONE: Partial<Record<Stage, string>> = {
+  cimenta: "🧱 Cimentación fundida",
+  estructura: "🏗️ Estructura a nivel",
+  mamposteria: "🧱 Mampostería levantada",
+  cubierta: "🏠 Cubierta cerrada",
+  entrega: "🏁 Entrega de obra",
+};
+
+/** Días que la etapa siguiente PUEDE adelantarse (empalme real de cuadrillas). */
+const OVERLAP_DAYS: Partial<Record<Stage, number>> = { cimenta: 2, estructura: 3, mamposteria: 4, instal: 3, acabados: 4 };
+
+type Act = { id: string; name: string; chapter: string; stage: Stage; days: number; rate: number; rateLabel: string; qty: number; unit: string; cost: number; deps: Map<string, number>; start: number; end: number; float: number };
+
+/**
+ * Presupuesto → cronograma EJECUTABLE. Una actividad por ítem APU, duración por
+ * rendimiento, dependencias constructivas (no lineales) y CPM hacia adelante y
+ * hacia atrás para calcular holgura y ruta crítica reales. Determinista.
+ */
 export function budgetToSchedule(budget: APUBudget, startFrom?: Date): ScheduleTask[] {
-  // Lunes siguiente (hoy lunes → el próximo) al MEDIODÍA local — arranque
-  // limpio e inmune al huso horario.
   const start = startFrom ?? (() => {
     const d = new Date();
     const noon = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12, 0, 0);
-    const monday = addDays(noon, ((8 - noon.getDay()) % 7 || 7));
-    return monday;
+    return addDays(noon, ((8 - noon.getDay()) % 7 || 7));
   })();
 
-  const tasks: ScheduleTask[] = [];
-  const phases: Array<{ name: string; chapter: string; deps: string[]; multiplier: number }> = [
-    { name: "Preliminares y localización", chapter: "1. Preliminares", deps: [], multiplier: 1 },
-    { name: "Cimentación (zapatas y vigas)", chapter: "2. Cimentación", deps: [], multiplier: 1.4 },
-    { name: "Estructura (columnas, vigas, losas)", chapter: "3. Estructura", deps: [], multiplier: 1.6 },
-    { name: "Mampostería", chapter: "4. Mampostería", deps: [], multiplier: 1.2 },
-    { name: "Cubiertas", chapter: "5. Cubiertas", deps: [], multiplier: 1 },
-    { name: "Instalaciones eléctricas e hidrosanitarias", chapter: "6. Instalaciones", deps: [], multiplier: 1.1 },
-    { name: "Carpintería (puertas y ventanas)", chapter: "7. Carpintería", deps: [], multiplier: 1 },
-    { name: "Acabados", chapter: "8. Acabados", deps: [], multiplier: 1.3 },
-    { name: "Aseo final y entregas", chapter: "9. Aseo y entregas", deps: [], multiplier: 1 },
-  ];
-
-  let cursor = new Date(start);
-  let order = 0;
-  for (const [i, ph] of phases.entries()) {
-    const ch = budget.capitulos.find((c) => c.nombre === ph.chapter);
-    if (!ch || ch.items.length === 0) continue; // capítulo sin ítems → sin actividad
-    // Duración por ÍTEM (unidades homogéneas) y frentes paralelos:
-    // el capítulo dura lo que dura su ítem crítico × factor logístico.
-    let days = 2;
-    let qtyNote = "";
-    {
-      let crit = { d: 0, label: "" };
-      for (const it of ch.items) {
-        const rate = ITEM_RATE.find(([re]) => re.test(it.descripcion))?.[1] ?? 10;
-        if (!Number.isFinite(rate)) continue; // incluido en otra actividad
-        const d = it.cantidad / rate;
-        if (d > crit.d) crit = { d, label: `${r0(it.cantidad)} ${it.unidad} de ${it.descripcion} ÷ ${ITEM_RATE.find(([re]) => re.test(it.descripcion))?.[2] ?? "10/día"}` };
+  // ── 1. Una actividad por ítem ("incluido en…" no genera actividad propia) ──
+  const acts: Act[] = [];
+  const pendingAbsorb: Array<{ chapter: string; stage: Stage; cost: number }> = [];
+  const totalDirect = budget.capitulos.reduce((s, c) => s + c.items.reduce((x, i) => x + i.costoDirecto * i.cantidad, 0), 0);
+  for (const ch of budget.capitulos) {
+    for (const it of ch.items) {
+      const [rate, rateLabel] = rateOf(it.descripcion);
+      if (!Number.isFinite(rate)) {
+        // "incluido en…": no tiene barra propia, pero su costo y peso SÍ cuentan.
+        // Se absorbe en la primera actividad de la misma etapa y capítulo.
+        const st = stageOf(it.descripcion);
+        const host = acts.find((a) => a.stage === st && a.chapter === ch.nombre);
+        const absorbed = it.costoDirecto * it.cantidad;
+        if (host) { host.cost += absorbed; }
+        else pendingAbsorb.push({ chapter: ch.nombre, stage: st, cost: absorbed });
+        continue;
       }
-      days = Math.max(2, Math.ceil(crit.d * ph.multiplier));
-      qtyNote = crit.label ? ` · Crítico: ${crit.label}` : "";
+      acts.push({
+        id: it.codigo, name: it.descripcion, chapter: ch.nombre, stage: stageOf(it.descripcion),
+        days: Math.max(1, Math.ceil(it.cantidad / rate)), rate, rateLabel, qty: it.cantidad, unit: it.unidad,
+        cost: it.costoDirecto * it.cantidad, deps: new Map(), start: 0, end: 0, float: 0,
+      });
     }
-    const name = `${ph.name}`;
-    const end = addDays(cursor, days - 1);
-    tasks.push({
-      name,
-      startDate: iso(cursor),
-      endDate: iso(end),
-      dependencies: i === 0 ? [] : [tasks[tasks.length - 1]?.name ?? ""].filter(Boolean),
-      taskType: "task",
-      description: `${ph.chapter}${qtyNote} · Presupuesto: ${fmtCOP(ch ? ch.items.reduce((s, it) => s + it.subtotal, 0) : 0)}`,
-      sortOrder: order++,
-    });
-    cursor = addDays(end, 1);
+  }
+  if (acts.length === 0) return [];
+  // ítems "incluido en…" que aparecieron antes que su anfitrión en el presupuesto
+  for (const pa of pendingAbsorb) {
+    const host = acts.find((a) => a.stage === pa.stage && a.chapter === pa.chapter);
+    if (host) host.cost += pa.cost;
   }
 
-  // Hitos: entrega de estructura y entrega final (estética de curaduría).
-  if (tasks.length > 0) {
-    const last = tasks[tasks.length - 1];
+  // ── 2. Dependencias CONSTRUCTIVAS (no "todo secuencial") ───────────────────
+  const ORDER: Stage[] = ["prelim", "excava", "cimenta", "placa", "mamposteria", "estructura", "cubierta", "instal", "carpinteria", "acabados", "entrega"];
+  const byStage = new Map<Stage, Act[]>();
+  for (const a of acts) (byStage.get(a.stage) ?? byStage.set(a.stage, []).get(a.stage)!).push(a);
+  const lastOf = (s: Stage) => { const l = byStage.get(s); return l ? l[l.length - 1] : undefined; };
+  // dentro de una etapa las actividades corren en SERIE (una sola cuadrilla)
+  for (const list of byStage.values()) for (let i = 1; i < list.length; i++) list[i].deps.set(list[i - 1].id, 0); // FS
+  // Cadena principal entre etapas: cada etapa se ancla a la ÚLTIMA etapa
+  // anterior que SÍ tenga actividades (si una etapa no existe, no se rompe
+  // la cadena — antes un `continue` dejaba actividades sin dependencia).
+  let prevStage: Stage | undefined;
+  for (const cur of ORDER) {
+    if (!byStage.has(cur)) continue;
+    if (prevStage && cur !== "instal") {
+      const anchor = lastOf(prevStage)!;
+      for (const a of byStage.get(cur)!) a.deps.set(anchor.id, -(OVERLAP_DAYS[prevStage] ?? 0)); // FS − traslape
+    }
+    prevStage = cur;
+  }
+  // Instalaciones: arrancan cuando el PRIMER muro está levantado (empalmadas
+  // con mampostería, no después de toda la estructura) y anteceden a acabados.
+  if (byStage.has("instal")) {
+    const muro = byStage.get("mamposteria")?.[0] ?? lastOf("estructura");
+    if (muro) for (const a of byStage.get("instal")!) a.deps.set(muro.id, 0); // FS
+    const instEnd = lastOf("instal");
+    if (instEnd) for (const a of byStage.get("acabados") ?? []) a.deps.set(instEnd.id, -(OVERLAP_DAYS.instal ?? 0));
+  }
+
+  // ── 3. CPM hacia adelante (fechas tempranas en días laborables) ────────────
+  const byId = new Map(acts.map((a) => [a.id, a]));
+  // FS con lag (negativo = traslape): inicio ≥ fin(dep) + 1 + lag
+  const visitFwd = (a: Act, seen = new Set<string>()): void => {
+    if (seen.has(a.id)) return;
+    seen.add(a.id);
+    let s0 = 0;
+    for (const [dId, lag] of a.deps) {
+      const dep = byId.get(dId); if (!dep) continue;
+      visitFwd(dep, seen);
+      s0 = Math.max(s0, dep.end + 1 + lag);
+    }
+    a.start = Math.max(0, s0);
+    a.end = a.start + a.days - 1;
+  };
+  for (const a of acts) visitFwd(a);
+
+  // ── 4. CPM hacia atrás (fechas tardías → holgura total → ruta crítica) ─────
+  const projEnd = Math.max(...acts.map((a) => a.end));
+  const late = new Map<string, number>(acts.map((a) => [a.id, projEnd]));
+  const successors = new Map<string, Array<[Act, number]>>();
+  for (const a of acts) for (const [dId, lag] of a.deps) (successors.get(dId) ?? successors.set(dId, []).get(dId)!).push([a, lag]);
+  const visitBwd = (a: Act, seen = new Set<string>()): number => {
+    if (seen.has(a.id)) return late.get(a.id)!;
+    seen.add(a.id);
+    let l = projEnd;
+    for (const [s2, lag] of successors.get(a.id) ?? []) {
+      const ls = visitBwd(s2, seen);
+      l = Math.min(l, ls - 1 - lag - a.days);
+    }
+    late.set(a.id, l);
+    return l;
+  };
+  for (const a of acts) visitBwd(a);
+  for (const a of acts) a.float = Math.max(0, late.get(a.id)! - a.start);
+
+  // ── 5. Calendario + capítulos agrupadores + hitos por etapa ────────────────
+  const tasks: ScheduleTask[] = [];
+  let order = 0;
+  const dateOf = (wd: number) => addWorkdays(start, wd);
+  for (const a of acts) {
+    const s = dateOf(a.start), e = endOfWork(s, a.days);
     tasks.push({
-      name: "🏁 Entrega y aseo general",
-      startDate: last.endDate,
-      endDate: last.endDate,
-      dependencies: [last.name],
-      taskType: "milestone",
-      sortOrder: order++,
+      id: a.id, name: `${a.id} · ${a.name}`, startDate: iso(s), endDate: iso(e),
+      dependencies: [...a.deps.keys()], depLags: Object.fromEntries(a.deps), taskType: "task", sortOrder: order++,
+      chapter: a.chapter, durationDays: a.days, ratePerDay: a.rate, qty: a.qty, unit: a.unit,
+      costDirect: a.cost, weightPct: totalDirect > 0 ? (a.cost / totalDirect) * 100 : 0,
+      floatDays: a.float, critical: a.float <= 0,
+      description: `${a.qty} ${a.unit} ÷ ${a.rateLabel} · ${a.days} día(s) · ${fmtCOP(a.cost)}`,
     });
   }
-  return tasks;
+  const chapterOrder: string[] = [];
+  for (const a of acts) if (!chapterOrder.includes(a.chapter)) chapterOrder.push(a.chapter);
+  const summaries: ScheduleTask[] = chapterOrder.map((ch) => {
+    const items = acts.filter((a) => a.chapter === ch);
+    const s0 = Math.min(...items.map((a) => a.start)), e0 = Math.max(...items.map((a) => a.end));
+    return {
+      id: `CH:${ch}`, name: ch, startDate: iso(dateOf(s0)), endDate: iso(endOfWork(dateOf(s0), e0 - s0 + 1)),
+      taskType: "summary", sortOrder: order++, chapter: ch,
+      costDirect: items.reduce((s, a) => s + a.cost, 0), description: `${items.length} actividades`,
+    };
+  });
+  for (const t of tasks) t.parent = `CH:${t.chapter}`;
+  const milestones: ScheduleTask[] = [];
+  for (const [st, label] of Object.entries(STAGE_MILESTONE) as Array<[Stage, string]>) {
+    const list = byStage.get(st); if (!list) continue;
+    const last = list.reduce((m, a) => (a.end > m.end ? a : m), list[0]);
+    milestones.push({
+      id: `MS:${st}`, name: label, startDate: iso(dateOf(last.end)), endDate: iso(dateOf(last.end)),
+      dependencies: [last.id], taskType: "milestone", sortOrder: order++, description: "Hito — cierre de etapa",
+    });
+  }
+  return [...summaries, ...tasks, ...milestones].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
 }
 
 const fmtCOP = (n: number) =>

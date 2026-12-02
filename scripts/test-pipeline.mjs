@@ -53,17 +53,51 @@ check(`presupuesto por m² realista (${Math.round(copm2).toLocaleString("es-CO")
 const b2 = takeoffToBudget(sanitizeFloorPlan(JSON.parse(JSON.stringify(plan)))).budget;
 check("determinístico: misma entrada → mismo total", b2.resumen.total === b.resumen.total);
 
-// ── Cronograma ─────────────────────────────────────────────────────────────
+// ── Cronograma: INVARIANTES de un cronograma de EJECUCIÓN ──────────────────
+// Una actividad por ítem APU, CPM real, traslapes explícitos y costos que
+// cuadran con el presupuesto. Si algo de esto se rompe, el build falla.
 const t = budgetToSchedule(b);
-check("cronograma ≥ 5 fases + hito", t.length >= 6);
-check("hito de entrega al final", t[t.length - 1].taskType === "milestone");
-check("dependencias encadenadas (fase i depende de i-1)", t.slice(1, -1).every((x, i) => x.dependencies?.includes(t[i].name)));
-check("fechas ISO válidas y ordenadas", t.every((x) => /^\d{4}-\d{2}-\d{2}$/.test(x.startDate)) && t.slice(1).every((x, i) => x.startDate > t[i].startDate || x.startDate === t[i].startDate));
+const acts = t.filter((x) => x.taskType === "task");
+const ms = t.filter((x) => x.taskType === "milestone");
+const sums = t.filter((x) => x.taskType === "summary");
+const byId = new Map(t.map((x) => [x.id, x]));
+const D = (s) => new Date(s + "T12:00:00");
+const workdays = (a, b) => { let n = 0, x = new Date(a); while (x < b) { x = new Date(+x + 864e5); if (x.getDay() !== 0) n++; } return n; };
+
+check(`una actividad por ítem APU (${acts.length} actividades en ${sums.length} capítulos)`, acts.length >= 10 && sums.length >= 4);
+check(`hitos de etapa firmables (${ms.length}: ${ms.map((m) => m.name.replace(/^\S+\s/, "")).join(" · ")})`, ms.length >= 3 && ms.some((m) => /Entrega/.test(m.name)));
+check("cada actividad lleva código APU, cantidad, rendimiento y costo", acts.every((x) => /^[A-Z]-\d{3}$/.test(x.id ?? "") && x.qty != null && x.ratePerDay != null && x.costDirect != null));
+check("Σ costo de actividades = costo directo del presupuesto (exacto)", Math.abs(acts.reduce((s, x) => s + (x.costDirect ?? 0), 0) - b.resumen.costosDirectos) < 1);
+check("Σ pesos = 100% (Curva S ponderada por costo real)", Math.abs(acts.reduce((s, x) => s + (x.weightPct ?? 0), 0) - 100) < 0.01);
+check("ninguna actividad sin dependencia (salvo la primera del proyecto)", acts.filter((x) => !x.dependencies?.length).length === 1);
+check("dependencias apuntan a actividades existentes (sin huérfanas)", acts.every((x) => (x.dependencies ?? []).every((d) => byId.has(d))));
+{
+  let viol = 0;
+  for (const x of acts) for (const dep of x.dependencies ?? []) {
+    const lag = x.depLags?.[dep] ?? 0;
+    const gap = workdays(D(byId.get(dep).endDate), D(x.startDate)) - 1;
+    if (gap < lag) viol++;
+  }
+  check(`toda relación FS+lag respetada (inicio ≥ fin(dep)+1+lag): ${viol} violaciones`, viol === 0);
+}
 check("sin fines < inicios", t.every((x) => x.endDate >= x.startDate));
+check("ninguna actividad arranca domingo", acts.every((x) => D(x.startDate).getDay() !== 0));
+check(`ruta crítica calculada por holgura CPM (${acts.filter((x) => x.critical).length} críticas, ${acts.filter((x) => !x.critical).length} con holgura)`, acts.some((x) => x.critical) && acts.some((x) => x.floatDays > 0));
+check("secuencia constructiva NSR-10 E.4: columnas DESPUÉS de muros", (() => {
+  const muro = acts.find((x) => /ladrillo|mamposter/i.test(x.name));
+  const col = acts.find((x) => /columna/i.test(x.name));
+  return !!muro && !!col && D(col.startDate) > D(muro.startDate);
+})());
+check("secuencia constructiva: pañete DESPUÉS de fundir columnas", (() => {
+  const col = acts.find((x) => /columna/i.test(x.name));
+  const pan = acts.find((x) => /pañete/i.test(x.name));
+  return !!col && !!pan && D(pan.startDate) > D(col.startDate);
+})());
+check("determinista: misma entrada → mismo cronograma (byte a byte)", JSON.stringify(t) === JSON.stringify(budgetToSchedule(b)));
+const days = Math.round((Math.max(...acts.map((x) => +D(x.endDate))) - Math.min(...acts.map((x) => +D(x.startDate)))) / 864e5) + 1;
+check(`plazo razonable casa 2 pisos (${days} días calendario)`, days > 60 && days < 320);
+check("hito de entrega al final del cronograma", t[t.length - 1].taskType === "milestone" && ms.every((m) => m.startDate <= t[t.length - 1].startDate));
 check("arranca un lunes", new Date(t[0].startDate + "T12:00:00").getDay() === 1);
-check("fases citan presupuesto en descripción", t.slice(0, -1).every((x) => /\$/.test(x.description ?? "")));
-const days = t.reduce((s, x) => s + Math.max(1, Math.round((new Date(x.endDate) - new Date(x.startDate)) / 86400000) + 1), 0);
-check(`duración razonable casa 2 pisos (${days} días-hombre)`, days > 20 && days < 200);
 
 // ── Resumen ────────────────────────────────────────────────────────────────
 const sum = chainSummary(plan, c1, t);

@@ -66,6 +66,19 @@ export async function replaceTasks(
     taskType?: string;
     description?: string;
     sortOrder?: number;
+    /** código APU (P-001…) — llave estable para resolver dependencias */
+    id?: string;
+    parent?: string;
+    depLags?: Record<string, number>;
+    chapter?: string;
+    costDirect?: number;
+    weightPct?: number;
+    floatDays?: number;
+    critical?: boolean;
+    durationDays?: number;
+    ratePerDay?: number;
+    qty?: number;
+    unit?: string;
   }>,
 ): Promise<ProjectTask[]> {
   // Delete existing tasks for this project.
@@ -79,7 +92,7 @@ export async function replaceTasks(
     project_id: projectId,
     owner_id: ownerId,
     name: t.name,
-    description: t.description ?? null,
+    description: packTaskMeta(t),
     start_date: t.startDate,
     end_date: t.endDate,
     progress: t.progress ?? 0,
@@ -97,13 +110,16 @@ export async function replaceTasks(
 
   const inserted = (data ?? []).map((r) => toTask(r as Record<string, unknown>));
 
-  // Second pass: resolve dependencies by name → id, then update.
-  const nameToId = new Map(inserted.map((t) => [t.name, t.id]));
+  // Second pass: resolve dependencies by APU CODE → db id, then update.
+  // (El motor emite dependencias como códigos "F-020", no como nombres. Antes
+  // se resolvían por nombre y TODAS las flechas se perdían.)
+  const codeToId = new Map<string, string>();
+  tasks.forEach((t, i) => { if (t.id && inserted[i]) codeToId.set(t.id, inserted[i].id); });
   for (let i = 0; i < tasks.length; i++) {
     const inputTask = tasks[i];
     if (!inputTask.dependencies || inputTask.dependencies.length === 0) continue;
     const depIds = inputTask.dependencies
-      .map((depName) => nameToId.get(depName))
+      .map((c) => codeToId.get(c))
       .filter((id): id is string => !!id);
     if (depIds.length === 0) continue;
 
@@ -116,6 +132,31 @@ export async function replaceTasks(
   }
 
   return inserted;
+}
+
+
+/** Metadatos de ejecución que la tabla no tiene como columna. Van embebidos al
+ *  final de `description` como una línea JSON para no requerir migración. */
+export type TaskMeta = {
+  id?: string; parent?: string; depLags?: Record<string, number>; chapter?: string;
+  costDirect?: number; weightPct?: number; floatDays?: number; critical?: boolean;
+  durationDays?: number; ratePerDay?: number; qty?: number; unit?: string;
+};
+const META_TAG = "⟦meta⟧";
+const packTaskMeta = (t: { description?: string } & TaskMeta): string => {
+  const meta: TaskMeta = {
+    id: t.id, parent: t.parent, depLags: t.depLags, chapter: t.chapter, costDirect: t.costDirect,
+    weightPct: t.weightPct, floatDays: t.floatDays, critical: t.critical, durationDays: t.durationDays,
+    ratePerDay: t.ratePerDay, qty: t.qty, unit: t.unit,
+  };
+  for (const k of Object.keys(meta) as Array<keyof TaskMeta>) if (meta[k] === undefined) delete meta[k];
+  return (t.description ? t.description : "") + META_TAG + JSON.stringify(meta);
+};
+/** Saca el texto visible y los metadatos de un `description` guardado. */
+export function unpackTaskDescription(desc: string | null | undefined): { text: string; meta: TaskMeta } {
+  if (!desc || !desc.includes(META_TAG)) return { text: desc ?? "", meta: {} };
+  const [text, json] = desc.split(META_TAG);
+  try { return { text, meta: JSON.parse(json) as TaskMeta }; } catch { return { text, meta: {} }; }
 }
 
 /** Updates a single task (drag/resize/progress changes). */

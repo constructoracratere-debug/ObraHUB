@@ -17,6 +17,24 @@ export interface GanttTask {
   dependencies?: string[];
   sortOrder?: number;
   color?: string | null;
+  /** código APU (P-001…): une presupuesto ↔ cronograma ↔ bitácora */
+  code?: string;
+  /** costo directo de la actividad (mismo número del presupuesto) */
+  cost?: number;
+  /** % del costo directo total */
+  weightPct?: number;
+  /** holgura total en días laborables: 0 = ruta crítica */
+  floatDays?: number;
+  critical?: boolean;
+  /** duración en días laborables */
+  durationDays?: number;
+  /** cantidad y unidad a ejecutar */
+  qty?: number;
+  unit?: string;
+  /** traslape por dependencia (FS+lag en días): negativo = arranca antes de
+   *  terminar la anterior. Necesario para que el CPM del chart COINCIDA con
+   *  el del motor (sin esto, los traslapes rompían la ruta crítica). */
+  depLags?: Record<string, number>;
 }
 
 interface GanttChartProps {
@@ -119,7 +137,7 @@ function computeCriticalIds(tasks: GanttTask[]): Set<string> {
   const EF = new Map<string, number>();
   for (const id of order) {
     const t = byId.get(id) as GanttTask;
-    const es = Math.max(0, ...deps(t).map((d) => (EF.get(d) ?? 0) + 1));
+    const es = Math.max(0, ...deps(t).map((d) => (EF.get(d) ?? 0) + 1 + (t.depLags?.[d] ?? 0)));
     ES.set(id, es);
     EF.set(id, es + duration(t) - 1);
   }
@@ -130,8 +148,11 @@ function computeCriticalIds(tasks: GanttTask[]): Set<string> {
   const LS = new Map<string, number>();
   for (const id of [...order].reverse()) {
     const t = byId.get(id) as GanttTask;
-    const succ = (dependents.get(id) ?? []).map((sid) => LS.get(sid) ?? projectEnd + 1);
-    const lf = succ.length === 0 ? projectEnd : Math.min(...succ) - 1;
+    // LF = min(LS_sucesor − 1 − lag_sucesor). El lag se lee del SUCESOR (es su
+    // relación hacia esta tarea): misma fórmula que el motor (lib/pipeline.ts),
+    // así la ruta crítica del chart COINCIDE con la del cronograma generado.
+    const succ = (dependents.get(id) ?? []).map((sid) => (LS.get(sid) ?? projectEnd + 1) - 1 - ((byId.get(sid) as GanttTask).depLags?.[id] ?? 0));
+    const lf = succ.length === 0 ? projectEnd : Math.min(...succ);
     LF.set(id, lf);
     LS.set(id, lf - duration(t) + 1);
   }
@@ -153,7 +174,7 @@ export function GanttChart({ tasks, onTaskChange, selectedTaskId, onTaskSelect }
   const scrollRef = useRef<HTMLDivElement>(null);
 
   // Responsive task column width — narrower on phones, wider on tablets/desktops
-  const [labelColWidth, setLabelColWidth] = useState(280);
+  const [labelColWidth, setLabelColWidth] = useState(420);
   // (legend rendered in the header controls)
   useEffect(() => {
     const update = () => setLabelColWidth(window.innerWidth < 640 ? 140 : window.innerWidth < 1024 ? 200 : 280);
@@ -577,6 +598,25 @@ export function GanttChart({ tasks, onTaskChange, selectedTaskId, onTaskSelect }
                     >
                       {task.text}
                     </span>
+                    {/* Datos de EJECUCIÓN por actividad: costo directo + holgura (CPM). */}
+                    {task.type === "task" && task.cost != null && (
+                      <>
+                        <span className="ml-auto shrink-0 font-mono text-[10.5px] font-semibold text-emerald-300/90" title="Costo directo de la actividad (mismo número del presupuesto)">
+                          {(task.weightPct ?? 0) >= 4 ? "$" + Math.round(task.cost).toLocaleString("es-CO") : "$" + (task.cost / 1000).toFixed(0) + "k"}
+                        </span>
+                        <span
+                          className={`shrink-0 rounded px-1 py-px font-mono text-[9.5px] ${task.floatDays != null && task.floatDays <= 0 ? "bg-red-500/15 text-red-300 ring-1 ring-red-500/30" : "bg-white/[0.05] text-slate-400"}`}
+                          title={task.floatDays != null && task.floatDays <= 0 ? "Ruta crítica: sin holgura. Un día de atraso atrasa la obra." : `Holgura: ${task.floatDays} día(s) — puede atrasarse sin afectar la entrega`}
+                        >
+                          {task.floatDays != null && task.floatDays <= 0 ? "CRÍTICA" : `H${task.floatDays ?? 0}d`}
+                        </span>
+                      </>
+                    )}
+                    {task.type === "summary" && task.cost != null && (
+                      <span className="ml-auto shrink-0 font-mono text-[10.5px] font-bold text-blue-200" title="Costo directo del capítulo">
+                        ${Math.round(task.cost).toLocaleString("es-CO")}
+                      </span>
+                    )}
                     <span className="ml-auto shrink-0 pl-1 text-[9px] text-slate-600">
                       {task.type === "milestone" ? fmtDate(task.start) : `${duration}d`}
                     </span>
@@ -627,7 +667,7 @@ export function GanttChart({ tasks, onTaskChange, selectedTaskId, onTaskSelect }
                       onMouseDown={(e) => handleMouseDown(e, task, "move")}
                       onTouchStart={(e) => handleTouchStart(e, task, "move")}
                       onClick={() => onTaskSelect?.(task.id)}
-                      title={`${task.text}\n${fmtDateFull(task.start)} → ${fmtDateFull(task.end)}\nDuración: ${duration} días\nProgreso: ${Math.round(task.progress * 100)}%`}
+                      title={`${task.text}\n${fmtDateFull(task.start)} → ${fmtDateFull(task.end)}\nDuración: ${duration} días\nProgreso: ${Math.round(task.progress * 100)}%${task.cost != null ? `\nCosto directo: $${Math.round(task.cost).toLocaleString("es-CO")}` : ""}${task.floatDays != null ? `\nHolgura: ${task.floatDays} día(s)${task.floatDays <= 0 ? " — RUTA CRÍTICA" : ""}` : ""}${task.details ? `\n${task.details}` : ""}`}
                     >
                       {/* Progress fill */}
                       <div

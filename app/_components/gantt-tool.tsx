@@ -16,6 +16,7 @@ function useIsMobile() {
 import { GanttChart } from "@/app/_components/gantt-chart";
 import type { GanttTask } from "@/app/_components/gantt-chart";
 import type { ProjectTask } from "@/lib/gantt-tasks";
+import { unpackTaskDescription } from "@/lib/gantt-tasks";
 import type { ImportedBudget } from "@/lib/excel-import";
 import type { ScheduleTask } from "@/lib/schedule";
 import type { DailyReport } from "@/lib/daily-reports";
@@ -153,38 +154,63 @@ export function GanttTool({
     if (selectedTaskId) setShowEditPanel(true);
   }, [selectedTaskId]);
 
-  // Convert DB tasks → Gantt format with parent-child hierarchy
+  // Convert DB tasks → Gantt format with parent-child hierarchy.
+  // La jerarquía sale de los METADATOS embebidos (parent = id del capítulo),
+  // no del "último summary visto": así no se rompe si cambia el orden en la DB.
   function convertToGantt(dbTasks: ProjectTask[]): LocalGanttTask[] {
     const ganttMap = new Map<string, LocalGanttTask>();
-    let lastSummaryId: string | null = null;
+    const codeToDbId = new Map<string, string>();
+    const sorted = [...dbTasks].sort((a, b) => a.sortOrder - b.sortOrder);
 
-    dbTasks.forEach((t, i) => {
+    // Primera pasada: crear todas las tareas y registrar el id de cada capítulo
+    sorted.forEach((t, i) => {
+      const { meta } = unpackTaskDescription(t.description);
+      if (meta.id) codeToDbId.set(meta.id, t.id);
       const ganttTask: LocalGanttTask = {
         id: t.id,
         text: t.name,
         start: new Date(t.startDate),
         end: new Date(t.endDate),
         progress: t.progress / 100,
-        type:
-          t.taskType === "milestone"
-            ? "milestone"
-            : t.taskType === "summary"
-            ? "summary"
-            : "task",
-        details: t.description ?? undefined,
+        type: t.taskType === "milestone" ? "milestone" : t.taskType === "summary" ? "summary" : "task",
+        details: unpackTaskDescription(t.description).text || undefined,
         open: true,
         sortOrder: i,
+        code: meta.id,
+        cost: meta.costDirect,
+        weightPct: meta.weightPct,
+        floatDays: meta.floatDays,
+        critical: meta.critical,
+        durationDays: meta.durationDays,
+        qty: meta.qty,
+        unit: meta.unit,
       };
-
-      if (ganttTask.type === "summary") {
-        lastSummaryId = t.id;
-        ganttTask.parent = undefined;
-      } else {
-        ganttTask.parent = lastSummaryId ?? undefined;
-      }
-
+      // Lags por dependencia: se guardan con código APU → traducir a db id.
+      // (codeToDbId se llena en la pasada anterior a este punto para todas
+      // las tareas, porque el mapa se completa antes de la segunda pasada.)
       ganttMap.set(t.id, ganttTask);
     });
+
+    // Lags: código APU → db id, ahora que codeToDbId está completo
+    for (const t of sorted) {
+      const { meta } = unpackTaskDescription(t.description);
+      const g = ganttMap.get(t.id)!;
+      if (!meta.depLags) continue;
+      g.depLags = {};
+      for (const [code, lag] of Object.entries(meta.depLags)) {
+        const dbId = codeToDbId.get(code);
+        if (dbId) g.depLags[dbId] = lag;
+      }
+    }
+
+    // Segunda pasada: parent por capítulo ("CH:<capítulo>" → db id del summary)
+    for (const t of sorted) {
+      const { meta } = unpackTaskDescription(t.description);
+      const g = ganttMap.get(t.id)!;
+      if (g.type === "summary") { g.parent = undefined; continue; }
+      const parentDbId = meta.parent ? codeToDbId.get(meta.parent) : undefined;
+      g.parent = parentDbId;
+    }
 
     return Array.from(ganttMap.values());
   }
