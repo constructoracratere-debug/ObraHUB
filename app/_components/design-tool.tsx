@@ -1120,7 +1120,29 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
                 </div>
               </div>
             ) : view === "planta" ? (
-              urbanization && showUrban2D ? <UrbanSiteSvg urb={urbanization} /> : <PlanSvg plan={plan} onlyLevel={levelView} onEdit={applyPlan} />
+              <div className="relative h-full w-full">
+                {urbanization && (
+                  <div className="absolute left-3 top-14 z-20 flex flex-wrap items-center gap-1 rounded-xl bg-[#070d1a]/90 p-1 ring-1 ring-emerald-500/35 backdrop-blur">
+                    <button type="button" onClick={() => setShowUrban2D(true)} className={`rounded-lg px-2 py-0.5 text-[10px] font-semibold ${showUrban2D ? "bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/50" : "text-slate-400 hover:text-white"}`}>
+                      🏘️ Urbanización ({urbanization.units.length})
+                    </button>
+                    <button type="button" onClick={() => setShowUrban2D(false)} className={`rounded-lg px-2 py-0.5 text-[10px] font-semibold ${!showUrban2D ? "bg-sky-500/25 text-sky-200 ring-1 ring-sky-400/50" : "text-slate-400 hover:text-white"}`}>
+                      🏠 Casa Tipo
+                    </button>
+                    {showUrban2D && (
+                      <>
+                        <span className="mx-0.5 h-3 w-px bg-white/15" />
+                        {([["rotonda_circular", "⭕ Circular"], ["calle_central", "🛣️ Calle"], ["cluster_plaza", "🌳 Clúster"], ["pareadas", "🏘️ Pareadas"]] as const).map(([k, lbl]) => (
+                          <button key={k} type="button" onClick={() => setUrbanLayout(k)} className={`rounded-md px-1.5 py-0.5 text-[9.5px] font-medium ${urbanLayout === k ? "bg-amber-400/20 text-amber-200 ring-1 ring-amber-400/40" : "text-slate-400 hover:text-white"}`}>
+                            {lbl}
+                          </button>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                )}
+                {urbanization && showUrban2D ? <UrbanSiteSvg urb={urbanization} /> : <PlanSvg plan={plan} onlyLevel={levelView} onEdit={applyPlan} />}
+              </div>
             )
             : view === "corte" ? (() => {
                 const shift = (ps: Prim[], dx: number, dy: number): Prim[] => ps.map((p) =>
