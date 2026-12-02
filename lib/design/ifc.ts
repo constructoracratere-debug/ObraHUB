@@ -318,16 +318,14 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
       };
       let cursor = s0;
       for (const o of os) {
-        seg(cursor, o.at - o.w / 2, 0, fft, "tramo");
+        const pre = seg(cursor, o.at - o.w / 2, 0, fft, "tramo");
         const ante = o.sill > 0.02 ? seg(o.at - o.w / 2, o.at + o.w / 2, 0, o.sill, "antepecho") : null;
-        const dinte = o.head < fft - 0.02 ? seg(o.at - o.w / 2, o.at + o.w / 2, o.head, fft - o.head, "dintel") : null;
+        // Sin dinteles/dientes de mampostería colgados: los vanos suben hasta la
+        // cara inferior de la viga de amarre superior (fft - 0.25 m, NSR-10 E.4.4).
+        const wallTop = fft - 0.25;
+        const dinte = o.head < wallTop - 0.02 ? seg(o.at - o.w / 2, o.at + o.w / 2, o.head, wallTop - o.head, "dintel") : null;
         cursor = o.at + o.w / 2;
-        // Opening formal: geometría = el volumen del vano (coincide con los
-        // sólidos). Host = el dintel (o antepecho): con muros SEGMENTADOS no
-        // existe un único muro que contenga el vacío (el visor sin CSG es la
-        // razón de la segmentación); el vano toca el host por su cara
-        // superior (contacto de frontera) — verificado al importar en BIM.
-        hostSeg = dinte ?? ante ?? hostSeg;
+        hostSeg = dinte ?? ante ?? pre ?? hostSeg;
         const host = hostSeg;
         if (host) {
           const ox = along === "x" ? o.at : cx;
@@ -410,7 +408,7 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
         else if (d.x < 0.35) doorSide = "oeste";
         else if (d.x > W - 0.35) doorSide = "este";
         if (doorSide !== side) continue;
-        ops.push({ at: side === "oeste" || side === "este" ? d.y : d.x, w: d.width, sill: 0, head: 2.1, kind: "door" });
+        ops.push({ at: side === "oeste" || side === "este" ? d.y : d.x, w: d.width, sill: 0, head: fft - 0.25, kind: "door" });
       }
       for (const w of winN.filter((x) => x.level === lvl)) {
         if (w.wall !== side) continue;
@@ -419,7 +417,7 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
         const edgePos = side === "norte" ? room.y + room.depth : side === "sur" ? room.y : side === "este" ? room.x + room.width : room.x;
         const buildingEdge = side === "norte" ? D : side === "sur" ? 0 : side === "este" ? W : 0;
         if (Math.abs(edgePos - buildingEdge) > 0.35) continue;
-        ops.push({ at: w.x, w: w.width, sill: w.sill, head: w.sill + w.height, kind: "window" });
+        ops.push({ at: w.x, w: w.width, sill: w.sill, head: fft - 0.25, kind: "window" });
       }
       return ops;
     };
@@ -442,7 +440,7 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
       const ops2 = doorsN
         // Consistencia axis↔arista: muro "x" se corta con puertas axis "x".
         .filter((d) => d.level === lvl && (e.along === "x") === (d.axis !== "y") && (e.along === "x" ? Math.abs(d.y - e.cy) < 0.15 : Math.abs(d.x - e.cx) < 0.15))
-        .map((d) => ({ at: e.along === "x" ? d.x : d.y, w: d.width, sill: 0, head: 2.1, kind: "door" as const }));
+        .map((d) => ({ at: e.along === "x" ? d.x : d.y, w: d.width, sill: 0, head: fft - 0.25, kind: "door" as const }));
       if (ops2.length === 0) {
         wall(e.cx, e.cy, e.along === "x" ? e.len : ti, e.along === "x" ? ti : e.len, e.along === "x" ? "x" : "y", intSet, name);
       } else {

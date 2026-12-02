@@ -225,11 +225,11 @@ class PdfPen implements PlotPen {
   setPlot(den: number) { this.den = den; }
 
   private lw(layer: string, thin: boolean | undefined, cls?: string): string {
-    // Calibración de estudio arquitectónico para PDF: 0.58× sobre plumilla CAD
-    // (corte ~0.40 mm nítido, perfil ~0.20 mm, fino/eje ~0.08 mm) + extremos redondeados.
-    let w = penMm(layer, this.den, cls) * 0.58;
-    if (thin) w *= 0.68;
-    return `1 J 1 j ${fmt(Math.max(0.06, w) * PT)} w`;
+    // Plumillas de la tabla CPNAA §4.3 (plotMm), SIN reescala: son las que
+    // verifica scripts/test-design-dxf.mjs contra la jerarquía ISO 128.
+    let w = penMm(layer, this.den, cls);
+    if (thin) w *= 0.72;
+    return `1 J 1 j ${fmt(w * PT)} w`;
   }
 
   /** Jerarquía tonal de estudio (negro en corte, gris medio en mobiliario/ejes/cotas, color técnico en acero). */
@@ -247,7 +247,7 @@ class PdfPen implements PlotPen {
   private dashPat(layer: string, dash: boolean | undefined): string {
     if (!dash) return "[] 0 d";
     const cls = PEN_BY_LAYER[layer] ?? "profile";
-    const mm = cls === "ejes" ? [10, 2.5, 1.8, 2.5] : [4.5, 2.5];
+    const mm = cls === "ejes" ? [12, 3, 2, 3] : [6, 3];
     return `[${mm.map((v) => fmt(v * PT)).join(" ")}] 0 d`;
   }
 
