@@ -173,9 +173,8 @@ export function buildMiniUrbanizacion(
   let clusters: Array<{ cx: number; cy: number; plazaR: number; roadR: number }> | undefined;
 
   if (layout === "rotonda_circular") {
-    // Agrupaciones de CÍRCULOS PEQUEÑOS vecinales (6–8 casas por plazoleta)
-    // conectados por avenida central desde la Portería hasta el Kiosko en Guadua.
-    const perCluster = n <= 8 ? n : Math.min(8, Math.max(6, Math.ceil(n / Math.ceil(n / 7))));
+    // Agrupaciones de CÍRCULOS PEQUEÑOS vecinales (4–6 casas por plazoleta para privacidad)
+    const perCluster = n <= 6 ? n : Math.min(6, Math.max(4, Math.ceil(n / Math.ceil(n / 5))));
     const nClusters = Math.max(1, Math.ceil(n / perCluster));
     const cols = nClusters <= 2 ? nClusters : 2;
     const rows = Math.ceil(nClusters / cols);
@@ -235,41 +234,75 @@ export function buildMiniUrbanizacion(
     roadAreaM2 = r2(siteW * roadW);
     greenAreaM2 = r2(Math.max(0, siteW * siteD - roadAreaM2 - n * uw * ud) * 0.5);
   } else if (layout === "cluster_plaza") {
-    // Casas rodeando una plaza verde central de 12×10 m
-    const plazaW = 12, plazaD = 10;
-    const topN = Math.ceil(n / 2);
-    const botN = n - topN;
-    for (let i = 0; i < topN; i++) {
-      units.push({ id: `C-${String(i + 1).padStart(2, "0")}`, x: r2(setback + i * (uw + setback)), y: r2(setback + ud + plazaD + roadW), w: uw, d: ud, rotDeg: 180 });
+    // MINI-CIUDAD EN CUADRÍCULA: manzanas privadas de 4 a 6 casas (2×2 o 3×2)
+    // separadas por calles arboladas de 6.5 m — cero sensación de granja lineal.
+    const perBlock = n <= 6 ? n : 6;
+    const nBlocks = Math.max(1, Math.ceil(n / perBlock));
+    const bCols = Math.max(1, Math.ceil(Math.sqrt(nBlocks)));
+    const bRows = Math.ceil(nBlocks / bCols);
+    const blockW = 3 * uw + 2 * setback;
+    const blockD = 2 * ud + 5.0; // patio/jardín privado entre las 2 filas de la manzana
+    const pitchX = blockW + roadW;
+    const pitchY = blockD + roadW;
+    let placed = 0;
+    for (let bi = 0; bi < nBlocks; bi++) {
+      const bc = bi % bCols;
+      const br = Math.floor(bi / bCols);
+      const bx0 = setback + bc * pitchX;
+      const by0 = setback + br * pitchY;
+      const countHere = Math.min(perBlock, n - placed);
+      for (let i = 0; i < countHere; i++) {
+        const r = i < 3 ? 0 : 1;
+        const c = i % 3;
+        units.push({
+          id: `C-${String(placed + 1).padStart(2, "0")}`,
+          x: r2(bx0 + c * (uw + setback)),
+          y: r2(by0 + (r === 0 ? 0 : ud + 5.0)),
+          w: uw,
+          d: ud,
+          rotDeg: r === 0 ? 0 : 180,
+        });
+        placed++;
+      }
     }
-    for (let i = 0; i < botN; i++) {
-      units.push({ id: `C-${String(topN + i + 1).padStart(2, "0")}`, x: r2(setback + i * (uw + setback)), y: setback, w: uw, d: ud, rotDeg: 0 });
-    }
-    siteW = r2(Math.max(plazaW + 2 * setback, setback + topN * (uw + setback)));
-    siteD = r2(setback * 2 + ud * 2 + plazaD + roadW);
-    roadAreaM2 = r2(siteW * roadW);
-    greenAreaM2 = r2(plazaW * plazaD + Math.max(0, siteW * siteD - roadAreaM2 - plazaW * plazaD - n * uw * ud) * 0.35);
+    siteW = r2(setback * 2 + bCols * blockW + Math.max(0, bCols - 1) * roadW);
+    siteD = r2(setback * 2 + bRows * blockD + Math.max(0, bRows - 1) * roadW + 6);
+    roadAreaM2 = r2((Math.max(1, bCols - 1) * siteD + Math.max(1, bRows - 1) * siteW) * roadW * 0.65);
+    greenAreaM2 = r2(Math.max(0, siteW * siteD - roadAreaM2 - n * uw * ud) * 0.55);
   } else {
-    // Manzanas pareadas (bloques de 2 casas adosadas con retiro de 3 m entre bloques)
-    const pairs = Math.ceil(n / 2);
-    const pairsPerRow = Math.ceil(pairs / 2);
-    for (let i = 0; i < n; i++) {
-      const pairIdx = Math.floor(i / 2);
-      const sideInPair = i % 2;
-      const row = pairIdx < pairsPerRow ? 0 : 1;
-      const col = pairIdx < pairsPerRow ? pairIdx : pairIdx - pairsPerRow;
-      units.push({
-        id: `C-${String(i + 1).padStart(2, "0")}`,
-        x: r2(setback + col * (uw * 2 + 3.0) + sideInPair * uw),
-        y: r2(row === 0 ? setback : setback + ud + roadW),
-        w: uw,
-        d: ud,
-        rotDeg: row === 0 ? 0 : 180,
-      });
+    // CUADRAS PRIVADAS PAREADAS: grupitos de 4 casas (2 dúplex por manzana) en retícula urbana
+    const perBlock = 4;
+    const nBlocks = Math.max(1, Math.ceil(n / perBlock));
+    const bCols = Math.max(1, Math.ceil(Math.sqrt(nBlocks)));
+    const bRows = Math.ceil(nBlocks / bCols);
+    const blockW = uw * 2 + setback;
+    const blockD = ud * 2 + 5.0;
+    const pitchX = blockW + roadW;
+    const pitchY = blockD + roadW;
+    let placed = 0;
+    for (let bi = 0; bi < nBlocks; bi++) {
+      const bc = bi % bCols;
+      const br = Math.floor(bi / bCols);
+      const bx0 = setback + bc * pitchX;
+      const by0 = setback + br * pitchY;
+      const countHere = Math.min(perBlock, n - placed);
+      for (let i = 0; i < countHere; i++) {
+        const r = i < 2 ? 0 : 1;
+        const c = i % 2;
+        units.push({
+          id: `C-${String(placed + 1).padStart(2, "0")}`,
+          x: r2(bx0 + c * uw),
+          y: r2(by0 + (r === 0 ? 0 : ud + 5.0)),
+          w: uw,
+          d: ud,
+          rotDeg: r === 0 ? 0 : 180,
+        });
+        placed++;
+      }
     }
-    siteW = r2(setback + pairsPerRow * (uw * 2 + 3.0));
-    siteD = r2(setback * 2 + ud * 2 + roadW);
-    roadAreaM2 = r2(siteW * roadW);
+    siteW = r2(setback * 2 + bCols * blockW + Math.max(0, bCols - 1) * roadW);
+    siteD = r2(setback * 2 + bRows * blockD + Math.max(0, bRows - 1) * roadW + 6);
+    roadAreaM2 = r2((Math.max(1, bCols - 1) * siteD + Math.max(1, bRows - 1) * siteW) * roadW * 0.65);
     greenAreaM2 = r2(Math.max(0, siteW * siteD - roadAreaM2 - n * uw * ud) * 0.55);
   }
 
