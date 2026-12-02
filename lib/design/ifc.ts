@@ -657,9 +657,12 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
           rebar(te, iy + dTrans, cadZ + dVert, "x", lenX, `Ø3/8" Viga int y=${f(iy)} N${lvl + 1}${dTrans > 0 ? "N" : "S"}${dVert > 0 ? "Sup" : "Inf"}`, 0.0048);
         }
         const fw2 = cadW - 2 * COVER;
+        const fh2 = cadH - 2 * COVER;
         for (let d = 0.20; d < lenX - 0.15; d += 0.20) {
           rebar(te + d, iy - fw2 / 2, cadZ - cZ, "y", fw2, `Fleje VigIntY y=${f(iy)} N${lvl + 1} d=${f(d)}I`, 0.0032);
           rebar(te + d, iy - fw2 / 2, cadZ + cZ, "y", fw2, `Fleje VigIntY y=${f(iy)} N${lvl + 1} d=${f(d)}S`, 0.0032);
+          rebar(te + d, iy - fw2 / 2, cadZ - cZ, "z", fh2, `Fleje VigIntY y=${f(iy)} N${lvl + 1} d=${f(d)}VS`, 0.0032);
+          rebar(te + d, iy + fw2 / 2, cadZ - cZ, "z", fh2, `Fleje VigIntY y=${f(iy)} N${lvl + 1} d=${f(d)}VN`, 0.0032);
         }
       }
       for (const ix of innerXs) {
@@ -668,9 +671,12 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
           rebar(ix + dTrans, te, cadZ + dVert, "y", lenY, `Ø3/8" Viga int x=${f(ix)} N${lvl + 1}${dTrans > 0 ? "E" : "O"}${dVert > 0 ? "Sup" : "Inf"}`, 0.0048);
         }
         const fw2 = cadW - 2 * COVER;
+        const fh2 = cadH - 2 * COVER;
         for (let d = 0.20; d < lenY - 0.15; d += 0.20) {
           rebar(ix - fw2 / 2, te + d, cadZ - cZ, "x", fw2, `Fleje VigIntX x=${f(ix)} N${lvl + 1} d=${f(d)}I`, 0.0032);
           rebar(ix - fw2 / 2, te + d, cadZ + cZ, "x", fw2, `Fleje VigIntX x=${f(ix)} N${lvl + 1} d=${f(d)}S`, 0.0032);
+          rebar(ix - fw2 / 2, te + d, cadZ - cZ, "z", fh2, `Fleje VigIntX x=${f(ix)} N${lvl + 1} d=${f(d)}VO`, 0.0032);
+          rebar(ix + fw2 / 2, te + d, cadZ - cZ, "z", fh2, `Fleje VigIntX x=${f(ix)} N${lvl + 1} d=${f(d)}VE`, 0.0032);
         }
       }
 
@@ -1174,14 +1180,21 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
             along(z, -off, `Ø${fdn.longDia === 4 ? "1/2" : "3/8"}" Viga cimentación ${tag} A ${si + 1} (NSR-10 E.2.2.1)`);
             along(z, off, `Ø${fdn.longDia === 4 ? "1/2" : "3/8"}" Viga cimentación ${tag} B ${si + 1} (NSR-10 E.2.2.1)`);
           }
-          // estribos cerrados cada 200 mm (No.2): 4 lados
+          // estribos cerrados cada 200 mm (No.2): 2 lados transversales + 2 verticales (z)
           const iw = bw - 2 * cv + 0.006, ih = bh - 2 * cv + 0.006;
           for (let s = 0.10; s < sg.len - 0.05; s += fdn.stirrupSpacing) {
             const px = sg.horiz ? sg.x1 + s : cx, py = sg.horiz ? cy : sg.y1 + s;
-            rebar(px - iw / 2, py - iw / 2, zLo, "x", iw, `Estribo No.2 Viga cimentación ${si + 1} s=${f(s)} inf`, stD);
-            rebar(px - iw / 2, py + iw / 2, zHi, "x", iw, `Estribo No.2 Viga cimentación ${si + 1} s=${f(s)} sup`, stD);
-            rebar(px - iw / 2, py - iw / 2, zLo, "y", iw, `Estribo No.2 Viga cimentación ${si + 1} s=${f(s)} O`, stD);
-            rebar(px + iw / 2, py - iw / 2, zLo, "y", iw, `Estribo No.2 Viga cimentación ${si + 1} s=${f(s)} E`, stD);
+            if (sg.horiz) {
+              rebar(px, py - iw / 2, zLo, "y", iw, `Estribo No.2 Viga cimentación ${si + 1} s=${f(s)} inf`, stD);
+              rebar(px, py - iw / 2, zHi, "y", iw, `Estribo No.2 Viga cimentación ${si + 1} s=${f(s)} sup`, stD);
+              rebar(px, py - iw / 2, zLo, "z", ih, `Estribo No.2 Viga cimentación ${si + 1} s=${f(s)} VS`, stD);
+              rebar(px, py + iw / 2, zLo, "z", ih, `Estribo No.2 Viga cimentación ${si + 1} s=${f(s)} VN`, stD);
+            } else {
+              rebar(px - iw / 2, py, zLo, "x", iw, `Estribo No.2 Viga cimentación ${si + 1} s=${f(s)} inf`, stD);
+              rebar(px - iw / 2, py, zHi, "x", iw, `Estribo No.2 Viga cimentación ${si + 1} s=${f(s)} sup`, stD);
+              rebar(px - iw / 2, py, zLo, "z", ih, `Estribo No.2 Viga cimentación ${si + 1} s=${f(s)} VO`, stD);
+              rebar(px + iw / 2, py, zLo, "z", ih, `Estribo No.2 Viga cimentación ${si + 1} s=${f(s)} VE`, stD);
+            }
           }
         });
       }
