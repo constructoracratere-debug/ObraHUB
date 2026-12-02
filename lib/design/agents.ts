@@ -54,7 +54,9 @@ DISEÑO ESTÉTICO ÓPTIMO dentro de mampostería confinada:
 - VENTANAS DE PISO A TECHO en sala (dinteles a 2.40 m si floorToFloor ≥ 2.8)
 - DOBLE ALTURA o ventilación cruzada en sala/estar si el programa lo permite
 - INTEGRACIÓN social: sala-comedor-cocina conectados sin muros divisorios innecesarios
-- PATIO DE AIRE o jardín interior para iluminación natural en espacios interiores
+- PATIO DE LUZ / JARDÍN INTERIOR OBLIGATORIO: incluye siempre un patio interior o pozo de luz abierto (type: "patio", mín. 2.0×2.2 m) para iluminación cenital y ventilación cruzada en zona central (baños/circulación/cocina) — PROHIBIDO hacer un cajón cuadriculado sin entradas de luz.
+- PORCHE / TERRAZA CUBIERTA DE ACCESO: incluye un porche o terraza de acceso (type: "terraza", prof. 1.5–2.2 m) con alero/voladizo arquitectónico (0.85–1.20 m) y ventanal amplio piso-techo o antepecho bajo (sill: 0.35–0.45 m, height: 1.90–2.10 m) en sala-comedor, respetando el límite de aberturas NSR-10 E.3.6.
+- SISTEMA SECUENCIAL / AMPLIACIÓN FUTURA (CASAS DE 1 PISO): si "levels": 1, diseña la planta pensando en ampliación futura a 2° piso: deja una reserva clara de espacio para futura escalera (ej. "Hall / Futura Escalera" de 2.0×3.2 m junto al acceso o patio, sin muros portantes que estorben) y alinea ejes continuos listos para recibir el 2° piso (NSR-10 Título E).
 - ORIENTACIÓN: espacios sociales al norte o oriente (Colombia: menor radiación); servicios al sur/occidente
 - PROPORCIONES ÁUREAS: proporción de vanos 1:1.4 (alto:ancho) en fachadas principales
 
@@ -173,7 +175,8 @@ REGLAS ESTRICTAS DE CASA TIPO (NSR-10 TÍTULO E):
 - Máximo 2 pisos ("levels": 1 o 2, NUNCA 3+).
 - Área total por casa ≤ 180 m² (típico 60–115 m² para repetir 16–30 casas sin superar 1,900 m²).
 - Altura libre espaciosa: "floorToFloor": 2.75 a 2.85 m. Evitar dinteles o dientes innecesarios.
-- Distribución limpia y repetitiva en mampostería confinada: sala-comedor, cocina, 2–3 alcobas, 1–2 baños, patio/ropas, y escalera con descanso si tiene 2 pisos.
+- Distribución contemporánea (NO cajón cuadriculado) en mampostería confinada: incluye porche/terraza cubierta de acceso, patio de luz interior (iluminación/ventilación cruzada), ventanales generosos en zona social (respetando NSR-10 E.3.6), sala-comedor, cocina, 2–3 alcobas, 1–2 baños y escalera con descanso si tiene 2 pisos.
+- SISTEMA SECUENCIAL (si "levels": 1): deja reserva de espacio para futura escalera ("Futura Escalera" ~2.0×3.2 m) y ejes continuos para que la familia pueda ampliar a 2° piso sin demoler muros portantes (NSR-10 Título E).
 - Los espacios del primer piso llevan "level": 0; los del segundo piso llevan "level": 1.
 
 Responde SOLO este JSON:

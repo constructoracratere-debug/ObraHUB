@@ -935,7 +935,7 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
     const CERCHADA = new Set(["mamposteria_confinada", "bahareque_encamisado", "madera", "guadua", "tierra", "acero_liviano"]);
     const esCubierta = lvl === levels - 1 && CERCHADA.has(system);
     if (esCubierta) {
-      const alero = 0.40;
+      const alero = 0.45; // alero generoso tropical (protección solar/lluvia + expresión arquitectónica)
       const pitch = 0.30; // 30% — teja de barro (E.6.3)
       const run = D / 2 + alero;
       const rise = Math.round(run * pitch * 100) / 100;
@@ -958,7 +958,7 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
         const prod = id();
         lines.push(`#${prod}= IFCSLAB('${guid(`RF${lado}${lvl}`)}',#${owner},'Cubierta teja dos aguas — faldón ${lado} 30%',$,$,#${pl},#${prd},$,.ROOF.);`);
         pushRoof(solid, roofMatName, prod, `faldon${lado}`);
-        pset(prod, "Pset_ObraHub_5D6D", [["Fase", "Cubierta"], ["Codigo", "A-CUBT"], ["Pendiente", "30%"], ["Alero", "0.40 m"]], `P5RF:${lado}${lvl}`);
+        pset(prod, "Pset_ObraHub_5D6D", [["Fase", "Cubierta"], ["Codigo", "A-CUBT"], ["Pendiente", "30%"], ["Alero", "0.48 m"]], `P5RF:${lado}${lvl}`);
         qto(prod, [["A", "Área faldón", (W + 2 * alero) * slopeLen]], `Q5RF:${lado}${lvl}`);
         products.push(prod);
       }
@@ -970,6 +970,25 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
       const cumbP = id();
       lines.push(`#${cumbP}= IFCBEAM('${guid(`CB${lvl}`)}',#${owner},'Cumbrera — ${cerchaMatName}',$,$,#${cumbPl},#${cumbPrd},$,.BEAM.);`);
       pushRoof(cumb, cerchaMatName, cumbP, "cumbrera");
+      // Marquesina / Voladizo arquitectónico sobre el acceso Sur (protección lluvia/sol + jerarquía de fachada)
+      const frontDoor = plan.doors.find((d) => d.level === 0 && (d.from === "exterior" || d.to === "exterior") && d.y <= 0.3);
+      const marqX = Math.max(1.4, Math.min(W - 1.4, frontDoor ? frontDoor.x : W / 2));
+      const marqW = Math.min(Math.max(2.4, (frontDoor?.width ?? 1.0) + 1.4), W * 0.6);
+      const marqSolid = solidBox(marqX, -0.24, fft - 0.14, marqW, 0.48, 0.12, "x");
+      const marqPrd = shapeRep(marqSolid, `MQ${z0}`);
+      const marqPl = ent(`MQPL:${z0}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
+      const marqP = id();
+      lines.push(`#${marqP}= IFCPLATE('${guid(`MQ${lvl}`)}',#${owner},'Voladizo / Marquesina de acceso (${f(marqW)}×0.48 m)',$,$,#${marqPl},#${marqPrd},$,.SHEET.);`);
+      pushRoof(marqSolid, "Concreto arquitectónico 21 MPa", marqP, "marquesina");
+      // Lucernario / Tragaluz cenital acristalado (entrada de luz natural al centro de la vivienda)
+      const skyW = Math.min(1.8, W * 0.28);
+      const skyL = Math.min(1.1, D * 0.20);
+      const skySolid = solidBox(W / 2, D / 2 - skyL / 2 - 0.15, fft + rise - 0.14, skyW, skyL, 0.08, "x", -theta);
+      const skyPrd = shapeRep(skySolid, `SK${z0}`);
+      const skyPl = ent(`SKPL:${z0}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
+      const skyP = id();
+      lines.push(`#${skyP}= IFCPLATE('${guid(`SK${lvl}`)}',#${owner},'Lucernario cenital / Entrada de luz natural (${f(skyW)}×${f(skyL)} m)',$,$,#${skyPl},#${skyPrd},$,.CURTAIN_PANEL.);`);
+      pushRoof(skySolid, "Vidrio templado 6 mm (Lucernario)", skyP, "lucernario");
       // Tímpanos del ático (cerramiento en ladrillo en extremos oeste y este):
       // UN muro de PERFIL TRIANGULAR real — base horizontal sobre la viga de
       // amarre y dos lados a la pendiente exacta del faldón. Antes eran 5
