@@ -783,20 +783,22 @@ export function facadePrimitives(plan: FloorPlan, side: WallSide): Prim[] {
     const buildingEdge = side === "norte" ? D : side === "sur" ? 0 : side === "este" ? W : 0;
     if (Math.abs(edgePos - buildingEdge) > 0.35) continue; // ventana interior, no da a fachada
     const z0 = w.level * fft;
-    const x = w.x;
-    const wx = x - w.width / 2, wy = z0 + w.sill;
+    const ww = Math.min(w.width, Math.max(0.4, facadeW - 0.30));
+    const wx = Math.max(0.15, Math.min(facadeW - ww - 0.15, w.x - ww / 2));
+    const x = wx + ww / 2;
+    const wy = z0 + w.sill;
     // Marco doble + cruz de paños — convención gráfica (Ching).
-    out.push({ t: "H", l: L, x: wx, y: wy, w: w.width, h: w.height });
-    out.push({ t: "H", l: L, x: wx + 0.06, y: wy + 0.06, w: w.width - 0.12, h: w.height - 0.12 });
-    out.push({ t: "L", l: L, x1: wx + 0.06, y1: z0 + w.sill + w.height / 2, x2: wx + w.width - 0.06, y2: z0 + w.sill + w.height / 2 });
+    out.push({ t: "H", l: L, x: wx, y: wy, w: ww, h: w.height });
+    out.push({ t: "H", l: L, x: wx + 0.06, y: wy + 0.06, w: ww - 0.12, h: w.height - 0.12 });
+    out.push({ t: "L", l: L, x1: wx + 0.06, y1: z0 + w.sill + w.height / 2, x2: wx + ww - 0.06, y2: z0 + w.sill + w.height / 2 });
     out.push({ t: "L", l: L, x1: x, y1: wy + 0.06, x2: x, y2: wy + w.height - 0.06 });
     // VIDRIO: 2 diagonales finas por paño (Ching: reflejo del vidrio).
-    const paneW = w.width / 2;
+    const paneW = ww / 2;
     out.push({ t: "L", l: L, x1: wx + 0.09, y1: wy + 0.09, x2: wx + paneW - 0.04, y2: wy + w.height - 0.09, thin: true });
-    out.push({ t: "L", l: L, x1: wx + paneW + 0.04, y1: wy + 0.09, x2: wx + w.width - 0.09, y2: wy + w.height - 0.09, thin: true });
+    out.push({ t: "L", l: L, x1: wx + paneW + 0.04, y1: wy + 0.09, x2: wx + ww - 0.09, y2: wy + w.height - 0.09, thin: true });
     // Antepecho proyectado (ledgerilla) + dintel marcado.
-    out.push({ t: "L", l: L, x1: x - w.width / 2 - 0.07, y1: z0 + w.sill - 0.05, x2: x + w.width / 2 + 0.07, y2: z0 + w.sill - 0.05 });
-    out.push({ t: "L", l: L, x1: wx, y1: wy + w.height + 0.1, x2: wx + w.width, y2: wy + w.height + 0.1, thin: true });
+    out.push({ t: "L", l: L, x1: x - ww / 2 - 0.07, y1: z0 + w.sill - 0.05, x2: x + ww / 2 + 0.07, y2: z0 + w.sill - 0.05 });
+    out.push({ t: "L", l: L, x1: wx, y1: wy + w.height + 0.1, x2: wx + ww, y2: wy + w.height + 0.1, thin: true });
   }
 
   // Puerta principal (conecta con "exterior") — lado por su EJE derivado.

@@ -466,7 +466,7 @@ function detalleE3Union(): Prim[] {
   for (let i = 0; i < 5; i++) {
     out.push({ t: "L", l: "ESTRUCTURA-VIGAS", x1: 0.95 + i * 0.2, y1: 0.85, x2: 0.95 + i * 0.2, y2: 1.05, thin: true });
   }
-  out.push({ t: "T", l: "TEXTOS", x: 0, y: 2.15, h: 0.13, s: "NUDA: estribos Ø1/4\" @ 0.10 (confinamiento NSR-10 C.21)" });
+  out.push({ t: "T", l: "TEXTOS", x: 0, y: 2.38, h: 0.13, s: "NUDA: estribos Ø1/4\" @ 0.10 (confinamiento NSR-10 C.21)" });
   out.push({ t: "T", l: "TEXTOS", x: 0, y: -0.28, h: 0.13, s: "UNIÓN VIGA-COLUMNA — ESQUEMA" });
   return out;
 }
@@ -484,8 +484,8 @@ function detalleE4Zapata(): Prim[] {
     out.push({ t: "C", l: "ESTRUCTURA-VIGAS", x: xx, y: y + 0.08, r: 0.04 });
     out.push({ t: "C", l: "ESTRUCTURA-VIGAS", x: xx, y: y + th - 0.08, r: 0.04 });
   }
-  out.push({ t: "T", l: "TEXTOS", x, y: y + th + 1.0, h: 0.13, s: `ZAPATA ${pad.toFixed(2)}×${pad.toFixed(2)}×${th.toFixed(2)} m` });
-  out.push({ t: "T", l: "TEXTOS", x, y: y + th + 0.75, h: 0.13, s: "Malla Ø 3/8\" @ 0.20 AMBOS SENTIDOS" });
+  out.push({ t: "T", l: "TEXTOS", x: x + pad + 0.25, y: y + th + 0.85, h: 0.13, s: `ZAPATA ${pad.toFixed(2)}×${pad.toFixed(2)}×${th.toFixed(2)} m` });
+  out.push({ t: "T", l: "TEXTOS", x: x + pad + 0.25, y: y + th + 0.58, h: 0.13, s: "Malla Ø 3/8\" @ 0.20 AMBOS SENTIDOS" });
   out.push({ t: "T", l: "TEXTOS", x, y: -0.28, h: 0.13, s: "DESCANSA EN SUELO FIRME (q admisible del estudio)" });
   return out;
 }
@@ -599,7 +599,7 @@ export function despiecesPrimitives(plan: FloorPlan): Prim[] {
       const tLen = Math.max(0.22, (LAP / W) * drawW);
       b1.push({ t: "L", l: "S-ACERO-TRASLAPO", x1: tx, y1: vY + 0.15, x2: Math.min(drawW - 0.1, tx + tLen), y2: vY + 0.15, dash: true });
       b1.push({ t: "L", l: "S-ACERO-TRASLAPO", x1: tx, y1: vY + vH - 0.15, x2: Math.min(drawW - 0.1, tx + tLen), y2: vY + vH - 0.15, dash: true });
-      b1.push({ t: "T", l: "S-DESPIECE", x: tx, y: vY + vH + 0.12, h: 0.10, s: `TRASLAPO Lt=${LAP.toFixed(2)}m (Alambre #18)` });
+      b1.push({ t: "T", l: "S-DESPIECE", x: Math.min(tx, drawW - 1.4), y: vY + vH + 0.12, h: 0.095, s: `TRASLAPO Lt=${LAP.toFixed(2)}m` });
     }
   }
   // Flejes cerrados @0.10m en zonas de confinamiento (0.60m) y @0.20m en centro (capa S-ACERO-ESTRIBOS cyan)
