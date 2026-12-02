@@ -5,6 +5,8 @@ import * as THREE from "three";
 import { IfcAPI, IFCCOLUMN, IFCBEAM, IFCSLAB, IFCFOOTING, IFCWALLSTANDARDCASE, IFCWINDOW, IFCDOOR, IFCFURNISHINGELEMENT, IFCPLATE, IFCMEMBER, IFCDISCRETEACCESSORY, IFCBUILDINGELEMENTPART, IFCMECHANICALFASTENER, IFCREINFORCINGBAR, IFCCOVERING, IFCFLOWTERMINAL, IFCFLOWSEGMENT, IFCDISTRIBUTIONELEMENT, IFCSTAIRFLIGHT } from "web-ifc";
 import type { FloorPlan } from "@/lib/design/schema";
 import type { MiniUrbanizacion } from "@/lib/design/mass-housing";
+import { buildPlumbingNetwork } from "@/lib/design/plumbing";
+import { buildElectricalNetwork } from "@/lib/design/electrical";
 import { planToIfc } from "@/lib/design/ifc";
 import { mat3d, wallMatOf, roofMatOf, furnitureMatOf, type Mat3D } from "@/lib/design/materials3d";
 import { STRUCTURE_LABELS } from "@/lib/design/schema";
@@ -1152,6 +1154,98 @@ export function IfcLive({
     (sceneRef as any).urbanGroup = urbanGroup;
     frameTarget(urbanGroup, 0.92);
   }, [urbanization, showUrban, status, view, nightMode]);
+
+  // 💧⚡ Overlay 3D directo de redes MEP (RAS + RETIE) en Casa Tipo 1:1 —
+  // garantiza visibilidad 100% nítida de tuberías, codos, tees, cables (fase rojo,
+  // neutro blanco, tierra verde), tablero y luminarias/bombillos.
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene || status !== "ok") return;
+    const prevMep: THREE.Group | undefined = (sceneRef as any).mepGroup;
+    if (prevMep) {
+      scene.remove(prevMep);
+      (sceneRef as any).mepGroup = undefined;
+    }
+    const isUrbanMode = !!(urbanization && showUrban && urbanization.units.length > 1);
+    if (isUrbanMode || (view !== "hidro" && view !== "electrico")) return;
+
+    const g = new THREE.Group();
+    const levels = Math.max(1, plan.levels ?? 1);
+    const fft = plan.floorToFloor || 2.8;
+
+    const addSeg = (a: [number, number, number], b: [number, number, number], zOff: number, r: number, mat: THREE.Material) => {
+      const p1 = new THREE.Vector3(a[0], zOff + a[2], -a[1]);
+      const p2 = new THREE.Vector3(b[0], zOff + b[2], -b[1]);
+      const dir = p2.clone().sub(p1);
+      const len = dir.length();
+      if (len < 0.01) return;
+      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 8), mat);
+      cyl.position.copy(p1).add(p2).multiplyScalar(0.5);
+      cyl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      g.add(cyl);
+    };
+
+    if (view === "hidro") {
+      const mCold = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, emissive: 0x0284c7, emissiveIntensity: 0.45, roughness: 0.3 });
+      const mHot = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xb91c1c, emissiveIntensity: 0.45, roughness: 0.3 });
+      const mDrain = new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xc2410c, emissiveIntensity: 0.45, roughness: 0.35 });
+      const mFit = new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0x475569, emissiveIntensity: 0.3, roughness: 0.4 });
+      for (let lvl = 0; lvl < levels; lvl++) {
+        const net = buildPlumbingNetwork(plan, lvl);
+        const zOff = lvl * fft;
+        for (const p of net.pipes) {
+          const mat = p.kind === "alimentacion" ? mCold : mDrain;
+          addSeg(p.from, p.to, zOff, Math.max(0.028, p.dia * 0.75), mat);
+        }
+        for (const ft of net.fittings) {
+          const sp = new THREE.Mesh(new THREE.SphereGeometry(Math.max(0.045, ft.dia * 0.9), 8, 8), mFit);
+          sp.position.set(ft.at[0], zOff + ft.at[2], -ft.at[1]);
+          g.add(sp);
+        }
+      }
+    } else if (view === "electrico") {
+      const mPhase = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 0.55, roughness: 0.3 });
+      const mNeut = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x94a3b8, emissiveIntensity: 0.45, roughness: 0.3 });
+      const mGnd = new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x16a34a, emissiveIntensity: 0.55, roughness: 0.3 });
+      const mCond = new THREE.MeshStandardMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.25, roughness: 0.5 });
+      const mPanel = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xb45309, emissiveIntensity: 0.4, roughness: 0.4 });
+      const mBulb = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 0.9, roughness: 0.2 });
+
+      for (let lvl = 0; lvl < levels; lvl++) {
+        const net = buildElectricalNetwork(plan, lvl);
+        const zOff = lvl * fft;
+        // Tablero de distribución
+        const pb = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.52, 0.16), mPanel);
+        pb.position.set(net.panel.at[0], zOff + net.panel.at[2], -net.panel.at[1]);
+        g.add(pb);
+        // Electrodo + conductor de polo a tierra (verde)
+        addSeg(net.ground.electrode, net.ground.conductorTo, zOff, 0.026, mGnd);
+        // Conduits translúcidos
+        for (const cd of net.conduits) {
+          addSeg(cd.from, cd.to, zOff, Math.max(0.032, cd.dia * 1.1), mCond);
+        }
+        // Conductores RETIE (Fase rojo, Neutro blanco, Tierra verde)
+        for (const cb of net.cables) {
+          const mat = cb.conductor === "fase" ? mPhase : cb.conductor === "neutro" ? mNeut : mGnd;
+          const off = cb.conductor === "fase" ? -0.018 : cb.conductor === "tierra" ? 0.018 : 0;
+          addSeg(
+            [cb.from[0] + off, cb.from[1] + off, cb.from[2]],
+            [cb.to[0] + off, cb.to[1] + off, cb.to[2]],
+            zOff, 0.016, mat,
+          );
+        }
+        // Bombillos / Luminarias en techo
+        for (const pt of (plan.electrical?.points ?? []).filter((p) => p.level === lvl && p.kind === "iluminacion")) {
+          const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), mBulb);
+          bulb.position.set(pt.x, zOff + fft - 0.14, -pt.y);
+          g.add(bulb);
+        }
+      }
+    }
+
+    scene.add(g);
+    (sceneRef as any).mepGroup = g;
+  }, [plan, view, status, urbanization, showUrban]);
 
   // 🌙 Modo Noche / ☀️ Modo Día: ajusta cielo, luz solar/luna y apliques cálidos en Casa Tipo 1:1
   useEffect(() => {
