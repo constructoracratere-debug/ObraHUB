@@ -13,6 +13,7 @@
  */
 import type { FloorPlan } from "./design/schema";
 import { takeoff, type TakeoffLine } from "./passport/takeoff";
+import { calcularAiuIva } from "./prices/aiu-iva";
 import { PRICES, type PriceLine } from "./passport/prices";
 import type { APUBudget, APUItem, APULineItem } from "./budget";
 
@@ -76,7 +77,6 @@ const ITEM_RATE: Array<[RegExp, number, string]> = [
 ];
 
 const AIU = { administracion: 10, imprevistos: 3, utilidad: 10 };
-const IVA = 0.19;
 
 /** Un capítulo por categoría de takeoff + preliminares derivados del área. */
 const CHAPTER_OF: Record<TakeoffLine["category"], string> = {
@@ -162,21 +162,20 @@ export function takeoffToBudget(plan: FloorPlan): ChainBudget {
   const capitulos = orderChapters(items);
   // Costo directo = Σ(costoDirecto unitario × cantidad) — SIN AIU.
   const costosDirectos = r0(capitulos.reduce((s, c) => s + c.items.reduce((x, i) => x + i.costoDirecto * i.cantidad, 0), 0));
-  const aiuPct = AIU.administracion + AIU.imprevistos + AIU.utilidad;
-  const valorAIU = r0(costosDirectos * (aiuPct / 100));
-  const subtotal = costosDirectos + valorAIU;
-  const valorIVA = r0(subtotal * IVA);
+  // AIU + IVA por la ÚNICA fórmula del producto (lib/prices/aiu-iva.ts):
+  // IVA 19 % SOLO sobre la utilidad. Antes se cobraba sobre subtotal+AIU.
+  const tot = calcularAiuIva(costosDirectos, AIU);
   const budget: APUBudget = {
     titulo: `Presupuesto — ${plan.name}`,
     capitulos,
     resumen: {
-      costosDirectos: costosDirectos,
-      aiuTotal: aiuPct,
-      valorAIU,
-      subtotalConAIU: subtotal,
+      costosDirectos: tot.costosDirectos,
+      aiuTotal: AIU.administracion + AIU.imprevistos + AIU.utilidad,
+      valorAIU: tot.valorAIU,
+      subtotalConAIU: tot.subtotalConAIU,
       iva: 19,
-      valorIVA,
-      total: subtotal + valorIVA,
+      valorIVA: tot.valorIVA,
+      total: tot.total,
     },
   };
   return { budget, lines: trace };

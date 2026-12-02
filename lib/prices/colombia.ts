@@ -8,6 +8,7 @@
  */
 
 import type { FreestyleTakeoffRow } from "../freestyle/takeoff";
+import { calcularAiuIva } from "./aiu-iva";
 
 export type ColombianCity =
   | "Bogotá"
@@ -114,22 +115,19 @@ export function quoteFreestyle(takeoff: FreestyleTakeoffRow[], city: ColombianCi
     };
   });
   const directCop = rows.reduce((s, r) => s + r.subtotalCop, 0);
-  const adminCop = Math.round(directCop * 0.10);
-  const imprevCop = Math.round(directCop * 0.03);
-  const utilCop = Math.round(directCop * 0.10);
-  const ivaUtilCop = Math.round(utilCop * 0.19);
-  const totalCop = directCop + adminCop + imprevCop + utilCop + ivaUtilCop;
+  // Única fórmula del producto (IVA 19 % sólo sobre utilidad)
+  const tot = calcularAiuIva(directCop);
   return {
     city: reg.city,
     regionFactor: reg.factor,
     regionSource: reg.source,
     rows,
-    directCop,
-    adminCop,
-    imprevCop,
-    utilCop,
-    ivaUtilCop,
-    totalCop,
+    directCop: tot.costosDirectos,
+    adminCop: tot.valorAdministracion,
+    imprevCop: tot.valorImprevistos,
+    utilCop: tot.valorUtilidad,
+    ivaUtilCop: tot.valorIVA,
+    totalCop: tot.total,
   };
 }
 

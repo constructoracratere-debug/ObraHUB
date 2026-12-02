@@ -41,7 +41,12 @@ check("cada ítem tiene materiales + mano de obra", b.capitulos.every((c) => c.i
 check("AIU 10/3/10 en cada ítem", b.capitulos.every((c) => c.items.every((i) => i.aiu.administracion === 10 && i.aiu.imprevistos === 3 && i.aiu.utilidad === 10)));
 check("costosDirectos = Σ(costoDirecto × cantidad) exacto", Math.abs(b.resumen.costosDirectos - b.capitulos.reduce((s, c) => s + c.items.reduce((x, i) => x + i.costoDirecto * i.cantidad, 0), 0)) < 1);
 check("total > costosDirectos (AIU+IVA aplicados)", b.resumen.total > b.resumen.costosDirectos);
-check("IVA 19% correcto", Math.abs(b.resumen.valorIVA - Math.round((b.resumen.costosDirectos + b.resumen.valorAIU) * 0.19)) <= 1);
+check("IVA 19% SOLO sobre la utilidad (contrato de obra de inmueble) — exacto", (() => {
+  const { calcularAiuIva } = req(path.join(root, ".tmp-pipe", "prices", "aiu-iva.js"));
+  const r = b.resumen;
+  const u = r.valorAIU === 0 ? 0 : Math.round(r.costosDirectos * 10 / 100); // utilidad 10 %
+  return Math.abs(r.valorIVA - Math.round(u * 0.19)) <= 1 && r.valorIVA < r.valorAIU * 0.5 && r.total === r.subtotalConAIU + r.valorIVA && calcularAiuIva(r.costosDirectos).total === r.total;
+})());
 check("línea con fuente de precio citada", c1.lines.every((l) => l.source.length > 0));
 
 // Casa realista: 96 m² construidos en Colombia 2026 → COP entre 2.5M/m² piso bajo y tope alto

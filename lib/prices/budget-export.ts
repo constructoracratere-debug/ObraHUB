@@ -7,6 +7,7 @@
  */
 
 import ExcelJS from "exceljs";
+import { calcularAiuIva } from "./aiu-iva";
 
 export type BudgetExportRow = {
   code?: string;
@@ -41,11 +42,8 @@ export async function buildOfficialBudgetXlsx(input: BudgetExportInput): Promise
   }));
 
   const directCop = rows.reduce((s, r) => s + r.subtotalCop, 0);
-  const adminCop = Math.round(directCop * 0.10);
-  const imprevCop = Math.round(directCop * 0.03);
-  const utilCop = Math.round(directCop * 0.10);
-  const ivaUtilCop = Math.round(utilCop * 0.19);
-  const totalCop = directCop + adminCop + imprevCop + utilCop + ivaUtilCop;
+  // Única fórmula del producto (IVA 19 % sólo sobre utilidad)
+  const { valorAdministracion: adminCop, valorImprevistos: imprevCop, valorUtilidad: utilCop, valorIVA: ivaUtilCop, total: totalCop } = calcularAiuIva(directCop);
   const verifiedCount = rows.filter((r) => r.verified).length;
 
   // ── Hoja 1: Resumen Ejecutivo ──────────────────────────────────────────

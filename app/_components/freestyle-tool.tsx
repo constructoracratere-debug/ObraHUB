@@ -11,6 +11,7 @@ import { checkFreestyle } from "@/lib/freestyle/check";
 import { freestyleTakeoff } from "@/lib/freestyle/takeoff";
 import { freestyleProjections, type Projection2D } from "@/lib/freestyle/views";
 import { COLOMBIAN_CITIES, quoteFreestyle, type ColombianCity } from "@/lib/prices/colombia";
+import { calcularAiuIva } from "@/lib/prices/aiu-iva";
 
 type View3DMode = "realista" | "estructura" | "uniones";
 
@@ -297,11 +298,9 @@ export function FreestyleTool() {
       return { ...r, qty, unitCop, subtotalCop: Math.round(qty * unitCop), source: ov?.source ?? r.source, verified: ov?.verified ?? false };
     });
     const directCop = rows.reduce((s, r) => s + r.subtotalCop, 0);
-    const adminCop = Math.round(directCop * 0.10);
-    const imprevCop = Math.round(directCop * 0.03);
-    const utilCop = Math.round(directCop * 0.10);
-    const ivaUtilCop = Math.round(utilCop * 0.19);
-    return { ...baseBudget, rows, directCop, adminCop, imprevCop, utilCop, ivaUtilCop, totalCop: directCop + adminCop + imprevCop + utilCop + ivaUtilCop };
+    // Única fórmula del producto (IVA 19 % sólo sobre utilidad)
+    const tot = calcularAiuIva(directCop);
+    return { ...baseBudget, rows, directCop: tot.costosDirectos, adminCop: tot.valorAdministracion, imprevCop: tot.valorImprevistos, utilCop: tot.valorUtilidad, ivaUtilCop: tot.valorIVA, totalCop: tot.total };
   }, [baseBudget, overrides]);
   const proj = useMemo(() => freestyleProjections(model), [model]);
 
