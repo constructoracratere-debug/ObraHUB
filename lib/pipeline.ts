@@ -14,17 +14,15 @@
 import type { FloorPlan } from "./design/schema";
 import { takeoff, type TakeoffLine } from "./passport/takeoff";
 import { calcularAiuIva } from "./prices/aiu-iva";
-import { PRICES, type PriceLine } from "./passport/prices";
+import { priceOf as _priceOf, type PriceLine } from "./passport/price-table";
 import type { APUBudget, APUItem, APULineItem } from "./budget";
 
 const r0 = (n: number) => Math.round(n);
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-/** Precio del KB que matchea la línea de takeoff (por prefijo). */
-function priceOf(material: string): PriceLine {
-  const key = Object.keys(PRICES).find((k) => material.toLowerCase().includes(k.toLowerCase()));
-  return key ? PRICES[key] : { cop: 0, unit: "und", source: "—", updated: "?" };
-}
+// Precio por SINÓNIMOS desde la tabla en runtime (lib/passport/price-table.ts):
+// la misma función que usa el importador de listas del proveedor.
+const priceOf = (material: string): PriceLine => _priceOf(material);
 
 /** % mano de obra y equipo sobre materiales por categoría (APU regional). */
 const LABOR: Record<TakeoffLine["category"], { mo: number; eq: number }> = {

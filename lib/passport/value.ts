@@ -4,7 +4,8 @@
  * circularidad rankeadas por ROI. Deterministico.
  */
 import type { TakeoffLine } from "./takeoff";
-import { PRICES, CO2E, CIRCULARITY } from "./prices";
+import { CO2E, CIRCULARITY } from "./prices";
+import { matchPriceKey, priceOf } from "./price-table";
 
 export type ValueLine = TakeoffLine & {
   match: string;
@@ -15,10 +16,10 @@ export type ValueLine = TakeoffLine & {
   recycleValueCOP: number;
 };
 
+// Clave canónica por SINÓNIMOS (lib/passport/price-table.ts) — misma que el
+// presupuesto. Antes `includes` + comodín "Mortero" que se robaba cualquier muro.
 export function matchKey(material: string): string {
-  for (const k of Object.keys(PRICES)) if (material.includes(k)) return k;
-  if (/mamposter|muro/i.test(material)) return "Mortero";
-  return "";
+  return matchPriceKey(material);
 }
 
 export function valueTakeoff(lines: TakeoffLine[]): { lines: ValueLine[]; totalCOP: number; co2eTotal: number; reuseCOP: number } {
@@ -26,7 +27,7 @@ export function valueTakeoff(lines: TakeoffLine[]): { lines: ValueLine[]; totalC
   let totalCOP = 0, co2eTotal = 0, reuseCOP = 0;
   for (const l of lines) {
     const k = matchKey(l.material);
-    const p = k ? PRICES[k] : undefined;
+    const p = k ? priceOf(l.material) : undefined;
     if (!p || p.unit !== l.unit) { out.push({ ...l, match: k || "-", unitCostCOP: 0, totalCOP: 0, co2eKg: 0, reuseValueCOP: 0, recycleValueCOP: 0 }); continue; }
     const total = Math.round(l.qty * p.cop);
     const co2 = l.qty * (CO2E[k] ?? 0);

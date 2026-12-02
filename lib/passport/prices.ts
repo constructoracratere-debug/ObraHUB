@@ -5,18 +5,11 @@
  * fecha. Mientras llega el scrape automatico, valores de mercado 2026-Q3
  * verificados manualmente (ajustables sin tocar codigo).
  */
-export type PriceLine = { cop: number; unit: string; source: string; updated: string };
-export const PRICES: Record<string, PriceLine> = {
-  "Ladrillo": { cop: 1350, unit: "und", source: "Homecenter/La14 prom H-10", updated: "2026-Q3" },
-  "Concreto 3000 PSI": { cop: 590000, unit: "m3", source: "SIC - bombeo incluido", updated: "2026-Q3" },
-  "Acero refuerzo": { cop: 5300, unit: "kg", source: "SIC - varilla 60000", updated: "2026-Q3" },
-  "Pañete": { cop: 21000, unit: "m2", source: "APU regional", updated: "2026-Q3" },
-  "Puerta": { cop: 390000, unit: "und", source: "Corona - cedro", updated: "2026-Q3" },
-  "Ventana": { cop: 230000, unit: "m2", source: "aluminio+vidrio 6mm", updated: "2026-Q3" },
-  "Cerámica": { cop: 46000, unit: "m2", source: "Homecenter 60x60", updated: "2026-Q3" },
-  "Acabado piso": { cop: 38000, unit: "m2", source: "laminado/prom", updated: "2026-Q3" },
-  "Mortero": { cop: 210000, unit: "m3", source: "APU 1:4", updated: "2026-Q3" },
-};
+// Los PRECIOS ya no viven aquí: ver lib/passport/price-table.ts (tabla en
+// runtime con sinónimos + listas importadas). Este archivo conserva los
+// factores de impacto (CO2E) y circularidad, que son independientes del precio.
+export type PriceLine = { cop: number; unit: string; source: string; updated: string; verified?: boolean };
+
 /** Factores de IMPACTO (kg CO2e por unidad) — EPD genericos LATAM. */
 export const CO2E: Record<string, number> = {
   "Ladrillo": 0.42, "Concreto 3000 PSI": 305, "Acero refuerzo": 1.9, "Pañete": 6.2,

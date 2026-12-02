@@ -111,6 +111,33 @@ check("resumen: área 96 m²", sum.area === 96);
 check("resumen: total coincide", sum.budgetTotal === b.resumen.total);
 check("resumen: 6 espacios", sum.rooms === 6);
 
+// ── LISTA DE PRECIOS: la que importa el usuario DEBE cambiar el presupuesto,
+// con trazabilidad, y el servidor debe quedar limpio (reset) al terminar.
+{
+  const pt = req(path.join(root, ".tmp-pipe", "passport", "price-table.js"));
+  const base = takeoffToBudget(plan);
+  // la lista sube el ladrillo de $1.350 a $1.800 (+33%) y fija pintura (que no tenía precio)
+  const res = pt.applyImportedList(
+    [{ material: "LADRILLO H-10 TABLEADO", unit: "und", cop: 1800 }, { material: "PINTURA VINILO", unit: "m2", cop: 11000 }, { material: "CEMENTO X 50KG", unit: "saco", cop: 28000 }],
+    "Proveedor Test.xlsx", "2026-12-01",
+  );
+  const conLista = takeoffToBudget(plan);
+  pt.resetPrices();
+  const trasReset = takeoffToBudget(plan);
+  const ladrilloBase = base.budget.capitulos.flatMap((c) => c.items).find((i) => /ladrillo/i.test(i.descripcion));
+  const ladrilloLista = conLista.budget.capitulos.flatMap((c) => c.items).find((i) => /ladrillo/i.test(i.descripcion));
+  check("import: aplica los precios que casan y DEVUELVE los que no (no los descarta)", res.applied === 2 && res.unmatched.length === 1 && /CEMENTO/.test(res.unmatched[0]));
+  check("import: el precio del material cambia en el presupuesto (ladrillo $1.350 → $1.800)", !!ladrilloBase && !!ladrilloLista && ladrilloLista.costoDirecto > ladrilloBase.costoDirecto);
+  check("import: la lista importada actualiza el total del presupuesto", conLista.budget.resumen.total > base.budget.resumen.total);
+  check("import: trazabilidad — la línea cita el archivo de origen", conLista.lines.some((l) => /Proveedor Test\.xlsx/.test(l.source)));
+  check("import: resetPrices() restaura EXACTAMENTE el presupuesto base (servidor limpio)", JSON.stringify(trasReset) === JSON.stringify(base));
+  check("import: matching por sinónimos cubre el takeoff real (0 sin precio tras cargar las claves faltantes)", (() => {
+    pt.applyImportedList([{ material: "ESTUCO", cop: 12000 }, { material: "PAÑETE", cop: 21000 }, { material: "PINTURA", cop: 9500 }, { material: "FLEJES", cop: 5300 }, { material: "DAL", cop: 5300 }, { material: "ALAMBRE", cop: 4800 }, { material: "IMPERMEABILIZANTE", cop: 14000 }], "t", "2026-12-01");
+    const r = takeoffToBudget(plan); pt.resetPrices();
+    return (r.budget.sinPrecio ?? []).length === 0;
+  })());
+}
+
 // ── TÍMPANOS: la geometría IFC y el takeoff deben ser LA MISMA (base D−2·te,
 // pendiente 30%, 2 tímpanos). Antes el IFC tenía 5 bandejas y el takeoff 0.
 {

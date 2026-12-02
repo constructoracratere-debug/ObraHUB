@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { parsePriceCsv, parsePriceXlsx } from "@/lib/prices/official-import";
+import { persistImportedList, rehydrateImportedList, storedListLabel, clearImportedList } from "@/lib/passport/price-table";
 
 /**
  * #4 KIT DE PROYECTO — Interventor de datos maestros.
@@ -146,16 +148,57 @@ export function KitTool({ projectSlug, onNavigate }: { projectSlug?: string; onN
   const toggle = (id: string) => setSelected((s) => { const n2 = new Set(s); if (n2.has(id)) n2.delete(id); else n2.add(id); return n2; });
   const selFiles = files.filter((f) => selected.has(f.id));
 
+  // ── 💰 LISTA DE PRECIOS del usuario (CSV/XLSX de proveedor o APU propio) ──
+  const [priceMsg, setPriceMsg] = useState<string | null>(null);
+  const [listLabel, setListLabel] = useState<string | null>(null);
+  const storedListRows = (): { label: string; date: string; rows: Array<{ material: string; unit?: string; cop: number }> } | null => {
+    try {
+      const raw = window.localStorage.getItem("obrahub-price-list-v1");
+      return raw ? (JSON.parse(raw) as { label: string; date: string; rows: Array<{ material: string; unit?: string; cop: number }> }) : null;
+    } catch { return null; }
+  };
+  useEffect(() => { rehydrateImportedList(); setListLabel(storedListLabel()?.label ?? null); }, []);
+  const onImportPrices = async (file: File | null) => {
+    if (!file) return;
+    setPriceMsg(`Leyendo ${file.name}…`);
+    try {
+      const parsed = file.name.toLowerCase().endsWith(".xlsx")
+        ? await parsePriceXlsx(await file.arrayBuffer(), file.name)
+        : parsePriceCsv(await file.text(), file.name);
+      if (parsed.length === 0) { setPriceMsg("⚠️ No pude leer precios. El archivo necesita columnas de descripción y precio/valor."); return; }
+      const rows = parsed.map((p) => ({ material: p.description, unit: p.unit, cop: p.totalCop }));
+      const res = persistImportedList(rows, file.name, new Date().toISOString().slice(0, 10));
+      setListLabel(file.name);
+      setPriceMsg(
+        `✅ ${res.applied} de ${parsed.length} precios aplicados${res.unmatched.length ? ` · ${res.unmatched.length} sin equivalencia: ${res.unmatched.slice(0, 3).join(", ")}${res.unmatched.length > 3 ? "…" : ""}` : ""}. Pulsa "Generar cadena de obra" para presupuestar con estos precios.`,
+      );
+    } catch (e) {
+      setPriceMsg(`⚠️ ${e instanceof Error ? e.message : "Error leyendo el archivo"}`);
+    }
+  };
+
   // ── 🚀 CADENA DE OBRA: modelo → presupuesto → cronograma (1 click) ──────
   const generateChain = async () => {
     if (!projectSlug) return;
     setChainBusy(true); setMsg(null);
     try {
-      const r = await fetch(`/api/projects/${encodeURIComponent(projectSlug)}/chain`, { method: "POST" });
+      // La lista de precios guardada en el navegador viaja al servidor para que
+      // el presupuesto use TUS precios (proveedor / APU propio).
+      const stored = storedListRows();
+      const r = await fetch(`/api/projects/${encodeURIComponent(projectSlug)}/chain`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: stored ? JSON.stringify({ priceList: stored }) : undefined,
+      });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error ?? "No se pudo generar la cadena");
       setChain(d.summary as ChainSummary);
-      setMsg("✅ Cadena completa: presupuesto y cronograma guardados en el proyecto.");
+      const pl = (d as { priceList?: { label: string; applied: number; unmatched: number } }).priceList;
+      setMsg(
+        pl
+          ? `✅ Cadena generada con tu lista "${pl.label}": ${pl.applied} precios aplicados${pl.unmatched ? ` · ${pl.unmatched} sin equivalencia` : ""}. Presupuesto y cronograma guardados.`
+          : "✅ Cadena completa (precios de referencia): presupuesto y cronograma guardados en el proyecto.",
+      );
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "Error generando la cadena");
     } finally { setChainBusy(false); }
@@ -245,6 +288,16 @@ export function KitTool({ projectSlug, onNavigate }: { projectSlug?: string; onN
                     </tr>
                   </tbody>
                 </table>
+                      <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-[11px]">
+                        <span className="text-slate-300">💰 Usar mis precios:</span>
+                        <label className="cursor-pointer rounded-md bg-emerald-500/20 px-2 py-1 font-semibold text-emerald-200 ring-1 ring-emerald-400/30 hover:bg-emerald-500/30">
+                          📂 Cargar lista (CSV/XLSX)
+                          <input type="file" accept=".csv,.xlsx,.xls" className="hidden" onChange={(e) => onImportPrices(e.target.files?.[0] ?? null)} />
+                        </label>
+                        {listLabel && <button type="button" onClick={() => { clearImportedList(); setListLabel(null); setPriceMsg("Lista quitada: se vuelven a los precios de referencia."); }} className="rounded-md bg-white/[0.06] px-2 py-1 text-slate-300 hover:bg-white/10">✕ quitar</button>}
+                        {listLabel ? <span className="text-emerald-300/90">✓ lista activa: {listLabel}</span> : <span className="text-slate-500">columnas: descripción · unidad · precio</span>}
+                      </div>
+                      {priceMsg && <p className="mt-1.5 text-[11px] text-sky-200">{priceMsg}</p>}
                       {(chain.sinPrecio?.length ?? 0) > 0 && <div className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/[0.07] px-3 py-2 text-[11px] text-amber-200">
                         ⚠️ Presupuesto INCOMPLETO: <strong>{chain.sinPrecio?.length ?? 0}</strong> material(es) del takeoff no tienen precio de referencia y <strong>no</strong> están en el total:
                         {(chain.sinPrecio ?? []).slice(0, 8).map((x) => `${x.material.split(" — ")[0]} (${x.qty} ${x.unit})`).join(" · ")}
