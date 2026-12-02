@@ -1180,7 +1180,7 @@ export function sheetPrimitives(plan: FloorPlan): Prim[] {
     row1.push(...shift(plantaPrimitives(plan, lvl), 0, topY));
     topY -= D + 3.2;
   }
-  row1.push(...shift(areaTablePrimitives(plan), W + 2.5, D - 1));
+  row1.push(...shift(areaTablePrimitives(plan), W + 4.2, D - 1));
 
   // Fila 2: cortes A-A' (longitudinal) y B-B' (transversal) — misma línea
   // de suelo (-1.4 cimentación).
