@@ -814,9 +814,9 @@ export function IfcLive({
       }
     };
 
-    // Si el usuario selecciona una vista técnica (Estructura, Armadura, Hidrosanitarias,
-    // Eléctricas, Cerramiento), mostrar SIEMPRE el modelo IFC real 1:1.
-    if (!urbanization || !showUrban || view !== "realista" || urbanization.units.length <= 1) {
+    // En modo Urbanización se soportan TODAS las 6 vistas (Realista, Estructura,
+    // Armadura, Hidrosanitarias, Eléctricas, Cerramiento) de forma ultraliviana (60 FPS).
+    if (!urbanization || !showUrban || urbanization.units.length <= 1) {
       root.visible = true;
       const grid: THREE.GridHelper | undefined = (sceneRef as any).grid;
       if (grid) grid.visible = true;
@@ -898,28 +898,95 @@ export function IfcLive({
     portRoof.position.set(porteria.x + porteria.w / 2 + 1.4, 2.95, -(porteria.y + porteria.d / 2));
     urbanGroup.add(portRoof);
 
-    // 3. Volumetría arquitectónica ULTRALIVIANA para las N casas (60 FPS fluidos;
+    // 3. Representación ULTRALIVIANA por disciplina para las N casas (60 FPS fluidos;
     //    el detalle LOD 400 completo vive en la vista "Casa Tipo 1:1").
     const houseH = Math.max(2.8, (plan.levels || 1) * (plan.floorToFloor || 2.8));
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0xd6cfc2, roughness: 0.8 });
-    const roofMat = new THREE.MeshStandardMaterial({ color: 0x8b3a2b, roughness: 0.72 });
-    const accentMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.2 });
     const firstU = units[0];
     const bodyGeo = new THREE.BoxGeometry(firstU.w, houseH, firstU.d);
     const roofGeo = new THREE.BoxGeometry(firstU.w + 0.5, 0.35, firstU.d + 0.5);
     const doorGeo = new THREE.BoxGeometry(1.1, 2.1, 0.12);
+    const colGeo = new THREE.BoxGeometry(0.28, houseH, 0.28);
+    const zapGeo = new THREE.BoxGeometry(0.95, 0.25, 0.95);
+    const beamXGeo = new THREE.BoxGeometry(firstU.w, 0.25, 0.22);
+    const beamZGeo = new THREE.BoxGeometry(0.22, 0.25, firstU.d);
+
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: view === "cerramiento" ? 0xa33d24 : 0xd6cfc2,
+      roughness: 0.82,
+      transparent: view === "hidro" || view === "electrico" || view === "armadura",
+      opacity: view === "hidro" || view === "electrico" ? 0.18 : view === "armadura" ? 0.08 : 1.0,
+    });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x8b3a2b, roughness: 0.72 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.2 });
+    const concMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85 });
+    const rebarMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.35, metalness: 0.65 });
+    const waterMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3, emissive: 0x0284c7, emissiveIntensity: 0.35 });
+    const sewerMat = new THREE.MeshStandardMaterial({ color: 0x4ade80, roughness: 0.4, emissive: 0x15803d, emissiveIntensity: 0.25 });
+    const elecMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3, emissive: 0xca8a04, emissiveIntensity: 0.4 });
+
+    // Redes matrices urbanas en vistas Hidrosanitarias / Eléctricas
+    if (view === "hidro") {
+      const mainWater = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, siteD - 4), waterMat);
+      mainWater.position.set(siteW / 2 - 1.2, 0.25, -siteD / 2);
+      const mainSewer = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.35, siteD - 4), sewerMat);
+      mainSewer.position.set(siteW / 2 + 1.2, 0.25, -siteD / 2);
+      urbanGroup.add(mainWater, mainSewer);
+    } else if (view === "electrico") {
+      const mainElec = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.26, siteD - 4), elecMat);
+      mainElec.position.set(siteW / 2, 0.32, -siteD / 2);
+      urbanGroup.add(mainElec);
+    }
 
     for (const u of units) {
       const pivot = new THREE.Group();
       pivot.position.set(u.x + u.w / 2, 0, -(u.y + u.d / 2));
       pivot.rotation.y = -(u.rotDeg * Math.PI) / 180;
-      const body = new THREE.Mesh(bodyGeo, wallMat);
-      body.position.y = houseH / 2;
-      const roof = new THREE.Mesh(roofGeo, roofMat);
-      roof.position.y = houseH + 0.18;
-      const door = new THREE.Mesh(doorGeo, accentMat);
-      door.position.set(0, 1.05, u.d / 2 + 0.04);
-      pivot.add(body, roof, door);
+
+      if (view === "estructura" || view === "armadura") {
+        const m = view === "armadura" ? rebarMat : concMat;
+        for (const cx of [-u.w / 2 + 0.15, 0, u.w / 2 - 0.15]) {
+          for (const cz of [-u.d / 2 + 0.15, u.d / 2 - 0.15]) {
+            const col = new THREE.Mesh(colGeo, m);
+            col.position.set(cx, houseH / 2, cz);
+            const zap = new THREE.Mesh(zapGeo, m);
+            zap.position.set(cx, 0.12, cz);
+            pivot.add(col, zap);
+          }
+        }
+        for (const cz of [-u.d / 2 + 0.15, u.d / 2 - 0.15]) {
+          const bx = new THREE.Mesh(beamXGeo, m);
+          bx.position.set(0, houseH - 0.12, cz);
+          pivot.add(bx);
+        }
+        for (const cx of [-u.w / 2 + 0.15, u.w / 2 - 0.15]) {
+          const bz = new THREE.Mesh(beamZGeo, m);
+          bz.position.set(cx, houseH - 0.12, 0);
+          pivot.add(bz);
+        }
+      } else {
+        const body = new THREE.Mesh(bodyGeo, wallMat);
+        body.position.y = houseH / 2;
+        pivot.add(body);
+        if (view === "realista") {
+          const roof = new THREE.Mesh(roofGeo, roofMat);
+          roof.position.y = houseH + 0.18;
+          const door = new THREE.Mesh(doorGeo, accentMat);
+          door.position.set(0, 1.05, u.d / 2 + 0.04);
+          pivot.add(roof, door);
+        } else if (view === "hidro") {
+          const riserW = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, houseH * 0.85, 8), waterMat);
+          riserW.position.set(-u.w * 0.2, houseH * 0.42, 0);
+          const riserS = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, houseH * 0.85, 8), sewerMat);
+          riserS.position.set(u.w * 0.2, houseH * 0.42, 0);
+          pivot.add(riserW, riserS);
+        } else if (view === "electrico") {
+          const board = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.75, 0.25), elecMat);
+          board.position.set(0, 1.5, u.d / 2 - 0.2);
+          const loop = new THREE.Mesh(new THREE.BoxGeometry(u.w * 0.75, 0.12, u.d * 0.75), elecMat);
+          loop.position.set(0, houseH - 0.25, 0);
+          pivot.add(board, loop);
+        }
+      }
       urbanGroup.add(pivot);
     }
 
