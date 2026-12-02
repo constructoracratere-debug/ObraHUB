@@ -228,6 +228,12 @@ export function planToDxf(plan: FloorPlan, opts: { fecha?: string } = {}): strin
   return emitSheets(plan, arch, opts, true);
 }
 
+/** DXF COMPLETO DEL PROYECTO (Arquitectura A + Estructura/Despieces S + Instalaciones I + Modelo 1:1)
+ *  en un solo archivo organizado por capas CAD para editar en AutoCAD / LibreCAD / BricsCAD. */
+export function planToDxfComplete(plan: FloorPlan, opts: { fecha?: string } = {}): string {
+  return emitSheets(plan, sheetContents(plan), opts, true);
+}
+
 /** PAQUETE ESTRUCTURAL (S-00…S-05) — sólo cuando la retícula del ingeniero
  *  existe (plan.structure.axes). Devuelve null si aún no hay estructura:
  *  el primer paquete es PURAMENTE arquitectónico. */

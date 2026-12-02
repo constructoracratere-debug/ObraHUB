@@ -225,29 +225,42 @@ class PdfPen implements PlotPen {
   setPlot(den: number) { this.den = den; }
 
   private lw(layer: string, thin: boolean | undefined, cls?: string): string {
-    let w = penMm(layer, this.den, cls);
-    if (thin) w *= 0.72;
-    return `${fmt(w * PT)} w`;
+    // Calibración de estudio arquitectónico para PDF: 0.58× sobre plumilla CAD
+    // (corte ~0.40 mm nítido, perfil ~0.20 mm, fino/eje ~0.08 mm) + extremos redondeados.
+    let w = penMm(layer, this.den, cls) * 0.58;
+    if (thin) w *= 0.68;
+    return `1 J 1 j ${fmt(Math.max(0.06, w) * PT)} w`;
+  }
+
+  /** Jerarquía tonal de estudio (negro en corte, gris medio en mobiliario/ejes/cotas, color técnico en acero). */
+  private strokeColor(layer: string): string {
+    if (layer === "S-ACERO-LONG") return "0.78 0.12 0.12 RG";
+    if (layer === "S-ACERO-ESTRIBOS") return "0.05 0.45 0.68 RG";
+    if (layer === "S-ACERO-TRASLAPO") return "0.80 0.48 0.05 RG";
+    if (/^(EJES|A-EJES)$/.test(layer)) return "0.52 G";
+    if (/^(MOBILIARIO|A-MOBILIARIO|ACABADOS|A-ACABADOS|COTAS|A-COTAS)$/.test(layer)) return "0.42 G";
+    if (/^(PUERTAS|VENTANAS|A-PUERTAS|A-VENTANAS|SANITARIOS|A-SANITARIOS|FACHADA|A-FACHADA)$/.test(layer)) return "0.18 G";
+    return "0 G";
   }
 
   /** Patrón de línea: ejes = CENTER (punto-raya), proyecciones = DASHED. */
   private dashPat(layer: string, dash: boolean | undefined): string {
     if (!dash) return "[] 0 d";
     const cls = PEN_BY_LAYER[layer] ?? "profile";
-    const mm = cls === "ejes" ? [12, 3, 2, 3] : [6, 3];
+    const mm = cls === "ejes" ? [10, 2.5, 1.8, 2.5] : [4.5, 2.5];
     return `[${mm.map((v) => fmt(v * PT)).join(" ")}] 0 d`;
   }
 
   line(layer: string, x1: number, y1: number, x2: number, y2: number, opts: { thin?: boolean; dash?: boolean; cls?: string } = {}) {
     this.ops.push(
-      `${this.dashPat(layer, opts.dash)} ${this.lw(layer, opts.thin, opts.cls)} 0 G ` +
+      `${this.dashPat(layer, opts.dash)} ${this.lw(layer, opts.thin, opts.cls)} ${this.strokeColor(layer)} ` +
       `${fmt(x1 * PT)} ${fmt(y1 * PT)} m ${fmt(x2 * PT)} ${fmt(y2 * PT)} l S`,
     );
   }
 
   polyline(layer: string, pts: Array<[number, number]>, closed = false, opts: { cls?: string } = {}) {
     if (pts.length < 2) return;
-    let s = `${this.lw(layer, false, opts.cls)} 0 G ${fmt(pts[0][0] * PT)} ${fmt(pts[0][1] * PT)} m `;
+    let s = `[] 0 d ${this.lw(layer, false, opts.cls)} ${this.strokeColor(layer)} ${fmt(pts[0][0] * PT)} ${fmt(pts[0][1] * PT)} m `;
     for (let i = 1; i < pts.length; i++) s += `${fmt(pts[i][0] * PT)} ${fmt(pts[i][1] * PT)} l `;
     this.ops.push(s + (closed ? "h S" : "S"));
   }
@@ -256,7 +269,7 @@ class PdfPen implements PlotPen {
     const x = cx * PT, y = cy * PT, rp = r * PT;
     const o = rp * KAPPA;
     this.ops.push(
-      `${this.lw(layer, false)} 0 G ${fmt(x + rp)} ${fmt(y)} m ` +
+      `[] 0 d ${this.lw(layer, false)} ${this.strokeColor(layer)} ${fmt(x + rp)} ${fmt(y)} m ` +
       `${fmt(x + rp)} ${fmt(y + o)} ${fmt(x + o)} ${fmt(y + rp)} ${fmt(x)} ${fmt(y + rp)} c ` +
       `${fmt(x - o)} ${fmt(y + rp)} ${fmt(x - rp)} ${fmt(y + o)} ${fmt(x - rp)} ${fmt(y)} c ` +
       `${fmt(x - rp)} ${fmt(y - o)} ${fmt(x - o)} ${fmt(y - rp)} ${fmt(x)} ${fmt(y - rp)} c ` +

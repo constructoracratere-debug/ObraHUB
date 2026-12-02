@@ -26,7 +26,7 @@ import {
 import type { Gate } from "@/lib/design/validate";
 import { gateFails, allGates } from "@/lib/design/validate";
 import { penWidth, plotMm, scaleBarMm, ANNOT, HATCH, PEN_BY_LAYER } from "@/lib/design/knowledge";
-import { planToDxf, planToDxfSheets, planToDxfStructural, planToDxfInstalaciones } from "@/lib/design/dxf";
+import { planToDxfComplete, planToDxf, planToDxfSheets, planToDxfStructural, planToDxfInstalaciones } from "@/lib/design/dxf";
 import { planToPdfSet, pdfBytes } from "@/lib/design/plot";
 import { planToIfc } from "@/lib/design/ifc";
 import { structureOf } from "@/lib/design/geometry";
@@ -579,7 +579,7 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
   const dxfGeneratedAt = useRef(new Date().toISOString().slice(0, 10));
   const dxfBlob = useMemo(() => {
     if (!plan) return null;
-    return new Blob([planToDxf(plan, { fecha: dxfGeneratedAt.current })], { type: "application/dxf" });
+    return new Blob([planToDxfComplete(plan, { fecha: dxfGeneratedAt.current })], { type: "application/dxf" });
   }, [plan]);
 
   // Modelo BIM 3D: obra gris por capas + instalaciones (IFC4).
@@ -874,58 +874,35 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
             </div>
           )}
 
-          {/* Acciones de salida */}
+          {/* Acciones de salida — SOLO 3 entregables profesionales */}
           {canDownload && (
             <div className="mt-1 space-y-2 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] p-3">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-300">Entregables — Paquete Arquitectónico (A)</p>
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-300">Entregables del Proyecto (BIM · PDF · CAD)</p>
               <button
-                type="button" onClick={downloadDxf}
-                className="w-full rounded-lg bg-emerald-500/20 px-3 py-2 text-xs font-semibold text-emerald-100 ring-1 ring-emerald-400/30 transition hover:bg-emerald-500/30"
+                type="button" onClick={downloadIfc}
+                title="Modelo BIM 3D IFC4 completo con familias, grupos, Psets, cantidades (Qto), estructura, armadura y redes MEP — listo para Revit, ArchiCAD, Navisworks o BIMvision"
+                className="w-full rounded-lg bg-sky-500/20 px-3 py-2 text-xs font-semibold text-sky-100 ring-1 ring-sky-400/35 transition hover:bg-sky-500/30"
               >
-                ⬇️ Descargar DXF por capas
+                🧱 Descargar IFC 3D (BIM + Cantidades)
               </button>
               <button
                 type="button" onClick={downloadPdf}
-                title="Set completo (paquete A + S cuando hay estructura) en PDF vectorial 700×500 mm a escala real — el mismo motor del DXF, listo para imprimir o compartir"
-                className="w-full rounded-lg bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-100 ring-1 ring-rose-400/30 transition hover:bg-rose-500/25"
+                title="Paquete total de planos (Arquitectura A + Estructura/Despieces S + Instalaciones I) en PDF vectorial 700×500 mm con jerarquía de grosores calibrada"
+                className="w-full rounded-lg bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-100 ring-1 ring-rose-400/35 transition hover:bg-rose-500/25"
               >
-                📄 Descargar PDF del set (escala real)
-              </button>
-              {plan?.structure?.axes?.length ? (
-                <button
-                  type="button" onClick={downloadDxfStructural}
-                  title="Paquete ESTRUCTURAL completo (S-00…S-05): memoria gráfica NSR-10, cimentación, estructura por nivel, corte, detalles y despieces — archivo propio, el arquitectónico puro no se contamina"
-                  className="w-full rounded-lg bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-100 ring-1 ring-amber-400/30 transition hover:bg-amber-500/25"
-                >
-                  🏗️ Descargar DXF Paquete Estructural (S-00…S-05)
-                </button>
-              ) : null}
-              {(plan?.electrical?.points?.length ?? 0) + (plan?.hydro?.points?.length ?? 0) > 0 ? (
-                <button
-                  type="button" onClick={downloadDxfInstalaciones}
-                  title="Paquete de INSTALACIONES (I-01/I-02): circuitos dibujados + cuadro de cargas RETIE y redes AC/ACS/desagües con pendientes + cuadro de aparatos RAS — archivo propio, el arquitectónico viaja puro"
-                  className="w-full rounded-lg bg-cyan-500/15 px-3 py-2 text-xs font-semibold text-cyan-100 ring-1 ring-cyan-400/30 transition hover:bg-cyan-500/25"
-                >
-                  ⚡💧 Descargar DXF Paquete Instalaciones (I-01/I-02)
-                </button>
-              ) : null}
-              <button
-                type="button" onClick={downloadDxfSheets}
-                title="Un archivo por lámina (A-00…A-07 y S-00…S-05 con estructura), 700×500 mm en origen — imprime cada una a su escala real sin reducir el set"
-                className="w-full rounded-lg bg-white/[0.06] px-3 py-2 text-xs font-medium text-slate-200 ring-1 ring-white/10 transition hover:bg-white/[0.1]"
-              >
-                🗂️ Descargar DXF por lámina (N archivos)
+                📄 Descargar PDF (Paquete Total)
               </button>
               <button
-                type="button" onClick={downloadIfc}
-                className="w-full rounded-lg bg-sky-500/20 px-3 py-2 text-xs font-semibold text-sky-100 ring-1 ring-sky-400/30 transition hover:bg-sky-500/30"
+                type="button" onClick={downloadDxf}
+                title="Proyecto completo (A + S + Despieces + I + Modelo 1:1) en un solo archivo DXF organizado por capas CAD para editar en AutoCAD / LibreCAD / BricsCAD"
+                className="w-full rounded-lg bg-emerald-500/20 px-3 py-2 text-xs font-semibold text-emerald-100 ring-1 ring-emerald-400/35 transition hover:bg-emerald-500/30"
               >
-                🧱 Descargar modelo IFC 3D (obra gris + instalaciones)
+                📐 Descargar DXF Completo (por capas)
               </button>
               {projectSlug && (
                 <button
                   type="button" onClick={saveToDocs} disabled={saving === "saving"}
-                  className="w-full rounded-lg bg-white/[0.06] px-3 py-2 text-xs font-medium text-slate-200 ring-1 ring-white/10 transition hover:bg-white/[0.1] disabled:opacity-50"
+                  className="w-full rounded-lg bg-white/[0.05] px-3 py-1.5 text-[11px] font-medium text-slate-300 ring-1 ring-white/10 transition hover:bg-white/[0.1] disabled:opacity-50"
                 >
                   {saving === "saving" ? "Guardando…" : saving === "saved" ? "✓ Guardado en Documentos" : "💾 Guardar en Documentos"}
                 </button>
