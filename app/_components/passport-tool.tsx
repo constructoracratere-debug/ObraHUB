@@ -65,8 +65,9 @@ export function PassportTool({ onOpenDesign, projectSlug }: { onOpenDesign: () =
   const aiu = budget.resumen.valorAIU;
   const iva = budget.resumen.valorIVA;
   const total = budget.resumen.total;
-  const priced = v.lines.filter((l) => l.totalCOP > 0).length;
-  const unpriced = v.lines.length - priced;
+  // "Sin precio" = la MISMA lista que declara el presupuesto (una sola fuente).
+  const unpriced = budget.sinPrecio?.length ?? 0;
+  const priced = v.lines.length - unpriced;
   const cop = (n: number) => "$" + Math.round(n).toLocaleString("es-CO");
   const kpis = [
     ["⚱ Huella embebida", (v.co2eTotal / 1000).toFixed(1) + " t CO₂e", "factores EPD genéricos LATAM"],
@@ -126,8 +127,8 @@ export function PassportTool({ onOpenDesign, projectSlug }: { onOpenDesign: () =
             <span className="text-slate-400">🏠 Área: <strong className="text-white">{Math.round(plan.outline.width * plan.outline.depth * plan.levels)} m²</strong></span>
             <span className="text-slate-400">📁 Capítulos: <strong className="text-white">{budget.capitulos.length}</strong></span>
             <span className="text-slate-400">🔢 Ítems: <strong className="text-white">{budget.capitulos.reduce((s, c) => s + c.items.length, 0)}</strong></span>
-            <span className="ml-auto rounded-full bg-amber-500/15 px-2.5 py-1 text-[10px] font-semibold text-amber-200 ring-1 ring-amber-400/30" title="Los materiales sin precio de referencia entran con $0: el total real será mayor">
-              ⚠ {unpriced} materiales sin precio — total subestimado
+            <span className="ml-auto rounded-full bg-amber-500/15 px-2.5 py-1 text-[10px] font-semibold text-amber-200 ring-1 ring-amber-400/30" title={(budget.sinPrecio ?? []).map((x) => `${x.material} (${x.qty} ${x.unit})`).join(" · ") || "Todos los materiales tienen precio"}>
+              ⚠ {unpriced} materiales sin precio — NO están en el total
             </span>
           </div>
         </div>

@@ -41,6 +41,7 @@ check("cada ítem tiene materiales + mano de obra", b.capitulos.every((c) => c.i
 check("AIU 10/3/10 en cada ítem", b.capitulos.every((c) => c.items.every((i) => i.aiu.administracion === 10 && i.aiu.imprevistos === 3 && i.aiu.utilidad === 10)));
 check("costosDirectos = Σ(costoDirecto × cantidad) exacto", Math.abs(b.resumen.costosDirectos - b.capitulos.reduce((s, c) => s + c.items.reduce((x, i) => x + i.costoDirecto * i.cantidad, 0), 0)) < 1);
 check("total > costosDirectos (AIU+IVA aplicados)", b.resumen.total > b.resumen.costosDirectos);
+check("presupuesto DECLARA los materiales sin precio (no los omite en silencio)", Array.isArray(b.sinPrecio) && b.sinPrecio.every((x) => x.material && x.qty > 0));
 check("IVA 19% SOLO sobre la utilidad (contrato de obra de inmueble) — exacto", (() => {
   const { calcularAiuIva } = req(path.join(root, ".tmp-pipe", "prices", "aiu-iva.js"));
   const r = b.resumen;

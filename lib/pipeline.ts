@@ -118,9 +118,10 @@ export function takeoffToBudget(plan: FloorPlan): ChainBudget {
     ], pu));
   }
 
+  const sinPrecio: Array<{ material: string; qty: number; unit: string; category: string }> = [];
   for (const l of lines) {
     const p = priceOf(l.material);
-    if (p.cop <= 0 || l.qty <= 0) continue;
+    if (p.cop <= 0 || l.qty <= 0) { sinPrecio.push({ material: l.material, qty: l.qty, unit: l.unit, category: l.category }); continue; }
     const chapter = CHAPTER_OF[l.category];
     const moRatio = LABOR[l.category].mo, eqRatio = LABOR[l.category].eq;
     const mo = r2(p.cop * moRatio), eq = r2(p.cop * eqRatio);
@@ -177,6 +178,7 @@ export function takeoffToBudget(plan: FloorPlan): ChainBudget {
       valorIVA: tot.valorIVA,
       total: tot.total,
     },
+    sinPrecio,
   };
   return { budget, lines: trace };
 }
@@ -465,6 +467,7 @@ export function chainSummary(plan: FloorPlan, chain: ChainBudget, tasks: Schedul
     qtyLines: lines.length,
     budgetTotal: chain.budget.resumen.total,
     budgetDirecto: chain.budget.resumen.costosDirectos,
+    sinPrecio: chain.budget.sinPrecio ?? [],
     chapters: chain.budget.capitulos.map((c) => ({
       nombre: c.nombre,
       items: c.items.length,

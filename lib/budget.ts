@@ -56,6 +56,10 @@ export type APUBudget = {
     valorIVA: number;
     total: number;
   };
+  /** Materiales del takeoff SIN precio de referencia en la KB: NO entran al
+   *  costo. El presupuesto los declara en vez de omitirlos en silencio, para
+   *  que nadie lea el total como cerrado. */
+  sinPrecio?: Array<{ material: string; qty: number; unit: string; category: string }>;
 };
 
 function systemPromptFor(country: string): string {

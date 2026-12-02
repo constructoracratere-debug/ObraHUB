@@ -18,6 +18,7 @@ type ChainSummary = {
   rooms: number;
   qtyLines: number;
   budgetTotal: number;
+  sinPrecio?: Array<{ material: string; qty: number; unit: string; category: string }>;
   budgetDirecto: number;
   chapters: Array<{ nombre: string; items: number; subtotal: number }>;
   scheduleStart: string | null;
@@ -244,6 +245,11 @@ export function KitTool({ projectSlug, onNavigate }: { projectSlug?: string; onN
                     </tr>
                   </tbody>
                 </table>
+                      {(chain.sinPrecio?.length ?? 0) > 0 && <div className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/[0.07] px-3 py-2 text-[11px] text-amber-200">
+                        ⚠️ Presupuesto INCOMPLETO: <strong>{chain.sinPrecio?.length ?? 0}</strong> material(es) del takeoff no tienen precio de referencia y <strong>no</strong> están en el total:
+                        {(chain.sinPrecio ?? []).slice(0, 8).map((x) => `${x.material.split(" — ")[0]} (${x.qty} ${x.unit})`).join(" · ")}
+                        {(chain.sinPrecio?.length ?? 0) > 8 ? " …" : ""}. Importa una lista de precios (CSV/XLSX) para cerrarlo.
+                      </div>}
               </div>
               <div className="flex flex-col gap-3 rounded-xl border border-white/[0.07] bg-[#060d18]/70 p-3.5">
                 <div>
