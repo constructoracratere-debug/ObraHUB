@@ -1029,23 +1029,91 @@ export function IfcLive({
       }
     }
 
-    // 3. REAL DEAL a 60 FPS con THREE.InstancedMesh:
-    //    Cada malla visible del modelo IFC real (Estructura, Armadura con flejes/traslapos,
-    //    Hidrosanitarias, Eléctricas, Cerramiento o Realista) se instancia en GPU en las N
-    //    casas de la urbanización con el mismo costo de draw calls que 1 sola casa.
-    const waterMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3, emissive: 0x0284c7, emissiveIntensity: 0.35 });
-    const sewerMat = new THREE.MeshStandardMaterial({ color: 0x4ade80, roughness: 0.4, emissive: 0x15803d, emissiveIntensity: 0.25 });
-    const elecMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3, emissive: 0xca8a04, emissiveIntensity: 0.4 });
+    // 3. REAL DEAL a 60 FPS con THREE.InstancedMesh + RAMIFICACIÓN TOTAL DE REDES URBANAS:
+    const waterMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.3, emissive: 0x0284c7, emissiveIntensity: 0.45 });
+    const sewerMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.35, emissive: 0xc2410c, emissiveIntensity: 0.45 });
+    const phaseMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.3, emissive: 0xdc2626, emissiveIntensity: 0.5 });
+    const neutralMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, emissive: 0x94a3b8, emissiveIntensity: 0.4 });
+    const groundMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.3, emissive: 0x16a34a, emissiveIntensity: 0.5 });
+    const boxMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5, metalness: 0.3 });
+
+    const addPipeRun = (x1: number, z1: number, x2: number, z2: number, y: number, r: number, mat: THREE.Material) => {
+      const dx = x2 - x1, dz = z2 - z1;
+      const len = Math.hypot(dx, dz);
+      if (len < 0.05) return;
+      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 8), mat);
+      cyl.position.set((x1 + x2) / 2, y, (z1 + z2) / 2);
+      cyl.rotation.z = Math.PI / 2;
+      cyl.rotation.y = -Math.atan2(dz, dx);
+      urbanGroup.add(cyl);
+    };
+
     if (view === "hidro") {
-      const mainWater = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, siteD - 4), waterMat);
-      mainWater.position.set(siteW / 2 - 1.2, 0.25, -siteD / 2);
-      const mainSewer = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.35, siteD - 4), sewerMat);
-      mainSewer.position.set(siteW / 2 + 1.2, 0.25, -siteD / 2);
-      urbanGroup.add(mainWater, mainSewer);
+      // Redes matrices sobre avenida central (Acueducto azul + Alcantarillado naranja)
+      addPipeRun(siteW / 2 - 1.1, -3, siteW / 2 - 1.1, -(siteD - 3), 0.28, 0.14, waterMat);
+      addPipeRun(siteW / 2 + 1.1, -3, siteW / 2 + 1.1, -(siteD - 3), 0.22, 0.18, sewerMat);
+      // Anillos + pozos de inspección en cada plazoleta circular
+      if (clusters?.length) {
+        for (const cl of clusters) {
+          const rW = new THREE.Mesh(new THREE.TorusGeometry(cl.roadR - 1.2, 0.11, 8, 40), waterMat);
+          rW.rotation.x = Math.PI / 2; rW.position.set(cl.cx, 0.28, -cl.cy);
+          const rS = new THREE.Mesh(new THREE.TorusGeometry(cl.roadR - 0.5, 0.14, 8, 40), sewerMat);
+          rS.rotation.x = Math.PI / 2; rS.position.set(cl.cx, 0.22, -cl.cy);
+          // Empalme de avenida al anillo + pozo de inspección
+          addPipeRun(siteW / 2 - 1.1, -cl.cy, cl.cx, -cl.cy, 0.28, 0.12, waterMat);
+          addPipeRun(siteW / 2 + 1.1, -cl.cy, cl.cx, -cl.cy, 0.22, 0.15, sewerMat);
+          const manhole = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.45, 12), boxMat);
+          manhole.position.set(siteW / 2 + 1.1, 0.22, -cl.cy);
+          urbanGroup.add(rW, rS, manhole);
+        }
+      }
+      // Acometidas individuales + tee/acople de derivación a CADA casa
+      for (const u of units) {
+        const ux = u.x + u.w / 2, uz = -(u.y + u.d / 2);
+        const nearCl = clusters?.reduce((best, c) =>
+          Math.hypot(c.cx - ux, -c.cy - uz) < Math.hypot(best.cx - ux, -best.cy - uz) ? c : best
+        , clusters[0]);
+        const tx = nearCl ? nearCl.cx : siteW / 2;
+        const tz = nearCl ? -nearCl.cy : uz;
+        addPipeRun(tx, tz, ux - 0.35, uz, 0.26, 0.08, waterMat);
+        addPipeRun(tx, tz, ux + 0.35, uz, 0.20, 0.10, sewerMat);
+        // Caja de registro / acople en el frente de cada casa
+        const tee = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.32, 0.45), boxMat);
+        tee.position.set(ux, 0.16, uz);
+        urbanGroup.add(tee);
+      }
     } else if (view === "electrico") {
-      const mainElec = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.26, siteD - 4), elecMat);
-      mainElec.position.set(siteW / 2, 0.32, -siteD / 2);
-      urbanGroup.add(mainElec);
+      // Red trifilar RETIE sobre avenida central: Fase (rojo) + Neutro (blanco) + Tierra (verde)
+      addPipeRun(siteW / 2 - 0.45, -3, siteW / 2 - 0.45, -(siteD - 3), 0.34, 0.09, phaseMat);
+      addPipeRun(siteW / 2, -3, siteW / 2, -(siteD - 3), 0.34, 0.09, neutralMat);
+      addPipeRun(siteW / 2 + 0.45, -3, siteW / 2 + 0.45, -(siteD - 3), 0.34, 0.09, groundMat);
+      // Anillos eléctricos + cajas de distribución en cada plazoleta
+      if (clusters?.length) {
+        for (const cl of clusters) {
+          const rP = new THREE.Mesh(new THREE.TorusGeometry(cl.roadR - 0.9, 0.08, 8, 40), phaseMat);
+          rP.rotation.x = Math.PI / 2; rP.position.set(cl.cx, 0.36, -cl.cy);
+          const rN = new THREE.Mesh(new THREE.TorusGeometry(cl.roadR - 0.6, 0.08, 8, 40), neutralMat);
+          rN.rotation.x = Math.PI / 2; rN.position.set(cl.cx, 0.36, -cl.cy);
+          const rG = new THREE.Mesh(new THREE.TorusGeometry(cl.roadR - 0.3, 0.08, 8, 40), groundMat);
+          rG.rotation.x = Math.PI / 2; rG.position.set(cl.cx, 0.36, -cl.cy);
+          addPipeRun(siteW / 2, -cl.cy, cl.cx, -cl.cy, 0.36, 0.09, phaseMat);
+          const distBox = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.65, 0.75), boxMat);
+          distBox.position.set(siteW / 2, 0.33, -cl.cy);
+          urbanGroup.add(rP, rN, rG, distBox);
+        }
+      }
+      // Acometidas individuales (Fase rojo + Neutro blanco + Tierra verde) a CADA casa
+      for (const u of units) {
+        const ux = u.x + u.w / 2, uz = -(u.y + u.d / 2);
+        const nearCl = clusters?.reduce((best, c) =>
+          Math.hypot(c.cx - ux, -c.cy - uz) < Math.hypot(best.cx - ux, -best.cy - uz) ? c : best
+        , clusters[0]);
+        const tx = nearCl ? nearCl.cx : siteW / 2;
+        const tz = nearCl ? -nearCl.cy : uz;
+        addPipeRun(tx, tz, ux - 0.25, uz, 0.34, 0.06, phaseMat);
+        addPipeRun(tx, tz, ux, uz, 0.34, 0.06, neutralMat);
+        addPipeRun(tx, tz, ux + 0.25, uz, 0.34, 0.06, groundMat);
+      }
     }
 
     // Precalcular matrices de transformación de cada casa (pivot en centro de casa)
