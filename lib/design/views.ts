@@ -151,14 +151,17 @@ export function sectionPrimitives(plan: FloorPlan, opts: { transverse?: boolean 
       out.push({ t: "F", l: L, x: x - 0.05, y: z0 + 0.2, w: 0.1, h: fft - 0.2 });
     }
 
-    // Nombres + áreas de los espacios cortados.
+    // Nombres + áreas de los espacios cortados (deduplicados en X para cero solapes).
+    const usedLabelXs: number[] = [];
     for (const r of plan.rooms.filter((r) => r.level === lvl)) {
       const across = opts.transverse ? r.x : r.y;
       const acrossW = opts.transverse ? r.width : r.depth;
       if (!(across <= cutY && across + acrossW >= cutY)) continue;
       const cx = (opts.transverse ? r.y + r.depth / 2 : r.x + r.width / 2);
-      out.push({ t: "T", l: L, x: cx - r.name.length * 0.06, y: z0 + fft / 2 + 0.08, h: 0.18, s: r.name.toUpperCase() });
-      out.push({ t: "T", l: L, x: cx - 0.25, y: z0 + fft / 2 - 0.2, h: 0.13, s: `${(r.width * r.depth).toFixed(1)} m²` });
+      if (usedLabelXs.some((ux) => Math.abs(ux - cx) < 1.35)) continue;
+      usedLabelXs.push(cx);
+      out.push({ t: "T", l: L, x: cx - r.name.length * 0.055, y: z0 + fft / 2 + 0.08, h: 0.16, s: r.name.toUpperCase() });
+      out.push({ t: "T", l: L, x: cx - 0.25, y: z0 + fft / 2 - 0.2, h: 0.12, s: `${(r.width * r.depth).toFixed(1)} m²` });
     }
 
     // Ventanas en muros N/S cortados: marco + VIDRIO (diagonal Ching) + dintel.
@@ -745,10 +748,27 @@ export function facadePrimitives(plan: FloorPlan, side: WallSide): Prim[] {
   const totalH = fft * levels;
   const facadeW = side === "norte" || side === "sur" ? W : D;
 
-  // Envolvente + líneas de nivel + parapeto (remate superior).
+  // Envolvente + cubierta real a dos aguas (30% pendiente + aleros 0.45 m)
+  const alero = 0.45;
+  const rise = Math.min(1.65, Math.max(0.75, (D / 2) * 0.30));
   out.push({ t: "H", l: L, x: 0, y: 0, w: facadeW, h: totalH });
-  out.push({ t: "L", l: L, x1: -0.1, y1: totalH + 0.45, x2: facadeW + 0.1, y2: totalH + 0.45 });
-  out.push({ t: "L", l: L, x1: -0.1, y1: totalH, x2: -0.1, y2: totalH + 0.45 });
+  if (side === "norte" || side === "sur") {
+    // Faldón frontal: cumbrera + aleros izq/der + líneas de teja arquitectónica
+    out.push({ t: "H", l: L, x: -alero, y: totalH, w: facadeW + 2 * alero, h: rise });
+    out.push({ t: "L", l: L, x1: -alero, y1: totalH + rise, x2: facadeW + alero, y2: totalH + rise });
+    for (let y = totalH + 0.25; y < totalH + rise - 0.1; y += 0.28) {
+      out.push({ t: "L", l: L, x1: -alero + 0.05, y1: y, x2: facadeW + alero - 0.05, y2: y, thin: true });
+    }
+  } else {
+    // Fachada lateral (Este / Oeste): tímpano triangular real con dos aguas + aleros
+    const mid = facadeW / 2;
+    out.push({ t: "L", l: L, x1: -alero, y1: totalH - alero * 0.30, x2: mid, y2: totalH + rise });
+    out.push({ t: "L", l: L, x1: mid, y1: totalH + rise, x2: facadeW + alero, y2: totalH - alero * 0.30 });
+    out.push({ t: "L", l: L, x1: -alero, y1: totalH - alero * 0.30 + 0.14, x2: mid, y2: totalH + rise + 0.14 });
+    out.push({ t: "L", l: L, x1: mid, y1: totalH + rise + 0.14, x2: facadeW + alero, y2: totalH - alero * 0.30 + 0.14 });
+    out.push({ t: "L", l: L, x1: -alero, y1: totalH - alero * 0.30, x2: -alero, y2: totalH - alero * 0.30 + 0.14 });
+    out.push({ t: "L", l: L, x1: facadeW + alero, y1: totalH - alero * 0.30, x2: facadeW + alero, y2: totalH - alero * 0.30 + 0.14 });
+  }
   out.push({ t: "L", l: L, x1: facadeW + 0.1, y1: totalH, x2: facadeW + 0.1, y2: totalH + 0.45 });
   for (let lvl = 1; lvl < levels; lvl++) {
     out.push({ t: "L", l: L, x1: 0, y1: lvl * fft, x2: facadeW, y2: lvl * fft });
