@@ -884,19 +884,36 @@ export function IfcLive({
     kioskoMesh.position.set(kioskoPad.cx, 0.07, -kioskoPad.cy);
     urbanGroup.add(kioskoMesh);
 
-    // 2c. Portería / Caseta de acceso vehicular y peatonal
-    const portBody = new THREE.Mesh(
-      new THREE.BoxGeometry(porteria.w, 2.8, porteria.d),
-      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7 }),
-    );
-    portBody.position.set(porteria.x + porteria.w / 2, 1.4, -(porteria.y + porteria.d / 2));
-    urbanGroup.add(portBody);
-    const portRoof = new THREE.Mesh(
-      new THREE.BoxGeometry(porteria.w + 3.2, 0.28, porteria.d + 1.2),
-      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5, metalness: 0.3 }),
-    );
-    portRoof.position.set(porteria.x + porteria.w / 2 + 1.4, 2.95, -(porteria.y + porteria.d / 2));
-    urbanGroup.add(portRoof);
+    // 2c. Portería MODERNISTA (acceso vehicular + peatonal cubierto):
+    //     caseta en concreto arquitectónico + ventanal panorámico + gran cubierta
+    //     voladiza (11.5 m) sobre pórtico metálico + celosía de madera + talanquera.
+    const px = porteria.x + porteria.w / 2;
+    const pz = -(porteria.y + porteria.d / 2);
+    const pConcMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.72 });
+    const pGlassMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.55 });
+    const pSteelMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.65 });
+    const pWoodMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.65 });
+    const pBrickMat = new THREE.MeshStandardMaterial({ color: 0x9e3b24, roughness: 0.85 });
+    // Base + caseta en concreto + ventanal panorámico
+    const portBody = new THREE.Mesh(new THREE.BoxGeometry(porteria.w, 2.9, porteria.d), pConcMat);
+    portBody.position.set(px, 1.45, pz);
+    const portGlass = new THREE.Mesh(new THREE.BoxGeometry(porteria.w + 0.08, 1.45, porteria.d * 0.72), pGlassMat);
+    portGlass.position.set(px, 1.75, pz);
+    // Gran losa/cubierta voladiza modernista cubriendo caseta + vía vehicular + paso peatonal
+    const portRoof = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.34, porteria.d + 1.8), pSteelMat);
+    portRoof.position.set(px + 3.4, 3.25, pz);
+    // Pórtico metálico opuesto + columna escultural
+    const portColFar = new THREE.Mesh(new THREE.BoxGeometry(0.42, 3.25, 0.42), pSteelMat);
+    portColFar.position.set(px + 8.8, 1.62, pz);
+    // Muro de identificación en ladrillo a la vista + listones de madera cálida
+    const signWall = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.1, 0.28), pBrickMat);
+    signWall.position.set(px - 3.6, 1.05, pz + 0.6);
+    const pergola = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.14, porteria.d + 0.6), pWoodMat);
+    pergola.position.set(px + 5.2, 3.02, pz);
+    // Talanquera vehicular
+    const barrier = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.10, 0.10), new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4 }));
+    barrier.position.set(px + 4.8, 1.05, pz);
+    urbanGroup.add(portBody, portGlass, portRoof, portColFar, signWall, pergola, barrier);
 
     // 3. Representación ULTRALIVIANA por disciplina para las N casas (60 FPS fluidos;
     //    el detalle LOD 400 completo vive en la vista "Casa Tipo 1:1").
