@@ -240,6 +240,11 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
   const [freestyleOpen, setFreestyleOpen] = useState(false);
   const [urbanLayout, setUrbanLayout] = useState<UrbanLayoutKind>("rotonda_circular");
   const [showUrban2D, setShowUrban2D] = useState(true);
+  const [urbanOverrides, setUrbanOverrides] = useState<{
+    porteria?: { x: number; y: number };
+    kiosko?: { cx: number; cy: number };
+    units?: Record<string, { x: number; y: number }>;
+  }>({});
 
   // Persistir skill elegido por proyecto
   useEffect(() => {
@@ -751,10 +756,18 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
   };
 
   const canDownload = !!plan;
-  const urbanization: MiniUrbanizacion | null = useMemo(
-    () => (skill === 2 && plan ? buildMiniUrbanizacion(plan, urbanLayout, 1900) : null),
-    [skill, plan, urbanLayout],
-  );
+  const urbanization: MiniUrbanizacion | null = useMemo(() => {
+    if (skill !== 2 || !plan) return null;
+    const base = buildMiniUrbanizacion(plan, urbanLayout, 1900);
+    return {
+      ...base,
+      porteria: urbanOverrides.porteria ? { ...base.porteria, ...urbanOverrides.porteria } : base.porteria,
+      kioskoPad: urbanOverrides.kiosko ? { ...base.kioskoPad, ...urbanOverrides.kiosko } : base.kioskoPad,
+      units: urbanOverrides.units
+        ? base.units.map((u) => (urbanOverrides.units?.[u.id] ? { ...u, ...urbanOverrides.units[u.id] } : u))
+        : base.units,
+    };
+  }, [skill, plan, urbanLayout, urbanOverrides]);
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
@@ -1084,7 +1097,13 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
                     </div>
                   )}
                   {urbanization && showUrban2D ? (
-                    <UrbanSiteSvg urb={urbanization} />
+                    <UrbanSiteSvg
+                      urb={urbanization}
+                      onMovePorteria={(x, y) => setUrbanOverrides((o) => ({ ...o, porteria: { x, y } }))}
+                      onMoveKiosko={(cx, cy) => setUrbanOverrides((o) => ({ ...o, kiosko: { cx, cy } }))}
+                      onMoveUnit={(id, x, y) => setUrbanOverrides((o) => ({ ...o, units: { ...(o.units ?? {}), [id]: { x, y } } }))}
+                      onReset={() => setUrbanOverrides({})}
+                    />
                   ) : (
                     <PlanSvg plan={plan} onlyLevel={levelView} onEdit={applyPlan} />
                   )}
@@ -1126,7 +1145,15 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
                     )}
                   </div>
                 )}
-                {urbanization && showUrban2D ? <UrbanSiteSvg urb={urbanization} /> : <PlanSvg plan={plan} onlyLevel={levelView} onEdit={applyPlan} />}
+                {urbanization && showUrban2D ? (
+                  <UrbanSiteSvg
+                    urb={urbanization}
+                    onMovePorteria={(x, y) => setUrbanOverrides((o) => ({ ...o, porteria: { x, y } }))}
+                    onMoveKiosko={(cx, cy) => setUrbanOverrides((o) => ({ ...o, kiosko: { cx, cy } }))}
+                    onMoveUnit={(id, x, y) => setUrbanOverrides((o) => ({ ...o, units: { ...(o.units ?? {}), [id]: { x, y } } }))}
+                    onReset={() => setUrbanOverrides({})}
+                  />
+                ) : <PlanSvg plan={plan} onlyLevel={levelView} onEdit={applyPlan} />}
               </div>
             )
             : view === "corte" ? (() => {
@@ -1340,21 +1367,63 @@ function KnowledgePanel() {
 }
 
 /** Export blindado: cualquier crash de render se muestra, nunca pantalla vacía. */
-/** 🏙️ Plano 2D de implantación urbana de la Mini-Urbanización (Skill 2). */
-function UrbanSiteSvg({ urb }: { urb: MiniUrbanizacion }) {
+/** 🏙️ Plano 2D interactivo de implantación urbana de la Mini-Urbanización (Skill 2).
+ *  Soporta arrastrar y soltar en vivo: Portería, Kiosko en Guadua y cualquier casa C-01..C-N. */
+function UrbanSiteSvg({
+  urb,
+  onMovePorteria,
+  onMoveKiosko,
+  onMoveUnit,
+  onReset,
+}: {
+  urb: MiniUrbanizacion;
+  onMovePorteria?: (x: number, y: number) => void;
+  onMoveKiosko?: (cx: number, cy: number) => void;
+  onMoveUnit?: (id: string, x: number, y: number) => void;
+  onReset?: () => void;
+}) {
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const [drag, setDrag] = useState<null | { kind: "porteria" | "kiosko" | "unit"; id?: string; w?: number; d?: number }>(null);
   const pad = 4;
   const vbW = urb.siteW + pad * 2;
   const vbH = urb.siteD + pad * 2;
   const cx = urb.siteW / 2;
   const cy = urb.siteD / 2;
-  const firstU = urb.units[0];
-  const outerR = Math.min(urb.siteW, urb.siteD) / 2;
-  const innerR = Math.max(10, outerR - (firstU?.d ?? 8) - 4);
-  const plazaR = Math.max(4, innerR - 6);
+
+  const toWorld = (e: React.PointerEvent<SVGSVGElement>): [number, number] | null => {
+    const svg = svgRef.current;
+    if (!svg) return null;
+    const rect = svg.getBoundingClientRect();
+    const rx = (e.clientX - rect.left) / Math.max(1, rect.width);
+    const ry = (e.clientY - rect.top) / Math.max(1, rect.height);
+    return [
+      Math.round((-pad + rx * vbW) * 10) / 10,
+      Math.round((-pad + ry * vbH) * 10) / 10,
+    ];
+  };
+
+  const handleMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!drag) return;
+    const pt = toWorld(e);
+    if (!pt) return;
+    const [wx, wy] = pt;
+    const clampX = Math.max(0, Math.min(urb.siteW, wx));
+    const clampY = Math.max(0, Math.min(urb.siteD, wy));
+    if (drag.kind === "porteria") onMovePorteria?.(clampX - urb.porteria.w / 2, clampY - urb.porteria.d / 2);
+    else if (drag.kind === "kiosko") onMoveKiosko?.(clampX, clampY);
+    else if (drag.kind === "unit" && drag.id) onMoveUnit?.(drag.id, clampX - (drag.w ?? 6) / 2, clampY - (drag.d ?? 8) / 2);
+  };
 
   return (
     <div className="relative flex h-full w-full flex-col items-center justify-center bg-[#060b16] p-3 pt-12">
-      <svg viewBox={`${-pad} ${-pad} ${vbW} ${vbH}`} className="h-full max-h-full w-full max-w-full">
+      <svg
+        ref={svgRef}
+        viewBox={`${-pad} ${-pad} ${vbW} ${vbH}`}
+        onPointerMove={handleMove}
+        onPointerUp={() => setDrag(null)}
+        onPointerLeave={() => setDrag(null)}
+        className="h-full max-h-full w-full max-w-full select-none touch-none"
+      >
         {/* Lote general */}
         <rect x={0} y={0} width={urb.siteW} height={urb.siteD} rx={2} fill="#0e1e18" stroke="#1e3a2f" strokeWidth={0.35} />
         {/* Vías, plazoletas vecinales (círculos pequeños) y acceso sur */}
@@ -1376,27 +1445,41 @@ function UrbanSiteSvg({ urb }: { urb: MiniUrbanizacion }) {
             )}
           </>
         )}
-        {/* Espacio reservado para Kiosko en Guadua (Skill 0.0 Freestyle) */}
-        <circle cx={urb.kioskoPad.cx} cy={urb.kioskoPad.cy} r={urb.kioskoPad.r} fill="#92400e" fillOpacity={0.55} stroke="#fbbf24" strokeWidth={0.35} strokeDasharray="1.2 0.7" />
-        <text x={urb.kioskoPad.cx} y={urb.kioskoPad.cy - 0.4} textAnchor="middle" fill="#fde68a" fontSize={Math.max(1.2, urb.siteW * 0.017)} fontWeight={700}>
-          KIOSKO GUADUA
-        </text>
-        <text x={urb.kioskoPad.cx} y={urb.kioskoPad.cy + 1.3} textAnchor="middle" fill="#a7f3d0" fontSize={Math.max(0.95, urb.siteW * 0.012)}>
-          Zona reservada Ø{(urb.kioskoPad.r * 2).toFixed(0)}m
-        </text>
-        {/* Portería / Acceso vehicular y peatonal */}
-        <rect x={urb.porteria.x} y={urb.porteria.y} width={urb.porteria.w} height={urb.porteria.d} rx={0.3} fill="#e2e8f0" stroke="#38bdf8" strokeWidth={0.35} />
-        <text x={urb.porteria.x + urb.porteria.w / 2} y={urb.porteria.y + urb.porteria.d / 2 + 0.45} textAnchor="middle" fill="#0f172a" fontSize={Math.max(0.95, urb.siteW * 0.012)} fontWeight={800}>
-          PORTERÍA
-        </text>
-        {/* Casas independientes */}
+        {/* Espacio reservado para Kiosko en Guadua (arrastrable en vivo) */}
+        <g
+          className="cursor-grab active:cursor-grabbing"
+          onPointerDown={(e) => { e.stopPropagation(); setDrag({ kind: "kiosko" }); }}
+        >
+          <circle cx={urb.kioskoPad.cx} cy={urb.kioskoPad.cy} r={urb.kioskoPad.r} fill="#92400e" fillOpacity={0.65} stroke="#fbbf24" strokeWidth={0.45} strokeDasharray="1.2 0.7" />
+          <text x={urb.kioskoPad.cx} y={urb.kioskoPad.cy - 0.4} textAnchor="middle" fill="#fde68a" fontSize={Math.max(1.2, urb.siteW * 0.017)} fontWeight={700}>
+            KIOSKO GUADUA
+          </text>
+          <text x={urb.kioskoPad.cx} y={urb.kioskoPad.cy + 1.3} textAnchor="middle" fill="#a7f3d0" fontSize={Math.max(0.95, urb.siteW * 0.012)}>
+            ✋ Arrastra para mover
+          </text>
+        </g>
+        {/* Portería / Acceso vehicular y peatonal (arrastrable en vivo) */}
+        <g
+          className="cursor-grab active:cursor-grabbing"
+          onPointerDown={(e) => { e.stopPropagation(); setDrag({ kind: "porteria" }); }}
+        >
+          <rect x={urb.porteria.x} y={urb.porteria.y} width={urb.porteria.w} height={urb.porteria.d} rx={0.3} fill="#e2e8f0" stroke="#38bdf8" strokeWidth={0.45} />
+          <text x={urb.porteria.x + urb.porteria.w / 2} y={urb.porteria.y + urb.porteria.d / 2 + 0.45} textAnchor="middle" fill="#0f172a" fontSize={Math.max(0.95, urb.siteW * 0.012)} fontWeight={800}>
+            PORTERÍA
+          </text>
+        </g>
+        {/* Casas independientes (arrastrables en vivo) */}
         {urb.units.map((u) => {
           const ux = u.x + u.w / 2;
           const uy = u.y + u.d / 2;
           return (
-            <g key={u.id} transform={`translate(${ux}, ${uy}) rotate(${u.rotDeg})`}>
+            <g
+              key={u.id}
+              transform={`translate(${ux}, ${uy}) rotate(${u.rotDeg})`}
+              className="cursor-grab active:cursor-grabbing"
+              onPointerDown={(e) => { e.stopPropagation(); setDrag({ kind: "unit", id: u.id, w: u.w, d: u.d }); }}
+            >
               <rect x={-u.w / 2} y={-u.d / 2} width={u.w} height={u.d} rx={0.25} fill="#1d3557" stroke="#f59e0b" strokeWidth={0.28} />
-              {/* Fachada principal (acceso) resaltada en verde esmeralda */}
               <line x1={-u.w / 2 + 0.4} y1={-u.d / 2} x2={u.w / 2 - 0.4} y2={-u.d / 2} stroke="#34d399" strokeWidth={0.55} />
               <text x={0} y={0.5} textAnchor="middle" fill="#fef3c7" fontSize={Math.max(1.1, Math.min(u.w, u.d) * 0.22)} fontWeight={700}>
                 {u.id}
@@ -1405,9 +1488,16 @@ function UrbanSiteSvg({ urb }: { urb: MiniUrbanizacion }) {
           );
         })}
       </svg>
-      <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#070d1a]/90 px-2.5 py-1.5 text-[10px] text-slate-300 ring-1 ring-white/10">
-        <span className="font-semibold text-emerald-300">{urb.layoutLabel}</span>
-        <span>Lote {urb.siteW}×{urb.siteD} m ({urb.siteAreaM2} m²) · Verde {urb.greenPct}% · Total {urb.totalBuiltM2} m² &lt; 2,000 m² ✓</span>
+      <div className="absolute bottom-2 left-2 right-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#070d1a]/90 px-2.5 py-1.5 text-[10px] text-slate-300 ring-1 ring-white/10">
+        <span className="font-semibold text-emerald-300">{urb.layoutLabel} · ✋ Arrastra Portería, Kiosko o cualquier casa</span>
+        <div className="flex items-center gap-2">
+          <span>Lote {urb.siteW}×{urb.siteD} m · Verde {urb.greenPct}% · Total {urb.totalBuiltM2} m² &lt; 2,000 m² ✓</span>
+          {onReset && (
+            <button type="button" onClick={onReset} className="rounded bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-white/20">
+              ↺ Reset
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
