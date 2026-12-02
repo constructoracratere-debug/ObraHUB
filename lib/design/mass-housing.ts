@@ -188,8 +188,10 @@ export function buildMiniUrbanizacion(
     for (let ci = 0; ci < nClusters; ci++) {
       const col = ci % cols;
       const row = Math.floor(ci / cols);
-      const cx = r2(cellR + 3 + col * cellPitch);
-      const cy = r2(cellR + 3 + row * cellPitch);
+      // Reservar franja norte de 16 m para el Parque Social Comunal (Kiosko + Parque Infantil)
+      // y separación central de 12 m para la avenida vehicular + andenes peatonales.
+      const cx = r2(cellR + 3 + col * (cellPitch + 8));
+      const cy = r2(18 + cellR + row * cellPitch);
       const plazaR = Math.max(3.5, innerR - 5.2);
       clusters.push({ cx, cy, plazaR: r2(plazaR), roadR: r2(innerR) });
       const countHere = Math.min(perCluster, n - placed);
@@ -211,8 +213,8 @@ export function buildMiniUrbanizacion(
         placed++;
       }
     }
-    siteW = r2(cols * cellPitch + 6);
-    siteD = r2(rows * cellPitch + 10);
+    siteW = r2(cols * (cellPitch + 8) + 6);
+    siteD = r2(18 + rows * cellPitch + 12);
     roadAreaM2 = r2(clusters.length * Math.PI * (innerR * innerR - Math.max(3.5, innerR - 5.2) ** 2) + siteD * 6.0);
     greenAreaM2 = r2(Math.max(0, siteW * siteD - roadAreaM2 - n * uw * ud) * 0.55);
   } else if (layout === "calle_central") {
@@ -318,7 +320,10 @@ export function buildMiniUrbanizacion(
   const porteria = layout === "rotonda_circular"
     ? { x: r2(siteW / 2 - 5.5), y: r2(siteD - 5.0), w: 4.5, d: 3.5 }
     : { x: 1.5, y: r2(siteD / 2 - 5.2), w: 4.5, d: 3.5 };
-  const kioskoPad = { cx: r2(siteW / 2), cy: r2(siteD / 2), r: 4.5 };
+  // Parque Social Comunal (Kiosko en Guadua + Parque Infantil) al Norte, FUERA de la vía de carros
+  const kioskoPad = layout === "rotonda_circular"
+    ? { cx: r2(siteW / 2 - 6.0), cy: 9.0, r: 4.5 }
+    : { cx: r2(siteW / 2), cy: 8.5, r: 4.5 };
 
   return {
     layout,

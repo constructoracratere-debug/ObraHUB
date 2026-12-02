@@ -857,12 +857,33 @@ export function IfcLive({
     if (layout === "rotonda_circular" && clusters?.length) {
       const roadMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9, side: THREE.DoubleSide });
       const parkMat = new THREE.MeshStandardMaterial({ color: 0x22663a, roughness: 0.92 });
-      // Avenida central conectora desde la Portería (Sur) hacia las plazoletas
-      const ave = new THREE.Mesh(new THREE.PlaneGeometry(6.0, siteD - 4), roadMat);
+      // Avenida central vehicular + andenes peatonales a ambos lados + ramales a cada plazoleta
+      const aveLen = Math.max(10, siteD - 18);
+      const ave = new THREE.Mesh(new THREE.PlaneGeometry(6.0, aveLen), roadMat);
       ave.rotation.x = -Math.PI / 2;
-      ave.position.set(siteW / 2, -0.012, -siteD / 2);
+      ave.position.set(siteW / 2, -0.012, -(16 + aveLen / 2));
       urbanGroup.add(ave);
+      const walkMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.92 });
+      for (const sx of [-3.75, 3.75]) {
+        const sw = new THREE.Mesh(new THREE.PlaneGeometry(1.4, aveLen), walkMat);
+        sw.rotation.x = -Math.PI / 2;
+        sw.position.set(siteW / 2 + sx, -0.004, -(16 + aveLen / 2));
+        urbanGroup.add(sw);
+      }
+      // Sendero peatonal del Parque Social Comunal (Norte)
+      const parkWalk = new THREE.Mesh(new THREE.PlaneGeometry(24, 12), parkMat);
+      parkWalk.rotation.x = -Math.PI / 2;
+      parkWalk.position.set(siteW / 2, -0.005, -9.0);
+      urbanGroup.add(parkWalk);
       for (const cl of clusters) {
+        // Ramal vehicular conectando la avenida central con la plazoleta circular
+        const connLen = Math.abs(cl.cx - siteW / 2);
+        if (connLen > 1) {
+          const conn = new THREE.Mesh(new THREE.PlaneGeometry(connLen, 4.8), roadMat);
+          conn.rotation.x = -Math.PI / 2;
+          conn.position.set((cl.cx + siteW / 2) / 2, -0.011, -cl.cy);
+          urbanGroup.add(conn);
+        }
         const ring = new THREE.Mesh(new THREE.RingGeometry(cl.plazaR, cl.roadR, 48), roadMat);
         ring.rotation.x = -Math.PI / 2;
         ring.position.set(cl.cx, -0.008, -cl.cy);
@@ -891,13 +912,27 @@ export function IfcLive({
       }
     }
 
-    // 2b. Plataforma reservada para Kiosko en Guadua (Skill 0.0 Freestyle)
+    // 2b. Kiosko en Guadua real en el Parque Social Norte (plataforma + 8 columnas + cubierta cónica)
     const kioskoMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(kioskoPad.r, kioskoPad.r, 0.14, 8),
-      new THREE.MeshStandardMaterial({ color: 0xd9a76a, roughness: 0.85 }),
+      new THREE.CylinderGeometry(kioskoPad.r, kioskoPad.r, 0.16, 8),
+      new THREE.MeshStandardMaterial({ color: 0xd6cfc2, roughness: 0.85 }),
     );
-    kioskoMesh.position.set(kioskoPad.cx, 0.07, -kioskoPad.cy);
+    kioskoMesh.position.set(kioskoPad.cx, 0.08, -kioskoPad.cy);
     urbanGroup.add(kioskoMesh);
+    const guaduaMat = new THREE.MeshStandardMaterial({ color: 0xb0894c, roughness: 0.75 });
+    const colKGeo = new THREE.CylinderGeometry(0.08, 0.09, 2.8, 8);
+    for (let k = 0; k < 8; k++) {
+      const ang = (k * Math.PI) / 4;
+      const kc = new THREE.Mesh(colKGeo, guaduaMat);
+      kc.position.set(kioskoPad.cx + Math.cos(ang) * (kioskoPad.r - 0.5), 1.48, -(kioskoPad.cy + Math.sin(ang) * (kioskoPad.r - 0.5)));
+      urbanGroup.add(kc);
+    }
+    const kioskoRoof = new THREE.Mesh(
+      new THREE.ConeGeometry(kioskoPad.r + 0.6, 2.2, 8),
+      new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.88 }),
+    );
+    kioskoRoof.position.set(kioskoPad.cx, 3.95, -kioskoPad.cy);
+    urbanGroup.add(kioskoRoof);
 
     // 2c. Portería MODERNISTA (acceso vehicular + peatonal cubierto):
     //     caseta en concreto arquitectónico + ventanal panorámico + gran cubierta
