@@ -1062,24 +1062,41 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
       const nCerchas = Math.max(2, Math.floor((W - 0.6) / 1.2) + 1);
       for (let k = 0; k < nCerchas; k++) {
         const xc = 0.3 + (k * (W - 0.6)) / (nCerchas - 1);
-        // tirante (horizontal, eave a eave)
-        const tir = solidBox(xc, D / 2, fft + 0.15, 0.10, D + 2 * alero, 0.15, "y");
+        // Tirante asentado DIRECTO sobre la viga de amarre (z = fft, CERO flotando)
+        const tir = solidBox(xc, D / 2, fft, 0.10, D + 2 * alero, 0.14, "y");
         const tirPl = ent(`TIPL:${k},${z0}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
         const tirP = id();
-        lines.push(`#${tirP}= IFCBEAM('${guid(`TI${k},${lvl}`)}',#${owner},'Cercha ${cerchaMatName} — tirante @1.20',$,$,#${tirPl},#${shapeRep(tir, `TI${k},${z0}`)},$,.BEAM.);`);
+        lines.push(`#${tirP}= IFCBEAM('${guid(`TI${k},${lvl}`)}',#${owner},'Cercha ${cerchaMatName} — tirante @1.20 (apoyado en viga)',$,$,#${tirPl},#${shapeRep(tir, `TI${k},${z0}`)},$,.BEAM.);`);
         pushRoof(tir, cerchaMatName, tirP, `tirante${k}`);
         products.push(tirP);
-        // pares sur/norte (inclinados con el faldón)
+        // Pares sur/norte conectados al tirante y cumbrera
         for (const lado of ["sur", "norte"] as const) {
           const up = lado === "sur" ? 1 : -1;
           const cy = lado === "sur" ? D / 4 - alero / 2 : (3 * D) / 4 + alero / 2;
-          const par = solidBox(xc, cy, fft + rise / 2 + 0.12, 0.10, slopeLen, 0.15, "x", theta * up);
+          const par = solidBox(xc, cy, fft + rise / 2 + 0.02, 0.10, slopeLen, 0.14, "x", theta * up);
           const parP = id();
           const parPl = ent(`PAPL:${k},${lado},${z0}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
           lines.push(`#${parP}= IFCBEAM('${guid(`PA${k}${lado}${lvl}`)}',#${owner},'Cercha ${cerchaMatName} — par ${lado}',$,$,#${parPl},#${shapeRep(par, `PA${k}${lado}${z0}`)},$,.BEAM.);`);
           pushRoof(par, cerchaMatName, parP, `par${k}${lado}`);
           products.push(parP);
         }
+      }
+      // Canaletas de aguas lluvias en ambos aleros (Sur y Norte) + 2 bajantes verticales Ø3"
+      const gutZ = fft - alero * pitch - 0.02;
+      for (const lado of ["sur", "norte"] as const) {
+        const gy = lado === "sur" ? -alero + 0.04 : D + alero - 0.04;
+        const gutSolid = solidBox(W / 2, gy, gutZ, W + 2 * alero, 0.12, 0.10, "x");
+        const gutPl = ent(`GTPL:${lado},${z0}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
+        const gutP = id();
+        lines.push(`#${gutP}= IFCPLATE('${guid(`GT${lado}${lvl}`)}',#${owner},'Canaleta aguas lluvias alero ${lado} (${f(W + 2 * alero)} m)',$,$,#${gutPl},#${shapeRep(gutSolid, `GT${lado}${z0}`)},$,.SHEET.);`);
+        pushRoof(gutSolid, "Acero estructural A36", gutP, `canaleta${lado}`);
+        // Bajante vertical aguas lluvias Ø3" en esquina hasta el piso
+        const bx = lado === "sur" ? 0.12 : W - 0.12;
+        const bajH = Math.max(2.0, gutZ);
+        const bajSolid = solidBox(bx, gy, 0, 0.09, 0.09, bajH, "x");
+        const bajP = id();
+        lines.push(`#${bajP}= IFCPLATE('${guid(`BJ${lado}${lvl}`)}',#${owner},'Bajante aguas lluvias Ø3" ${lado}',$,$,#${gutPl},#${shapeRep(bajSolid, `BJ${lado}${z0}`)},$,.SHEET.);`);
+        pushRoof(bajSolid, "Acero estructural A36", bajP, `bajante${lado}`);
       }
     }
     // Losa de pisotecho (encima del nivel) — entrepiso o sistemas no cerchados.
