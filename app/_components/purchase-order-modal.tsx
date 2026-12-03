@@ -7,7 +7,7 @@ import { COLOMBIAN_SUPPLIERS, matchSupplierForItem, type ColombianSupplier } fro
 type POStatus = "borrador" | "enviada" | "confirmada" | "en_obra";
 
 const fmtCOP = (n: number) =>
-  "$" + Math.round(n).toLocaleString("es-CO", { maximumFractionDigits: 0 });
+  "COP $" + Math.round(n).toLocaleString("es-CO", { maximumFractionDigits: 0 });
 
 const STATUS_BADGE: Record<POStatus, { label: string; cls: string }> = {
   borrador: { label: "Borrador", cls: "bg-slate-500/20 text-slate-300" },

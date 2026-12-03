@@ -24,7 +24,7 @@ const STYLES = [
 ];
 
 const fmtCOP = (n: number) =>
-  "$" + Math.round(n).toLocaleString("es-CO", { maximumFractionDigits: 0 });
+  "COP $" + Math.round(n).toLocaleString("es-CO", { maximumFractionDigits: 0 });
 
 export function RemodelStudioModal({
   open,

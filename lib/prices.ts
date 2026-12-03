@@ -63,16 +63,33 @@ export async function listPriceItems(
   return (data ?? []).map(toPriceItem);
 }
 
+export type CurrencyCode = "COP" | "MXN" | "USD" | "CLP" | "PEN";
+
+const CURRENCY_META: Record<CurrencyCode, { locale: string; prefix: string }> = {
+  COP: { locale: "es-CO", prefix: "COP $" },
+  MXN: { locale: "es-MX", prefix: "MXN $" },
+  USD: { locale: "en-US", prefix: "USD $" },
+  CLP: { locale: "es-CL", prefix: "CLP $" },
+  PEN: { locale: "es-PE", prefix: "PEN S/" },
+};
+
 /**
- * Formats a price as Colombian pesos.
+ * Formats a price with explicit LATAM currency code & symbol (e.g. "COP $12.450.000").
  */
-export function formatCOP(value: number): string {
-  return new Intl.NumberFormat("es-CO", {
-    style: "currency",
-    currency: "COP",
+export function formatCurrency(value: number, currency: CurrencyCode = "COP"): string {
+  const { locale, prefix } = CURRENCY_META[currency] ?? CURRENCY_META.COP;
+  const num = new Intl.NumberFormat(locale, {
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
-  }).format(value);
+  }).format(Math.round(Number(value) || 0));
+  return `${prefix}${num}`;
+}
+
+/**
+ * Formats a price as Colombian pesos with unmistakable currency symbol ("COP $12.450.000").
+ */
+export function formatCOP(value: number): string {
+  return formatCurrency(value, "COP");
 }
 
 /** Builds a compact text list of prices for the AI prompt context. */
