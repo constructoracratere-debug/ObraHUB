@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import type { APUBudget, APUItem } from "@/lib/budget";
 import { formatCOP } from "@/lib/prices";
 import { SiteMeasureModal, type MeasuredEntry } from "./site-measure-modal";
+import { QuotePdfModal, buildWhatsAppQuoteUrl, loadContractorBrand } from "./quote-pdf-modal";
 
 const TRADE_PRESETS: Array<{ id: string; label: string; sample: string }> = [
   { id: "pintura", label: "🎨 Pintura", sample: "Estuco plástico, lijado y 2 manos de pintura vinílica tipo 1 en muros interiores y cielorraso, incluyendo protección de pisos y andamios." },
@@ -29,6 +30,7 @@ export function CostosTool({
 }) {
   const [prompt, setPrompt] = useState("");
   const [measureOpen, setMeasureOpen] = useState(false);
+  const [quoteOpen, setQuoteOpen] = useState(false);
   const [measures, setMeasures] = useState<MeasuredEntry[]>([]);
   const [budget, setBudget] = useState<APUBudget | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -206,6 +208,9 @@ export function CostosTool({
 
   return (
     <div className="w-full py-2 sm:py-4">
+      {quoteOpen && budget && (
+        <QuotePdfModal budget={budget} onClose={() => setQuoteOpen(false)} />
+      )}
       {measureOpen && (
         <SiteMeasureModal
           onClose={() => setMeasureOpen(false)}
@@ -310,17 +315,34 @@ export function CostosTool({
             {isGenerating ? "Generando APU…" : "Generar presupuesto"}
           </button>
           {budget && (
-            <button
-              type="button"
-              onClick={handleExportExcel}
-              disabled={isExporting}
-              className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-4 py-2.5 text-sm font-medium text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50"
-            >
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
-              </svg>
-              {isExporting ? "Exportando…" : "Exportar Excel"}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setQuoteOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/20 px-4 py-2.5 text-sm font-semibold text-amber-200 ring-1 ring-amber-400/40 transition hover:bg-amber-500/30"
+              >
+                📄 Cotización PDF (tu marca)
+              </button>
+              <a
+                href={buildWhatsAppQuoteUrl(budget, loadContractorBrand())}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/20 px-4 py-2.5 text-sm font-semibold text-emerald-200 ring-1 ring-emerald-400/40 transition hover:bg-emerald-500/30"
+              >
+                📲 Enviar por WhatsApp
+              </a>
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                disabled={isExporting}
+                className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-4 py-2.5 text-sm font-medium text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50"
+              >
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+                </svg>
+                {isExporting ? "Exportando…" : "Exportar Excel"}
+              </button>
+            </>
           )}
           {budget && projectSlug && (
             <button
