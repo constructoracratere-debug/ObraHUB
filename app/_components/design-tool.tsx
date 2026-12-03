@@ -702,7 +702,7 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
    *  directo o comparte con el cliente sin pasar por CAD. */
   const downloadPdf = () => {
     if (!plan) return;
-    const bytes = pdfBytes(planToPdfSet(plan, { fecha: dxfGeneratedAt.current }));
+    const bytes = pdfBytes(planToPdfSet(plan, { fecha: dxfGeneratedAt.current, urbanization }));
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" }));
     a.download = `${slugify(plan.name)}-set-laminas.pdf`;
@@ -1232,7 +1232,7 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
               })()
             : view === "pasaporte" ? <PassportPanel plan={plan} />
             : view === "lamina" ? (() => {
-              const allSheets = buildSheets(plan);
+              const allSheets = buildSheets(plan, { urbanization });
               const idx = Math.max(0, Math.min(activeSheetIdx, allSheets.length - 1));
               const cur = allSheets[idx];
               return (

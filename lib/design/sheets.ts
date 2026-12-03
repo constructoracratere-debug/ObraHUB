@@ -10,6 +10,7 @@
  * fitSheetScale). La escala NUNCA se deforma: se compone para ella.
  */
 import type { FloorPlan } from "../design/schema";
+import type { MiniUrbanizacion } from "./mass-housing";
 import {
   sectionPrimitives, facadePrimitives, plantaPrimitives, acabadosPrimitives,
   areaTablePrimitives, roofPlanPrimitives, mepLegendPrimitives, mepSymbols,
@@ -125,7 +126,109 @@ function indexSheetPrimitives(plan: FloorPlan, list: Array<{ code: string; title
 
 /** Contenido SIN vestir por lámina (el motor DXF pone su propio formato
  *  OBRAHUB 700×500 en mm; el SVG viste con dress()). */
-export function sheetContents(plan: FloorPlan): Sheet[] {
+/** ── U-01: PLANO DE IMPLANTACIÓN URBANÍSTICA (Skill 2 — Mini-Urbanización) ─
+ *  Lote total acotado, avenida central, plazoletas circulares, todas las casas
+ *  rotadas y numeradas (C-01…C-N), Portería, Kiosko en Guadua, Parque Infantil
+ *  y Cuadro de Áreas Urbanísticas (< 2.000 m² sin STI, NSR-10 Título E). */
+export function urbanImplantationPrimitives(urb: MiniUrbanizacion, plan: FloorPlan): Prim[] {
+  const out: Prim[] = [];
+  const { siteW, siteD, units, clusters, porteria, kioskoPad } = urb;
+  const H = (s: string, x: number, y: number, h: number) => out.push({ t: "T", l: "TEXTOS", x, y, h, s });
+
+  // 1. Título
+  H(`PLANO DE IMPLANTACIÓN URBANÍSTICA — ${urb.layoutLabel.toUpperCase()}`, 0, siteD + 4.8, 1.35);
+  H(`LOTE ${siteW.toFixed(1)} × ${siteD.toFixed(1)} m (${Math.round(siteW * siteD)} m²) · ${units.length} VIVIENDAS · ${Math.round(urb.totalBuiltM2)} m² CONSTRUIDOS (< 2.000 m² SIN STI)`, 0, siteD + 2.8, 0.78);
+
+  // 2. Lindero del lote (marco exterior grueso) + aislamiento perimetral 2.0 m
+  out.push({ t: "H", l: "MUROS", x: 0, y: 0, w: siteW, h: siteD });
+  out.push({ t: "L", l: "EJES", x1: 2, y1: 2, x2: siteW - 2, y2: 2, dash: true });
+  out.push({ t: "L", l: "EJES", x1: siteW - 2, y1: 2, x2: siteW - 2, y2: siteD - 2, dash: true });
+  out.push({ t: "L", l: "EJES", x1: siteW - 2, y1: siteD - 2, x2: 2, y2: siteD - 2, dash: true });
+  out.push({ t: "L", l: "EJES", x1: 2, y1: siteD - 2, x2: 2, y2: 2, dash: true });
+
+  // Cotas generales del lote
+  out.push({ t: "L", l: "COTAS", x1: 0, y1: -2.4, x2: siteW, y2: -2.4, thin: true });
+  H(`${siteW.toFixed(2)} m`, siteW / 2 - 2.2, -4.0, 0.9);
+  out.push({ t: "L", l: "COTAS", x1: -2.4, y1: 0, x2: -2.4, y2: siteD, thin: true });
+  out.push({ t: "T", l: "COTAS", x: -4.2, y: siteD / 2 - 2.0, h: 0.9, s: `${siteD.toFixed(2)} m`, r: 90 });
+
+  // 3. Avenida central vehicular (6.0 m) + plazoletas circulares
+  const roadX0 = siteW / 2 - 3.0;
+  const roadX1 = siteW / 2 + 3.0;
+  out.push({ t: "L", l: "EJES", x1: roadX0, y1: 0, x2: roadX0, y2: siteD - 12 });
+  out.push({ t: "L", l: "EJES", x1: roadX1, y1: 0, x2: roadX1, y2: siteD - 12 });
+  out.push({ t: "L", l: "EJES", x1: siteW / 2, y1: 0, x2: siteW / 2, y2: siteD - 12, dash: true });
+  H("AV. CENTRAL 6.0 m", siteW / 2 - 2.4, 8.5, 0.65);
+
+  if (clusters?.length) {
+    for (const cl of clusters) {
+      out.push({ t: "C", l: "EJES", x: cl.cx, y: cl.cy, r: cl.plazaR + 2.8 });
+      out.push({ t: "C", l: "ACABADOS", x: cl.cx, y: cl.cy, r: cl.plazaR });
+      H(`PLAZOLETA`, cl.cx - 2.2, cl.cy - 0.3, 0.55);
+    }
+  }
+
+  // 4. Parque Social Norte + Kiosko en Guadua + Parque Infantil
+  out.push({ t: "C", l: "MUROS", x: kioskoPad.cx, y: kioskoPad.cy, r: kioskoPad.r });
+  out.push({ t: "C", l: "EJES", x: kioskoPad.cx, y: kioskoPad.cy, r: kioskoPad.r * 0.65 });
+  H("KIOSKO GUADUA", kioskoPad.cx - 2.8, kioskoPad.cy - 0.3, 0.55);
+
+  const playX = Math.max(4, kioskoPad.cx - kioskoPad.r - 11.5);
+  const playY = Math.max(4, kioskoPad.cy - 3.5);
+  out.push({ t: "H", l: "ACABADOS", x: playX, y: playY, w: 9.0, h: 7.0 });
+  H("PARQUE INFANTIL", playX + 1.0, playY + 3.2, 0.55);
+
+  // 5. Portería modernista
+  out.push({ t: "F", l: "MUROS", x: porteria.x, y: porteria.y, w: porteria.w, h: porteria.d });
+  H("PORTERÍA", porteria.x, porteria.y + porteria.d + 0.6, 0.6);
+
+  // 6. Viviendas implantadas (rotadas exactamente según u.rotDeg)
+  for (const u of units) {
+    const cx = u.x + u.w / 2;
+    const cy = u.y + u.d / 2;
+    const rad = ((u.rotDeg ?? 0) * Math.PI) / 180;
+    const cos = Math.cos(rad), sin = Math.sin(rad);
+    const rotPt = (lx: number, ly: number): [number, number] => [cx + lx * cos - ly * sin, cy + lx * sin + ly * cos];
+    const hw = u.w / 2, hd = u.d / 2;
+    const pts = [rotPt(-hw, -hd), rotPt(hw, -hd), rotPt(hw, hd), rotPt(-hw, hd)];
+    for (let i = 0; i < 4; i++) {
+      const a = pts[i], b = pts[(i + 1) % 4];
+      out.push({ t: "L", l: "MUROS", x1: a[0], y1: a[1], x2: b[0], y2: b[1] });
+    }
+    // Diagonal interior suave + código de vivienda
+    out.push({ t: "L", l: "MOBILIARIO", x1: pts[0][0], y1: pts[0][1], x2: pts[2][0], y2: pts[2][1], thin: true });
+    H(u.id, cx - 1.1, cy - 0.3, 0.62);
+  }
+
+  // 7. Cuadro de Áreas Urbanísticas al costado derecho
+  const tx = siteW + 4.0;
+  let ty = siteD - 1.0;
+  const siteArea = siteW * siteD;
+  const footprintM2 = units.reduce((s, u) => s + u.w * u.d, 0);
+  const io = siteArea > 0 ? footprintM2 / siteArea : 0;
+  const rows: Array<[string, string]> = [
+    ["CUADRO DE ÁREAS URBANÍSTICAS", ""],
+    ["ÁREA BRUTA DEL LOTE", `${Math.round(siteArea)} m²`],
+    ["N° VIVIENDAS (NSR-10 TÍT. E)", `${units.length} und`],
+    ["ÁREA TIPO POR VIVIENDA", `${Math.round(urb.unitAreaM2)} m² (${plan.levels}p)`],
+    ["ÁREA CONSTRUIDA TOTAL", `${Math.round(urb.totalBuiltM2)} m²`],
+    ["ESTADO STI (< 2.000 m²)", urb.totalBuiltM2 < 2000 ? "CUMPLE SIN STI" : "REQUIERE STI"],
+    ["ÍNDICE DE OCUPACIÓN (I.O.)", `${(io * 100).toFixed(1)}%`],
+    ["ZONAS VERDES Y CESIONES", `${Math.round(Math.max(0, siteArea - footprintM2 - siteD * 6))} m²`],
+    ["EQUIPAMIENTO COMUNAL", "Portería · Kiosko · Parque"],
+  ];
+  const tw = 22.0, rh = 2.1;
+  for (let i = 0; i < rows.length; i++) {
+    const ry = ty - i * rh;
+    out.push({ t: "H", l: "TEXTOS", x: tx, y: ry - rh, w: tw, h: rh });
+    H(rows[i][0], tx + 0.5, ry - rh + 0.65, i === 0 ? 0.68 : 0.58);
+    if (rows[i][1]) H(rows[i][1], tx + tw - 7.5, ry - rh + 0.65, 0.58);
+  }
+
+  return out;
+}
+
+export function sheetContents(plan: FloorPlan, opts: { urbanization?: MiniUrbanizacion | null } = {}): Sheet[] {
   const sheets: Sheet[] = [];
 
   // A-01 — PLANTA por NIVEL + CUADRO DE ÁREAS + SIMBOLOGÍA MEP. Tres
@@ -287,6 +390,15 @@ export function sheetContents(plan: FloorPlan): Sheet[] {
       pkg: "I",
     });
   }
+  // U-01 — PLANO DE IMPLANTACIÓN URBANÍSTICA (Skill 2): se antepone antes de A-01
+  if (opts.urbanization && opts.urbanization.units.length > 1) {
+    sheets.unshift({
+      code: "U-01",
+      title: `IMPLANTACIÓN URBANÍSTICA — ${opts.urbanization.units.length} VIVIENDAS · ${opts.urbanization.layoutLabel.toUpperCase()}`,
+      prims: urbanImplantationPrimitives(opts.urbanization, plan),
+      pkg: "A",
+    });
+  }
   // A-00 — ÍNDICE DEL SET + SIMBOLOGÍA: la lámina introductoria de la guía
   // (§2.8) — se genera AL FINAL (necesita la lista) pero viaja PRIMERO;
   // el índice se incluye a sí mismo (set completo).
@@ -330,6 +442,6 @@ function dress(code: string, title: string, content: Prim[], planName: string): 
   return out;
 }
 
-export function buildSheets(plan: FloorPlan): Sheet[] {
-  return sheetContents(plan).map((s) => ({ ...s, prims: dress(s.code, s.title, s.prims, plan.name) }));
+export function buildSheets(plan: FloorPlan, opts: { urbanization?: MiniUrbanizacion | null } = {}): Sheet[] {
+  return sheetContents(plan, opts).map((s) => ({ ...s, prims: dress(s.code, s.title, s.prims, plan.name) }));
 }

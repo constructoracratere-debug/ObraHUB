@@ -15,6 +15,7 @@
  */
 
 import type { FloorPlan } from "./schema";
+import type { MiniUrbanizacion } from "./mass-housing";
 import { plotMm, ANNOT, HATCH, PEN_BY_LAYER } from "./knowledge";
 import { SHEET_AVAIL_W, SHEET_AVAIL_H, sheetContents, type Sheet } from "./sheets";
 import { primsBounds, fitSheetScale, type Prim } from "./views";
@@ -317,8 +318,8 @@ export function planToPdf(plan: FloorPlan, sheets: Sheet[], opts: { fecha?: stri
 }
 
 /** PDF del set de láminas del plan (A-00…A-06) — listo para Blob/descarga. */
-export function planToPdfSet(plan: FloorPlan, opts: { fecha?: string } = {}): string {
-  return planToPdf(plan, sheetContents(plan), opts);
+export function planToPdfSet(plan: FloorPlan, opts: { fecha?: string; urbanization?: MiniUrbanizacion | null } = {}): string {
+  return planToPdf(plan, sheetContents(plan, { urbanization: opts.urbanization }), opts);
 }
 
 /** Bytes latin1 del PDF (TextEncoder lo rompería: WinAnsi es 1 byte/char). */

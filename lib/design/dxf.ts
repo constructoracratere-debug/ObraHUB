@@ -230,8 +230,8 @@ export function planToDxf(plan: FloorPlan, opts: { fecha?: string } = {}): strin
 
 /** DXF COMPLETO DEL PROYECTO (Arquitectura A + Estructura/Despieces S + Instalaciones I + Modelo 1:1)
  *  en un solo archivo organizado por capas CAD para editar en AutoCAD / LibreCAD / BricsCAD. */
-export function planToDxfComplete(plan: FloorPlan, opts: { fecha?: string } = {}): string {
-  return emitSheets(plan, sheetContents(plan), opts, true);
+export function planToDxfComplete(plan: FloorPlan, opts: { fecha?: string; urbanization?: import("./mass-housing").MiniUrbanizacion | null } = {}): string {
+  return emitSheets(plan, sheetContents(plan, { urbanization: opts.urbanization }), opts, true);
 }
 
 /** PAQUETE ESTRUCTURAL (S-00…S-05) — sólo cuando la retícula del ingeniero

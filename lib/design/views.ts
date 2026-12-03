@@ -922,15 +922,15 @@ export function floorBounds(prims: Prim[], den: number) {
  *  clamp de anotación nunca desborda la lámina ni elige una escala que no
  *  cabe después de agrandar. Único punto de decisión para PDF y DXF. */
 export function fitSheetScale(prims: Prim[], availW: number, availH: number): number {
-  // Serie con 1:250 REAL: el último candidato se COMPRUEBA igual que los
-  // demás; si ni ese cabe, se devuelve y el QA de plot reporta el desborde
-  // (entidad fuera del marco interior) — nunca un "cabe" en silencio.
-  for (const den of [50, 75, 100, 125, 150, 200, 250]) {
+  // Serie arquitectónica normalizada (desde 1:20 para detalles/casas compactas
+  // hasta 1:500 para implantaciones urbanísticas): llena el pliego 70-85% sin
+  // dejar láminas diminutas rodeadas de blanco.
+  for (const den of [20, 25, 33, 50, 75, 100, 125, 150, 200, 250, 300, 400, 500]) {
     const b = floorBounds(prims, den);
     const sx = b.maxX - b.minX, sy = b.maxY - b.minY;
     if (sx * (1000 / den) <= availW && sy * (1000 / den) <= availH) return den;
   }
-  return 250;
+  return 500;
 }
 
 // ── SIMBOLOGÍA MEP (RETIE eléctrico / RAS hidrosanitario) ───────────────────
