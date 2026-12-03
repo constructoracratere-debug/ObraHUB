@@ -5,6 +5,7 @@ import type { APUBudget, APUItem } from "@/lib/budget";
 import { formatCOP } from "@/lib/prices";
 import { SiteMeasureModal, type MeasuredEntry } from "./site-measure-modal";
 import { RemodelStudioModal } from "./remodel-studio-modal";
+import { PurchaseOrderModal } from "./purchase-order-modal";
 import { QuotePdfModal, buildWhatsAppQuoteUrl, loadContractorBrand } from "./quote-pdf-modal";
 
 const TRADE_PRESETS: Array<{ id: string; label: string; sample: string }> = [
@@ -32,6 +33,7 @@ export function CostosTool({
   const [prompt, setPrompt] = useState("");
   const [measureOpen, setMeasureOpen] = useState(false);
   const [remodelOpen, setRemodelOpen] = useState(false);
+  const [poOpen, setPoOpen] = useState(false);
   const [quoteOpen, setQuoteOpen] = useState(false);
   const [measures, setMeasures] = useState<MeasuredEntry[]>([]);
   const [budget, setBudget] = useState<APUBudget | null>(null);
@@ -265,6 +267,14 @@ export function CostosTool({
         onClose={() => setRemodelOpen(false)}
         onApplyToBudget={(txt) => setPrompt(txt)}
       />
+      {poOpen && budget && (
+        <PurchaseOrderModal
+          open={poOpen}
+          budget={budget}
+          projectSlug={projectSlug}
+          onClose={() => setPoOpen(false)}
+        />
+      )}
       {measureOpen && (
         <SiteMeasureModal
           onClose={() => setMeasureOpen(false)}
@@ -385,6 +395,13 @@ export function CostosTool({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/20 px-4 py-2.5 text-sm font-semibold text-amber-200 ring-1 ring-amber-400/40 transition hover:bg-amber-500/30"
               >
                 📄 Cotización PDF (tu marca)
+              </button>
+              <button
+                type="button"
+                onClick={() => setPoOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-violet-500/20 px-4 py-2.5 text-sm font-semibold text-violet-200 ring-1 ring-violet-400/40 transition hover:bg-violet-500/30"
+              >
+                📦 Órdenes de Compra
               </button>
               <a
                 href={buildWhatsAppQuoteUrl(budget, loadContractorBrand())}
