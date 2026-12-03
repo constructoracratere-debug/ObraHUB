@@ -201,16 +201,19 @@ export function QuotePdfModal({
                     </tr>
                   </thead>
                   <tbody>
-                    {cap.items.map((it) => (
-                      <tr key={it.codigo} className="border-b border-slate-200">
-                        <td className="px-2 py-1.5 font-mono text-[10px] text-slate-500">{it.codigo}</td>
-                        <td className="px-2 py-1.5 text-slate-800">{it.descripcion}</td>
-                        <td className="px-2 py-1.5 text-center text-slate-600">{it.unidad}</td>
-                        <td className="px-2 py-1.5 text-right font-mono">{it.cantidad}</td>
-                        <td className="px-2 py-1.5 text-right font-mono">{formatCOP(it.costoDirecto)}</td>
-                        <td className="px-2 py-1.5 text-right font-mono font-semibold">{formatCOP(it.subtotal)}</td>
-                      </tr>
-                    ))}
+                    {cap.items.map((it) => {
+                      const unitPrice = it.cantidad > 0 ? Math.round(it.subtotal / it.cantidad) : it.precioUnitarioTotal;
+                      return (
+                        <tr key={it.codigo} className="border-b border-slate-200">
+                          <td className="px-2 py-1.5 font-mono text-[10px] text-slate-500">{it.codigo}</td>
+                          <td className="px-2 py-1.5 text-slate-800">{it.descripcion}</td>
+                          <td className="px-2 py-1.5 text-center text-slate-600">{it.unidad}</td>
+                          <td className="px-2 py-1.5 text-right font-mono">{it.cantidad}</td>
+                          <td className="px-2 py-1.5 text-right font-mono">{formatCOP(unitPrice)}</td>
+                          <td className="px-2 py-1.5 text-right font-mono font-semibold">{formatCOP(it.subtotal)}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
