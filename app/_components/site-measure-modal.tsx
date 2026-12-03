@@ -44,15 +44,17 @@ export function SiteMeasureModal({
   const [heightM, setHeightM] = useState(2.6);
   const [qty, setQty] = useState(1);
 
-  // 🎥 Escaneo automático por Video (5 s → 4 fotogramas → Vision AI sin puntos manuales)
+  // 🎥 Escaneo automático por Video (12 s → 8 fotogramas HD → Vision AI sin puntos manuales)
   const [scanning, setScanning] = useState(false);
   const [scanSec, setScanSec] = useState(0);
+  const stopScanRef = useRef(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [aiSummary, setAiSummary] = useState<string | null>(null);
   const [aiItems, setAiItems] = useState<MeasuredEntry[]>([]);
 
   async function runAutoVideoScan() {
     if (!videoRef.current || scanning || analyzing) return;
+    stopScanRef.current = false;
     setScanning(true);
     setAiSummary(null);
     setAiItems([]);
@@ -61,16 +63,19 @@ export function SiteMeasureModal({
       const v = videoRef.current;
       if (!v) return;
       const c = document.createElement("canvas");
-      c.width = 768;
-      c.height = Math.round((v.videoHeight / Math.max(1, v.videoWidth)) * 768) || 432;
+      c.width = 960;
+      c.height = Math.round((v.videoHeight / Math.max(1, v.videoWidth)) * 960) || 540;
       const ctx = c.getContext("2d");
       if (!ctx) return;
       ctx.drawImage(v, 0, 0, c.width, c.height);
-      frames.push(c.toDataURL("image/jpeg", 0.72));
+      frames.push(c.toDataURL("image/jpeg", 0.78));
     };
-    for (let s = 5; s >= 1; s--) {
+    // 12 segundos capturando 8 fotogramas en barrido lento (muros, esquinas, pisos, cielorraso, vanos)
+    const grabAt = new Set([12, 10, 9, 7, 6, 4, 2, 1]);
+    for (let s = 12; s >= 1; s--) {
+      if (stopScanRef.current) break;
       setScanSec(s);
-      if (s === 5 || s === 4 || s === 2 || s === 1) grab();
+      if (grabAt.has(s)) grab();
       await new Promise((r) => setTimeout(r, 1000));
     }
     setScanning(false);

@@ -21,7 +21,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "JSON inválido" }, { status: 400 });
   }
 
-  const frames = (body.frames ?? []).filter((f) => typeof f === "string" && f.startsWith("data:image/")).slice(0, 4);
+  const frames = (body.frames ?? []).filter((f) => typeof f === "string" && f.startsWith("data:image/")).slice(0, 8);
   if (frames.length === 0) {
     return NextResponse.json({ error: "Envía al menos 1 fotograma del video o foto." }, { status: 400 });
   }

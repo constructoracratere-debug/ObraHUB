@@ -403,10 +403,25 @@ export function CostosTool({
               >
                 📦 Órdenes de Compra
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const copyTitle = window.prompt("Nombre de la nueva cotización / Otrosí:", `Otrosí — ${budget.titulo}`);
+                  if (!copyTitle) return;
+                  setBudget({ ...budget, titulo: copyTitle.trim() });
+                  setSavedId(null);
+                }}
+                title="Duplicar este presupuesto como borrador independiente (Otrosí o cotización adicional del mismo proyecto)"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500/20 px-4 py-2.5 text-sm font-semibold text-sky-200 ring-1 ring-sky-400/40 transition hover:bg-sky-500/30"
+              >
+                📋 Duplicar (Otrosí)
+              </button>
               <a
                 href={buildWhatsAppQuoteUrl(budget, loadContractorBrand())}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => setQuoteOpen(true)}
+                title="Abre WhatsApp con la cotización formateada y prepara el PDF con tu marca para adjuntarlo"
                 className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/20 px-4 py-2.5 text-sm font-semibold text-emerald-200 ring-1 ring-emerald-400/40 transition hover:bg-emerald-500/30"
               >
                 📲 Enviar por WhatsApp
