@@ -1339,14 +1339,52 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {ARCHITECTURAL_LIBRARY.filter((t) => t.category === libCat).map((tpl) => (
+                    {ARCHITECTURAL_LIBRARY.filter((t) => t.category === libCat).map((tpl) => {
+                      const sample = tpl.build();
+                      const pw = sample.outline.width, pd = sample.outline.depth;
+                      const isFlat = tpl.roofType === "terraza_plana";
+                      const is2 = tpl.levels === 2;
+                      return (
                       <div key={tpl.id} className="flex flex-col justify-between rounded-xl border border-white/10 bg-white/[0.03] p-4 transition hover:border-emerald-400/40">
                         <div>
                           <div className="flex items-center justify-between gap-2">
                             <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">{tpl.badge}</span>
                             <span className="font-mono text-[11px] font-bold text-amber-200">{tpl.areaM2} m²</span>
                           </div>
-                          <h4 className="mt-2 text-sm font-bold text-white">{tpl.name}</h4>
+                          {/* Vista previa dual real: Mini-Planta P1 + Mini-Fachada arquitectónica */}
+                          <div className="mt-2.5 grid grid-cols-2 gap-2 rounded-lg border border-white/[0.07] bg-[#050b14] p-2">
+                            <svg viewBox={`-0.5 -0.5 ${pw + 1} ${pd + 1}`} className="h-20 w-full">
+                              <rect x={0} y={0} width={pw} height={pd} fill="#0c192c" stroke="#f59e0b" strokeWidth={0.22} />
+                              {sample.rooms.filter((r) => r.level === 0).map((r, ri) => (
+                                <rect key={ri} x={r.x} y={r.y} width={r.width} height={r.depth} fill={r.type === "patio" ? "#14532d" : r.type === "bano" ? "#164e63" : r.type === "cocina" ? "#451a03" : "#1e293b"} fillOpacity={0.75} stroke="#475569" strokeWidth={0.12} />
+                              ))}
+                              <line x1={pw * 0.2} y1={0} x2={pw * 0.5} y2={0} stroke="#34d399" strokeWidth={0.4} />
+                            </svg>
+                            <svg viewBox="0 0 100 72" className="h-20 w-full">
+                              {/* Suelo */}
+                              <line x1="6" y1="64" x2="94" y2="64" stroke="#334155" strokeWidth="1.5" />
+                              {/* Cuerpo 1 o 2 pisos */}
+                              <rect x="20" y={is2 ? 22 : 38} width="60" height={is2 ? 42 : 26} fill="#cbd5e1" fillOpacity="0.16" stroke="#94a3b8" strokeWidth="1.5" />
+                              {/* Cubierta: Terraza plana modernista con baranda vidrio vs Dos aguas 30% */}
+                              {isFlat ? (
+                                <>
+                                  <rect x="14" y={is2 ? 19 : 35} width="72" height="3.5" fill="#e2e8f0" />
+                                  <rect x="18" y={is2 ? 12 : 28} width="64" height="7" fill="#38bdf8" fillOpacity="0.28" stroke="#38bdf8" strokeWidth="1" />
+                                </>
+                              ) : (
+                                <>
+                                  <polygon points={is2 ? "14,22 50,8 86,22" : "14,38 50,22 86,38"} fill="#9e3b24" fillOpacity="0.7" stroke="#f59e0b" strokeWidth="1.2" />
+                                  <rect x="43" y={is2 ? 13 : 28} width="14" height="4" fill="#38bdf8" fillOpacity="0.75" />
+                                </>
+                              )}
+                              {/* Balcón vidrio P2 */}
+                              {is2 && <rect x="34" y="34" width="32" height="8" fill="#38bdf8" fillOpacity="0.35" stroke="#38bdf8" strokeWidth="1" />}
+                              {/* Puerta + Ventanal */}
+                              <rect x="27" y="48" width="10" height="16" fill="#92400e" stroke="#f59e0b" strokeWidth="0.8" />
+                              <rect x="45" y="46" width="26" height="12" fill="#38bdf8" fillOpacity="0.35" stroke="#38bdf8" strokeWidth="1" />
+                            </svg>
+                          </div>
+                          <h4 className="mt-2.5 text-sm font-bold text-white">{tpl.name}</h4>
                           <p className="mt-1 text-[11px] leading-relaxed text-slate-400">{tpl.subtitle}</p>
                           <p className="mt-2 text-[10.5px] text-sky-300">🏘️ En Skill 2: hasta {tpl.maxUnits1900} casas (≤ 1,900 m² sin STI)</p>
                         </div>
@@ -1361,7 +1399,8 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
                           Cargar en el estudio →
                         </button>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
