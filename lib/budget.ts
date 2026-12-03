@@ -2,6 +2,7 @@ import OpenAI from "openai";
 import { getCountry, chargesPrompt } from "@/lib/country-config";
 import type { PriceItem } from "@/lib/prices";
 import { buildPriceContext } from "@/lib/prices";
+import { inferItemUnit } from "@/lib/units";
 
 /**
  * APU (Análisis de Precios Unitarios) budget generation.
@@ -186,18 +187,22 @@ export async function generateBudget(
  * cobrar 1 día/jornal completo por cada m² (ej. 170.000/día × 40 m² = 6.8M solo en pintor)
  * y recalcula TODOS los subtotales, AIU e IVA al peso exacto.
  */
-function sanitizeApuBudget(budget: APUBudget): APUBudget {
+export function sanitizeApuBudget(budget: APUBudget): APUBudget {
   let totalDirectos = 0;
   let totalAIUVal = 0;
 
   for (const cap of budget.capitulos ?? []) {
     for (const it of cap.items ?? []) {
-      const isAreaOrLin = /^(m2|m²|ml|m\.?l\.?)$/i.test((it.unidad ?? "").trim());
+      // Unidad de la partida: la medida en que se cobra, aunque la IA la haya escrito "und"
+      it.unidad = inferItemUnit(it.unidad, it.descripcion ?? "", Number(it.cantidad) || 0);
+      const isAreaOrLin = ["m²", "ml", "m³"].includes(it.unidad);
       const desc = `${it.descripcion ?? ""} ${cap.nombre ?? ""}`.toLowerCase();
-      const defaultDailyOutput = /pintur|vinilo|estuco|sellador|limpieza|aseo/.test(desc)
+      const defaultDailyOutput = /pint|vinil|esmalte|estuco|sellador|imprim|limpieza|aseo/.test(desc)
         ? 30
         : /enchap|cer[aá]m|porcelan|pañet|repello|mamposter|ladrill/.test(desc)
           ? 12
+          : it.unidad === "m³"
+          ? (/concreto|vaciad|mortero/.test(desc) ? 7 : 12) // m³ vaciado o excavado por día
           : 15;
 
       const fixLines = (lines: APULineItem[] | undefined, isLaborOrEquip: boolean) => {

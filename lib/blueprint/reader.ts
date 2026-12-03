@@ -12,6 +12,7 @@
  */
 
 import type { PriceItem } from "@/lib/prices";
+import { sanitizeCounts } from "./quantities";
 
 export type SheetReading = {
   tipo: string;
@@ -41,6 +42,8 @@ export type CountMaterial = {
   unidad: string;
   precioUnitarioCOP: number;
   esEstimado: boolean;
+  /** true = la cantidad la puso el código (rendimiento estándar), no venía así de la IA */
+  ajustado?: boolean;
 };
 
 export type CountItem = {
@@ -242,7 +245,7 @@ Reglas estrictas:
    - Para estucar y pintar son superficies de PARED y TECHO, no el área de piso.
    - Una lámina de ACABADOS sola SIRVE: pisos por el cuadro de áreas o por espacio, y paredes con muros estimados con la escala o, si no hay muros dibujados, 2.5 m de pared por cada m² de piso (relación típica de vivienda) marcado "estimada" y explicado en "origen".
 2. "origen" es obligatorio: cita la tabla, el conteo de símbolos o la cota de la que sale la cantidad. Si no tienes un dato de origen, NO pongas esa línea.
-3. Las unidades: "und", "m", "m2", "m3", "kg", "ml", "galón"→"gal", "bulto". Una cifra de una columna NO se puede usar como si fuera de otra (un total de dotación no es una longitud en metros).
+3. Las unidades son EXACTAMENTE las de la BASE DE PRECIOS: "unidad", "m", "ml", "m²", "m³", "kg", "bulto", "litro", "galón", "lamina", "tabla", "tubo", "rollo", "caja", "par". Copia la unidad tal cual del ítem, sin abreviar. Una cifra de una columna NO se puede usar como si fuera de otra (un total de dotación no es una longitud en metros). Una partida va en la unidad con la que se cobra: superficie (muro, pañete, pintura, enchape, losa) en m²; longitud (tubería, cable, zócalo) en m o ml; volumen (concreto, excavación) en m³; acero en kg; puntos, aparatos, puertas en unidad.
 4. "dias" = cantidad ÷ rendimiento indicado, para UNA cuadrilla. Suma parcial: deben ser realistas para una vivienda.
 5. Materiales: busca en la BASE DE PRECIOS el ítem exacto y copia su código, unidad y precio. La cantidad debe quedar expresada en la unidad de ese ítem: si el ítem es "bulto", divide los kilos entre el peso del bulto (ej. 658 kg ÷ 50 kg = 13.2 bultos), si es "tubo" de 6 m divide los metros entre 6, si es "lámina" divide los m² entre 2.97. Nunca pongas una cifra en kg junto a una unidad en bulto. Si no existe un ítem para ese material, usa "codigo": null, "esEstimado": true y un precio unitario realista de Colombia 2026. Incluye desperdicio en la cantidad (5% tubería y cable, 8% cerámica).
 6. NO escribas totales de dinero ni precios de la obra: eso se calcula aparte.
@@ -265,6 +268,7 @@ export async function readBlueprint(input: { images: string[]; trade: string; pr
   const jornalDiario = crew.jornales.reduce((s, re) => s + (labor.find((p) => re.test(p.name))?.priceCop ?? 0), 0);
   const priceLines = input.prices
     .filter((p) => p.category !== "equipment")
+    .filter((p, i, all) => all.findIndex((q) => (p.code && q.code === p.code) || q.name === p.name) === i) // sin filas repetidas
     .map((p) => `${p.category === "labor" ? "MANO DE OBRA" : "MATERIAL"} | ${p.code ?? "-"} | ${p.name} | ${p.unit} | ${p.priceCop}`)
     .join("\n");
 
@@ -294,43 +298,8 @@ export async function readBlueprint(input: { images: string[]; trade: string; pr
   }
 
   const rawItems: any[] = Array.isArray(d.conteo) ? d.conteo : [];
-  // La IA a veces deja los kilos (o los metros) junto a un ítem que la base vende por
-  // bulto, tubo o lámina. Se convierte con el empaque que dice el nombre del ítem.
-  const packOf = (db: PriceItem, re: RegExp) => Number(db.name.match(re)?.[1]) || 0;
-  const toDbUnit = (qty: number, from: string, db: PriceItem): number => {
-    const k = qty <= 0 ? 0 : /^kg$/i.test(from) && /bulto/i.test(db.unit) ? packOf(db, /(\d+(?:\.\d+)?)\s*kg/i) : /^m(l)?$/i.test(from) && /tubo/i.test(db.unit) ? 6 : /^m2$/i.test(from) && /lamina|plancha/i.test(db.unit) ? 2.97 : 0;
-    return k > 0 ? Math.ceil((qty / k) * 100) / 100 : qty;
-  };
-  const byCode = new Map(input.prices.map((p) => [p.code ?? "", p]));
-  const conteo: CountItem[] = [];
-  const advertencias: string[] = [];
-  for (const it of rawItems) {
-    const cantidad = num(it?.cantidad);
-    const dias = Math.max(0, num(it?.dias));
-    if (cantidad <= 0 || dias <= 0 || !str(it?.item)) continue;
-    const esMuro = /muro|pared|pañete|repello/i.test(str(it?.item)) && /^m2/.test(str(it?.unidad));
-    const materiales: CountMaterial[] = (Array.isArray(it?.materiales) ? it.materiales : [])
-      .map((m: any) => {
-        // Mortero de un muro o pañete: se calcula en código (la IA es inestable aquí).
-        // Muro: 8 kg/m² · pañete: 12 kg/m², en bultos del empaque que dice el ítem.
-        const dbM = m?.codigo ? byCode.get(String(m.codigo)) : undefined;
-        if (esMuro && dbM && /mortero/i.test(dbM.name)) {
-          const kg = cantidad * (/pañete|repello/i.test(str(it.item)) ? 12 : 8);
-          const bulto = Number(dbM.name.match(/(\d+(?:\.\d+)?)\s*kg/i)?.[1]) || 50;
-          return { nombre: dbM.name, codigo: dbM.code ?? null, cantidad: Math.ceil((kg / bulto) * 10) / 10, unidad: dbM.unit, precioUnitarioCOP: dbM.priceCop, esEstimado: false };
-        }
-        const db = m?.codigo ? byCode.get(String(m.codigo)) : undefined;
-        // Si el código existe en la base, manda el precio de la base (no el que escriba la IA).
-        if (db) return { nombre: db.name, codigo: db.code ?? null, cantidad: toDbUnit(num(m.cantidad), str(m.unidad), db), unidad: db.unit, precioUnitarioCOP: db.priceCop, esEstimado: false };
-        return { nombre: str(m?.nombre), codigo: null, cantidad: num(m?.cantidad), unidad: str(m?.unidad), precioUnitarioCOP: num(m?.precioUnitarioCOP), esEstimado: true };
-      })
-      .filter((m: CountMaterial) => m.cantidad > 0 && m.precioUnitarioCOP > 0 && m.nombre);
-    conteo.push({
-      item: str(it.item), cantidad, unidad: str(it.unidad) || "und", origen: str(it.origen), rendimiento: str(it.rendimiento), dias,
-      estimada: it.estimada === true,
-      materiales, nota: str(it.nota),
-    });
-  }
+  // Unidades, áreas, materiales y días: los decide el código (lib/blueprint/quantities.ts).
+  const { conteo, advertencias } = sanitizeCounts(rawItems, { prices: input.prices, lecturas });
 
   const tiempoDias = Math.max(0, Math.ceil(conteo.reduce((s, c) => s + c.dias, 0) * 2) / 2);
   const materialesSinPrecio = conteo.reduce((s, c) => s + c.materiales.filter((m) => m.esEstimado).length, 0);

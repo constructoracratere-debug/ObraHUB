@@ -240,7 +240,7 @@ export function BlueprintReaderModal({
                         <ul className="mt-1.5 space-y-0.5 text-[10.5px] text-slate-300">
                           {c.materiales.map((m, k) => (
                             <li key={k} className="flex justify-between gap-2">
-                              <span>{m.esEstimado && <span className="text-amber-300">≈ </span>}{m.nombre}</span>
+                              <span>{m.esEstimado && <span className="text-amber-300">≈ </span>}{m.nombre}{m.ajustado && <span className="ml-1 rounded bg-sky-500/15 px-1 text-[9.5px] font-bold text-sky-300">ajustado</span>}</span>
                               <span className="whitespace-nowrap font-mono">{m.cantidad} {m.unidad} · {formatCOP(m.cantidad * m.precioUnitarioCOP)}</span>
                             </li>
                           ))}
@@ -250,7 +250,7 @@ export function BlueprintReaderModal({
                     </details>
                   ))}
                 </div>
-                <p className="mt-1 text-[10.5px] text-slate-500">≈ = no está escrito en el plano, se dedujo por rendimiento o escala. Revísalo antes de dárselo al cliente.</p>
+                <p className="mt-1 text-[10.5px] text-slate-500">≈ = no está escrito en el plano, se dedujo por rendimiento o escala. "ajustado" = la cantidad la puso ObraHub con el rendimiento estándar porque la lectura no cuadraba con la unidad. Revísalo antes de dárselo al cliente.</p>
               </div>
 
               {/* Lo que leyó, para que el oficial lo confirme */}
