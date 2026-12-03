@@ -89,6 +89,11 @@ export function IfcLive({
   const revRef = useRef("");
   const viewRef = useRef<ViewMode>(view);
   viewRef.current = view;
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   // Material 3D de una malla: tipo + nombre + sistema. Los tipos de
   // Revit/CivilCAD (DiscreteAccessory, BuildingElementPart, etc.) se pintan
@@ -96,8 +101,16 @@ export function IfcLive({
   const lookOf = (tId: number, name: string): Mat3D => {
     const levels = Math.max(1, plan.levels ?? 1);
     const system = plan.structure?.system ?? "concreto";
-    // Muros = mampostería o bahareque según sistema
-    if (tId === IFCWALLSTANDARDCASE) return mat3d(wallMatOf(system, /interior|divisi/i.test(name) ? "int" : "ext"));
+    // Muros: mampostería confinada contemporánea colombiana = pañete estucado blanco cálido
+    // con acentos arquitectónicos en ladrillo a la vista (porche/tímpano/antepecho), nunca "granja roja".
+    if (tId === IFCWALLSTANDARDCASE) {
+      if (system === "mamposteria_confinada" || system === "concreto") {
+        if (/interior|divisi/i.test(name)) return { label: "Estuco interior blanco marfil", hex: 0xf4f1ea, roughness: 0.92, metalness: 0.0 };
+        if (/t[ií]mpano|porche|acento|lateral|antepecho/i.test(name)) return mat3d(wallMatOf(system, "ext"));
+        return { label: "Pañete estucado blanco cálido", hex: 0xeae6de, roughness: 0.88, metalness: 0.0 }; // contemporáneo
+      }
+      return mat3d(wallMatOf(system, /interior|divisi/i.test(name) ? "int" : "ext"));
+    }
     // Cerchas y cumbrera metálicas de cubierta = ACERO
     if (tId === IFCBEAM && /cercha|cumbrera|par|metálic/i.test(name)) return mat3d(MATERIALS.acero);
     // Columnas/vigas/zapatas/escaleras de CONFINAMIENTO o pórtico = CONCRETO
@@ -671,7 +684,8 @@ export function IfcLive({
           scene.add(new THREE.AmbientLight(0x334455, 0.35));
           (sceneRef as any).root = root;
           sceneRef.current = scene;
-          const { clientWidth: w, clientHeight: h } = containerRef.current;
+          const w = Math.max(containerRef.current.clientWidth, 1);
+          const h = Math.max(containerRef.current.clientHeight, 1);
           const camera = new THREE.PerspectiveCamera(45, w / h, 0.1, 5000);
           camera.position.set(18, 16, 18);
           const renderer = new THREE.WebGLRenderer({ canvas: canvasRef.current, antialias: true });
@@ -699,16 +713,23 @@ export function IfcLive({
           (sceneRef as any).ctl = controls;
           const ro = new ResizeObserver(() => {
             if (!containerRef.current) return;
-            camera.aspect = containerRef.current.clientWidth / Math.max(containerRef.current.clientHeight, 1);
+            const rw = Math.max(containerRef.current.clientWidth, 1);
+            const rh = Math.max(containerRef.current.clientHeight, 1);
+            camera.aspect = rw / rh;
             camera.updateProjectionMatrix();
-            renderer.setSize(containerRef.current.clientWidth, containerRef.current.clientHeight);
+            renderer.setSize(rw, rh);
           });
           ro.observe(containerRef.current);
-          const tick = () => { if (cancelled) return; controls.update(); renderer.render(scene, camera); requestAnimationFrame(tick); };
+          const tick = () => {
+            if (!mountedRef.current) return;
+            controls.update();
+            renderer.render(scene, camera);
+            requestAnimationFrame(tick);
+          };
           tick();
         }
-        // Regenerar solo si el plano cambió (rev = JSON corto).
-        const rev = JSON.stringify([plan.rooms, plan.doors, plan.windows, plan.levels, plan.outline, plan.structure]).slice(0, 4000);
+        // Regenerar solo si el plano cambió (rev = JSON corto, incluye roofType).
+        const rev = JSON.stringify([plan.rooms, plan.doors, plan.windows, plan.levels, plan.outline, plan.structure, plan.roofType]).slice(0, 4000);
         if (rev === revRef.current) return;
         revRef.current = rev;
         setStatus("loading");
