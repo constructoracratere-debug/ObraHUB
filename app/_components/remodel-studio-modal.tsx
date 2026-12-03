@@ -291,7 +291,26 @@ export function RemodelStudioModal({
                   </select>
                 </div>
                 <div>
-                  <span className="mb-1 block text-[10.5px] text-slate-400">Materiales, muebles e instalaciones deseadas</span>
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <span className="text-[10.5px] text-slate-400">Materiales, muebles e instalaciones deseadas</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+                        if (!SR) { setError("Dictado por voz disponible en Chrome/Edge."); return; }
+                        const rec = new SR();
+                        rec.lang = "es-CO";
+                        rec.onresult = (ev: any) => {
+                          const txt = ev.results?.[0]?.[0]?.transcript;
+                          if (txt) setSpecs((prev) => (prev.trim() ? `${prev.trim()}. ${txt}` : txt));
+                        };
+                        rec.start();
+                      }}
+                      className="rounded bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold text-sky-200 ring-1 ring-sky-400/40 hover:bg-sky-500/30"
+                    >
+                      🎙️ Dictar Audio
+                    </button>
+                  </div>
                   <textarea
                     rows={4}
                     value={specs}

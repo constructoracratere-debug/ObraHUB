@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import type { APUBudget, APUItem } from "@/lib/budget";
 import { formatCOP } from "@/lib/prices";
 import { SiteMeasureModal, type MeasuredEntry } from "./site-measure-modal";
@@ -34,6 +34,40 @@ export function CostosTool({
   const [measureOpen, setMeasureOpen] = useState(false);
   const [remodelOpen, setRemodelOpen] = useState(false);
   const [poOpen, setPoOpen] = useState(false);
+  const [selectedTrade, setSelectedTrade] = useState("");
+  const [listening, setListening] = useState(false);
+  const recognitionRef = useRef<any>(null);
+
+  const toggleVoiceDictation = () => {
+    if (listening) {
+      recognitionRef.current?.stop?.();
+      setListening(false);
+      return;
+    }
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SR) {
+      setError("Tu navegador no soporta dictado por voz. Usa Chrome o Edge en móvil/desktop.");
+      return;
+    }
+    const rec = new SR();
+    rec.lang = "es-CO";
+    rec.continuous = true;
+    rec.interimResults = false;
+    rec.onresult = (ev: any) => {
+      let transcript = "";
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        if (ev.results[i].isFinal) transcript += ev.results[i][0].transcript + " ";
+      }
+      if (transcript.trim()) {
+        setPrompt((p) => (p.trim() ? `${p.trim()}\n- [Audio]: ${transcript.trim()}` : transcript.trim()));
+      }
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    recognitionRef.current = rec;
+    rec.start();
+    setListening(true);
+  };
   const [quoteOpen, setQuoteOpen] = useState(false);
   const [measures, setMeasures] = useState<MeasuredEntry[]>([]);
   const [budget, setBudget] = useState<APUBudget | null>(null);
@@ -287,18 +321,56 @@ export function CostosTool({
         />
       )}
 
-      {/* Selector rápido de oficio / tipo de trabajo (carpinteros, pintores, maestros, obra total) */}
-      <div className="mb-3 flex flex-wrap items-center gap-1.5">
-        {TRADE_PRESETS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setPrompt((p) => (p.trim() ? `${p.trim()}\n${t.sample}` : t.sample))}
-            className="rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 py-1.5 text-[11px] font-medium text-slate-300 transition hover:border-emerald-400/40 hover:bg-emerald-500/10 hover:text-emerald-200"
+      {/* Flujo Paso a Paso: 1. Tipo de trabajo (dropdown) → 2. Video IA 20s → 3. Instrucciones manuales o Audio */}
+      <div className="mb-4 grid grid-cols-1 gap-2.5 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-3 sm:grid-cols-3">
+        <div>
+          <label className="mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-emerald-300">
+            Paso 1 · Tipo de trabajo
+          </label>
+          <select
+            value={selectedTrade}
+            onChange={(e) => {
+              const id = e.target.value;
+              setSelectedTrade(id);
+              const found = TRADE_PRESETS.find((t) => t.id === id);
+              if (found) setPrompt((p) => (p.trim() ? `${p.trim()}\n${found.sample}` : found.sample));
+            }}
+            className="w-full rounded-lg border border-white/10 bg-[#0b1324] px-2.5 py-2 text-xs text-white focus:border-emerald-400/50 focus:outline-none"
           >
-            {t.label}
+            <option value="">Selecciona oficio o especialidad…</option>
+            {TRADE_PRESETS.map((t) => (
+              <option key={t.id} value={t.id}>{t.label}</option>
+            ))}
+          </select>
+        </div>
+        <div className="flex flex-col justify-end">
+          <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-violet-300">
+            Paso 2 · Captura en sitio (Video)
+          </span>
+          <button
+            type="button"
+            onClick={() => setRemodelOpen(true)}
+            className="w-full rounded-lg bg-gradient-to-r from-violet-500/25 to-emerald-500/25 px-3 py-2 text-xs font-bold text-white ring-1 ring-emerald-400/40 transition hover:brightness-115"
+          >
+            🎥 Remodelación IA (Video 20s → Render)
           </button>
-        ))}
+        </div>
+        <div className="flex flex-col justify-end">
+          <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-sky-300">
+            Paso 3 · Especificaciones por Audio
+          </span>
+          <button
+            type="button"
+            onClick={toggleVoiceDictation}
+            className={`w-full rounded-lg px-3 py-2 text-xs font-bold ring-1 transition ${
+              listening
+                ? "animate-pulse bg-red-500/25 text-red-200 ring-red-400/60"
+                : "bg-sky-500/20 text-sky-200 ring-sky-400/40 hover:bg-sky-500/30"
+            }`}
+          >
+            {listening ? "⏹️ Detener Audio (escuchando…)" : "🎙️ Dictar especificaciones por Audio"}
+          </button>
+        </div>
       </div>
 
       {/* Medidas capturadas por cámara/foto o ingresadas manualmente (100% editables) */}
@@ -344,15 +416,8 @@ export function CostosTool({
       <div className="mb-6">
         <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
           <label htmlFor="budget-prompt" className="block text-sm font-medium text-slate-300">
-            Describe el trabajo a presupuestar
+            Instrucciones y especificaciones (puedes editar lo sugerido por la IA o dictar por audio)
           </label>
-          <button
-            type="button"
-            onClick={() => setRemodelOpen(true)}
-            className="rounded-lg bg-gradient-to-r from-violet-500/25 to-emerald-500/25 px-3.5 py-1.5 text-xs font-bold text-white ring-1 ring-emerald-400/40 transition hover:brightness-115"
-          >
-            🎥 Remodelación y Medición IA (Video 20s → Render + APU)
-          </button>
         </div>
         <textarea
           id="budget-prompt"
