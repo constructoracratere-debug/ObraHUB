@@ -1351,20 +1351,64 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
                             <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">{tpl.badge}</span>
                             <span className="font-mono text-[11px] font-bold text-amber-200">{tpl.areaM2} m²</span>
                           </div>
-                          {/* Mini-plano arquitectónico real con nombres de espacios y cotas */}
-                          <div className="mt-2.5 rounded-lg border border-white/[0.08] bg-[#050b14] p-2">
-                            <svg viewBox={`-1.2 -0.8 ${pw + 2.4} ${pd + 2.0}`} className="h-28 w-full">
-                              <rect x={0} y={0} width={pw} height={pd} fill="#0c192c" stroke="#e2e8f0" strokeWidth={0.18} />
-                              {sample.rooms.filter((r) => r.level === 0).map((r, ri) => (
-                                <g key={ri}>
-                                  <rect x={r.x} y={r.y} width={r.width} height={r.depth} fill={r.type === "patio" ? "#14532d" : r.type === "bano" ? "#164e63" : r.type === "cocina" ? "#451a03" : "#1e293b"} fillOpacity={0.65} stroke="#64748b" strokeWidth={0.1} />
-                                  <text x={r.x + r.width / 2} y={r.y + r.depth / 2 + 0.15} textAnchor="middle" fill="#e2e8f0" fontSize={Math.min(0.55, Math.max(0.32, r.width * 0.14))} fontWeight={600}>
-                                    {r.name.split(" ")[0]}
-                                  </text>
-                                </g>
-                              ))}
-                              <text x={pw / 2} y={pd + 0.85} textAnchor="middle" fill="#94a3b8" fontSize={0.55} fontWeight={700}>
-                                {pw.toFixed(1)} m × {pd.toFixed(1)} m {is2 ? "· 2 pisos" : "· 1 piso"}
+                          {/* Vista previa 3D isométrica arquitectónica */}
+                          <div className="mt-2.5 rounded-lg border border-white/[0.08] bg-gradient-to-b from-[#0b1528] to-[#050b14] p-2">
+                            <svg viewBox="0 0 180 110" className="h-28 w-full">
+                              {/* Sombra proyectada en el terreno */}
+                              <polygon points="90,98 158,76 92,56 26,76" fill="#020617" fillOpacity="0.7" />
+                              {/* Fachada frontal izquierda (iluminada) */}
+                              <polygon
+                                points={is2 ? "36,74 92,92 92,46 36,28" : "36,76 92,92 92,62 36,46"}
+                                fill="#e2e8f0" stroke="#94a3b8" strokeWidth="0.8"
+                              />
+                              {/* Fachada lateral derecha (en sombra) */}
+                              <polygon
+                                points={is2 ? "92,92 146,74 146,28 92,46" : "92,92 146,76 146,46 92,62"}
+                                fill="#94a3b8" stroke="#64748b" strokeWidth="0.8"
+                              />
+                              {/* Ventanales + puerta en fachada frontal */}
+                              <polygon points="44,76 55,80 55,62 44,58" fill="#7c2d12" />
+                              <polygon points="62,78 84,85 84,68 62,61" fill="#38bdf8" fillOpacity="0.65" stroke="#0284c7" strokeWidth="0.7" />
+                              {/* Ventanal + balcón voladizo vidrio en P2 */}
+                              {is2 && (
+                                <>
+                                  <polygon points="56,52 86,61 86,47 56,38" fill="#38bdf8" fillOpacity="0.55" stroke="#38bdf8" strokeWidth="0.8" />
+                                  <polygon points="54,54 88,64 92,62 58,52" fill="#cbd5e1" />
+                                </>
+                              )}
+                              {/* Cubierta 3D: Terraza plana modernista con baranda de vidrio vs Dos aguas 30% */}
+                              {isFlat ? (
+                                <>
+                                  <polygon
+                                    points={is2 ? "28,27 92,48 154,27 90,9" : "28,45 92,64 154,45 90,27"}
+                                    fill="#cbd5e1" stroke="#f8fafc" strokeWidth="0.9"
+                                  />
+                                  <polygon
+                                    points={is2 ? "34,26 92,45 92,37 34,18" : "34,44 92,61 92,53 34,36"}
+                                    fill="#38bdf8" fillOpacity="0.32" stroke="#7dd3fc" strokeWidth="0.8"
+                                  />
+                                </>
+                              ) : (
+                                <>
+                                  {/* Faldón frontal (terracota) */}
+                                  <polygon
+                                    points={is2 ? "28,29 92,49 120,24 58,6" : "28,47 92,65 120,40 58,22"}
+                                    fill="#b45309" stroke="#f59e0b" strokeWidth="0.8"
+                                  />
+                                  {/* Tímpano + faldón derecho */}
+                                  <polygon
+                                    points={is2 ? "92,49 152,29 120,24" : "92,65 152,47 120,40"}
+                                    fill="#78350f" stroke="#92400e" strokeWidth="0.8"
+                                  />
+                                  {/* Tragaluz en vidrio */}
+                                  <polygon
+                                    points={is2 ? "66,24 84,30 92,22 74,16" : "66,42 84,48 92,40 74,34"}
+                                    fill="#7dd3fc" fillOpacity="0.85" stroke="#e0f2fe" strokeWidth="0.7"
+                                  />
+                                </>
+                              )}
+                              <text x="90" y="106" textAnchor="middle" fill="#94a3b8" fontSize="8" fontWeight="600">
+                                {pw.toFixed(1)} × {pd.toFixed(1)} m · {is2 ? "2 pisos" : "1 piso"} · {isFlat ? "Terraza plana" : "Dos aguas"}
                               </text>
                             </svg>
                           </div>
