@@ -1419,7 +1419,11 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
                         <button
                           type="button"
                           onClick={() => {
-                            applyPlan(tpl.build());
+                            const built = tpl.build();
+                            applyPlan(built);
+                            setLocation(`${built.site?.city ?? "Chía"}, ${built.site?.department ?? "Cundinamarca"}`);
+                            setPrompt(`${tpl.name} — ${tpl.subtitle}`);
+                            setStage(7);
                             setLibraryOpen(false);
                           }}
                           className="mt-4 w-full rounded-lg bg-emerald-500/20 px-3 py-2 text-xs font-bold text-emerald-100 ring-1 ring-emerald-400/40 transition hover:bg-emerald-500/35"
