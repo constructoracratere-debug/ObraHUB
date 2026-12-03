@@ -285,11 +285,18 @@ class PdfPen implements PlotPen {
     const tm = Math.abs(rotationDeg - 90) < 1
       ? `0 ${size} -${size} 0`   // 90°: columna (matriz de rotación)
       : `${size} 0 0 ${size}`;
-    this.ops.push(`BT ${tm} ${fmt(x * PT)} ${fmt(y * PT)} Tm /F1 1 Tf (${safe}) Tj ET`);
+    this.ops.push(`0 g BT ${tm} ${fmt(x * PT)} ${fmt(y * PT)} Tm /F1 1 Tf (${safe}) Tj ET`);
   }
 
   solid(layer: string, x0: number, y0: number, x1: number, y1: number) {
-    this.ops.push(`0 g ${fmt(x0 * PT)} ${fmt(y0 * PT)} ${fmt((x1 - x0) * PT)} ${fmt((y1 - y0) * PT)} re f`);
+    // Poché arquitectónico de estudio (nunca negro 100% saturado):
+    // Muros en gris arquitectónico claro (0.82) + contorno nítido; estructura en gris medio (0.68).
+    const isWall = /muro/i.test(layer);
+    const fillGray = isWall ? "0.82" : "0.68";
+    const strokeW = fmt((isWall ? 0.28 : 0.30) * PT);
+    this.ops.push(
+      `[] 0 d 1 J 1 j ${strokeW} w 0.10 G ${fillGray} g ${fmt(x0 * PT)} ${fmt(y0 * PT)} ${fmt((x1 - x0) * PT)} ${fmt((y1 - y0) * PT)} re B`,
+    );
   }
 
   endPage() {
