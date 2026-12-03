@@ -197,6 +197,53 @@ export function CostosTool({
     }
   }
 
+  function updateItemValues(ci: number, ii: number, patch: { cantidad?: number; costoDirecto?: number }) {
+    setBudget((prev) => {
+      if (!prev) return prev;
+      const capitulos = prev.capitulos.map((cap, cIdx) => {
+        if (cIdx !== ci) return cap;
+        const items = cap.items.map((it, iIdx) => {
+          if (iIdx !== ii) return it;
+          const cantidad = patch.cantidad !== undefined ? Math.max(0, patch.cantidad) : it.cantidad;
+          const costoDirecto = patch.costoDirecto !== undefined ? Math.max(0, patch.costoDirecto) : it.costoDirecto;
+          const aiuPct = (it.aiu.administracion + it.aiu.imprevistos + it.aiu.utilidad) / 100;
+          const utilPct = it.aiu.utilidad / 100;
+          const valorAIU = Math.round(costoDirecto * aiuPct);
+          const valorIVA = Math.round(costoDirecto * utilPct * 0.19);
+          const precioUnitarioTotal = costoDirecto + valorAIU + valorIVA;
+          const subtotal = Math.round(precioUnitarioTotal * cantidad);
+          return { ...it, cantidad, costoDirecto, precioUnitarioTotal, subtotal };
+        });
+        return { ...cap, items };
+      });
+      let costosDirectos = 0, valorAIU = 0, valorIVA = 0, total = 0;
+      for (const c of capitulos) {
+        for (const it of c.items) {
+          const aiuPct = (it.aiu.administracion + it.aiu.imprevistos + it.aiu.utilidad) / 100;
+          const utilPct = it.aiu.utilidad / 100;
+          costosDirectos += Math.round(it.costoDirecto * it.cantidad);
+          valorAIU += Math.round(it.costoDirecto * aiuPct * it.cantidad);
+          valorIVA += Math.round(it.costoDirecto * utilPct * 0.19 * it.cantidad);
+          total += it.subtotal;
+        }
+      }
+      return {
+        ...prev,
+        capitulos,
+        resumen: {
+          ...prev.resumen,
+          costosDirectos,
+          valorAIU,
+          aiuTotal: valorAIU,
+          subtotalConAIU: costosDirectos + valorAIU,
+          valorIVA,
+          iva: valorIVA,
+          total,
+        },
+      };
+    });
+  }
+
   function toggleItem(key: string) {
     setExpandedItems((prev) => {
       const next = new Set(prev);
@@ -430,6 +477,7 @@ export function CostosTool({
                       item={item}
                       expanded={expanded}
                       onToggle={() => toggleItem(key)}
+                      onUpdate={(patch) => updateItemValues(ci, ii, patch)}
                     />
                   );
                 })}
@@ -501,10 +549,12 @@ function APUItemRow({
   item,
   expanded,
   onToggle,
+  onUpdate,
 }: {
   item: APUItem;
   expanded: boolean;
   onToggle: () => void;
+  onUpdate?: (patch: { cantidad?: number; costoDirecto?: number }) => void;
 }) {
   const aiuPct = item.aiu.administracion + item.aiu.imprevistos + item.aiu.utilidad;
   return (
@@ -536,9 +586,31 @@ function APUItemRow({
         <p className="shrink-0 text-sm font-bold text-slate-200">{formatCOP(item.subtotal)}</p>
       </button>
 
-      {/* APU breakdown */}
+      {/* APU breakdown + edición directa en vivo */}
       {expanded && (
         <div className="border-t border-white/[0.04] bg-[#050b14]/40 px-4 py-4">
+          {onUpdate && (
+            <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.05] px-3 py-2 text-xs">
+              <span className="font-semibold text-emerald-300">✏️ Ajuste rápido:</span>
+              <label className="flex items-center gap-1.5 text-slate-300">
+                <span>Cantidad ({item.unidad}):</span>
+                <input
+                  type="number" step="0.1" min="0" value={item.cantidad}
+                  onChange={(e) => onUpdate({ cantidad: Number(e.target.value) || 0 })}
+                  className="w-20 rounded border border-white/15 bg-[#050b14] px-2 py-1 text-right font-mono text-xs text-white"
+                />
+              </label>
+              <label className="flex items-center gap-1.5 text-slate-300">
+                <span>Costo directo unit. (COP):</span>
+                <input
+                  type="number" step="1000" min="0" value={item.costoDirecto}
+                  onChange={(e) => onUpdate({ costoDirecto: Number(e.target.value) || 0 })}
+                  className="w-28 rounded border border-white/15 bg-[#050b14] px-2 py-1 text-right font-mono text-xs text-white"
+                />
+              </label>
+              <span className="ml-auto font-mono text-emerald-300">Subtotal: {formatCOP(item.subtotal)}</span>
+            </div>
+          )}
           <div className="grid gap-4 sm:grid-cols-3">
             <APUCategory label="Materiales" lines={item.materiales} color="blue" />
             <APUCategory label="Mano de Obra" lines={item.manoObra} color="emerald" />
