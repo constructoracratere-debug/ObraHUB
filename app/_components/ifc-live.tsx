@@ -956,26 +956,30 @@ export function IfcLive({
     const pSteelMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.65 });
     const pWoodMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.65 });
     const pBrickMat = new THREE.MeshStandardMaterial({ color: 0x9e3b24, roughness: 0.85 });
-    // Base + caseta en concreto + ventanal panorámico
+    // Base + caseta en concreto + ventanal panorámico dentro de portGroup (rota 1:1 con porteria.rotDeg)
+    const portGroup = new THREE.Group();
+    portGroup.position.set(px, 0, pz);
+    portGroup.rotation.y = -((porteria.rotDeg ?? 0) * Math.PI) / 180;
     const portBody = new THREE.Mesh(new THREE.BoxGeometry(porteria.w, 2.9, porteria.d), pConcMat);
-    portBody.position.set(px, 1.45, pz);
+    portBody.position.set(0, 1.45, 0);
     const portGlass = new THREE.Mesh(new THREE.BoxGeometry(porteria.w + 0.08, 1.45, porteria.d * 0.72), pGlassMat);
-    portGlass.position.set(px, 1.75, pz);
+    portGlass.position.set(0, 1.75, 0);
     // Gran losa/cubierta voladiza modernista cubriendo caseta + vía vehicular + paso peatonal
     const portRoof = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.34, porteria.d + 1.8), pSteelMat);
-    portRoof.position.set(px + 3.4, 3.25, pz);
+    portRoof.position.set(3.4, 3.25, 0);
     // Pórtico metálico opuesto + columna escultural
     const portColFar = new THREE.Mesh(new THREE.BoxGeometry(0.42, 3.25, 0.42), pSteelMat);
-    portColFar.position.set(px + 8.8, 1.62, pz);
+    portColFar.position.set(8.8, 1.62, 0);
     // Muro de identificación en ladrillo a la vista + listones de madera cálida
     const signWall = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.1, 0.28), pBrickMat);
-    signWall.position.set(px - 3.6, 1.05, pz + 0.6);
+    signWall.position.set(-3.6, 1.05, 0.6);
     const pergola = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.14, porteria.d + 0.6), pWoodMat);
-    pergola.position.set(px + 5.2, 3.02, pz);
+    pergola.position.set(5.2, 3.02, 0);
     // Talanquera vehicular
     const barrier = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.10, 0.10), new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4 }));
-    barrier.position.set(px + 4.8, 1.05, pz);
-    urbanGroup.add(portBody, portGlass, portRoof, portColFar, signWall, pergola, barrier);
+    barrier.position.set(4.8, 1.05, 0);
+    portGroup.add(portBody, portGlass, portRoof, portColFar, signWall, pergola, barrier);
+    urbanGroup.add(portGroup);
 
     // 2d. Paisajismo urbano (Landscaping colombiano: árboles nativos + Guayacanes amarillos
     //     + farolas LED + bancas de parque — visible en Realista, 60 FPS con InstancedMesh).
