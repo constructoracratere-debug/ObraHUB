@@ -7,6 +7,7 @@ import { SiteMeasureModal, type MeasuredEntry } from "./site-measure-modal";
 import { RemodelStudioModal } from "./remodel-studio-modal";
 import { PurchaseOrderModal } from "./purchase-order-modal";
 import { BudgetActualsModal } from "./budget-actuals-modal";
+import { BlueprintReaderModal } from "./blueprint-reader-modal";
 import { LiveBuildStage } from "./live-build-stage";
 import { QuotePdfModal, buildWhatsAppQuoteUrl, loadContractorBrand } from "./quote-pdf-modal";
 
@@ -37,6 +38,7 @@ export function CostosTool({
   const [remodelOpen, setRemodelOpen] = useState(false);
   const [poOpen, setPoOpen] = useState(false);
   const [actualsOpen, setActualsOpen] = useState(false);
+  const [blueprintOpen, setBlueprintOpen] = useState(false);
   const [approvalCopied, setApprovalCopied] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(() => {
     if (typeof window === "undefined") return false;
@@ -318,6 +320,12 @@ export function CostosTool({
           onClose={() => setPoOpen(false)}
         />
       )}
+      <BlueprintReaderModal
+        open={blueprintOpen}
+        defaultTrade={TRADE_PRESETS.find((t) => t.id === selectedTrade)?.label}
+        onClose={() => setBlueprintOpen(false)}
+        onApplyToBudget={(txt) => setPrompt(txt)}
+      />
       {actualsOpen && budget && (
         <BudgetActualsModal
           open={actualsOpen}
@@ -389,13 +397,22 @@ export function CostosTool({
           <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-violet-300">
             Paso 2 · Captura en sitio (Video)
           </span>
-          <button
-            type="button"
-            onClick={() => setRemodelOpen(true)}
-            className="w-full rounded-lg bg-gradient-to-r from-violet-500/25 to-emerald-500/25 px-3 py-2 text-xs font-bold text-white ring-1 ring-emerald-400/40 transition hover:brightness-115"
-          >
-            🎥 Remodelación IA (Video 20s → Render)
-          </button>
+          <div className="grid grid-cols-1 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setRemodelOpen(true)}
+              className="w-full rounded-lg bg-gradient-to-r from-violet-500/25 to-emerald-500/25 px-3 py-2 text-xs font-bold text-white ring-1 ring-emerald-400/40 transition hover:brightness-115"
+            >
+              🎥 Remodelación IA (Video 20s → Render)
+            </button>
+            <button
+              type="button"
+              onClick={() => setBlueprintOpen(true)}
+              className="w-full rounded-lg bg-sky-500/20 px-3 py-2 text-xs font-bold text-sky-200 ring-1 ring-sky-400/40 transition hover:bg-sky-500/30"
+            >
+              📐 Tengo un plano (no sé leerlo) → ¿Cuánto cobro?
+            </button>
+          </div>
         </div>
         <div className="flex flex-col justify-end">
           <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-sky-300">
