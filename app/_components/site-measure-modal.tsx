@@ -44,6 +44,59 @@ export function SiteMeasureModal({
   const [heightM, setHeightM] = useState(2.6);
   const [qty, setQty] = useState(1);
 
+  // 🎥 Escaneo automático por Video (5 s → 4 fotogramas → Vision AI sin puntos manuales)
+  const [scanning, setScanning] = useState(false);
+  const [scanSec, setScanSec] = useState(0);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [aiSummary, setAiSummary] = useState<string | null>(null);
+  const [aiItems, setAiItems] = useState<MeasuredEntry[]>([]);
+
+  async function runAutoVideoScan() {
+    if (!videoRef.current || scanning || analyzing) return;
+    setScanning(true);
+    setAiSummary(null);
+    setAiItems([]);
+    const frames: string[] = [];
+    const grab = () => {
+      const v = videoRef.current;
+      if (!v) return;
+      const c = document.createElement("canvas");
+      c.width = 768;
+      c.height = Math.round((v.videoHeight / Math.max(1, v.videoWidth)) * 768) || 432;
+      const ctx = c.getContext("2d");
+      if (!ctx) return;
+      ctx.drawImage(v, 0, 0, c.width, c.height);
+      frames.push(c.toDataURL("image/jpeg", 0.72));
+    };
+    for (let s = 5; s >= 1; s--) {
+      setScanSec(s);
+      if (s === 5 || s === 4 || s === 2 || s === 1) grab();
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    setScanning(false);
+    setScanSec(0);
+    stream?.getTracks().forEach((t) => t.stop());
+    setStream(null);
+    if (frames.length === 0) return;
+    setPhoto(frames[0]);
+    setAnalyzing(true);
+    try {
+      const res = await fetch("/api/budgets/measure-vision", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ frames }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Error analizando video");
+      setAiSummary(`${data.summary} (${data.referenceUsed})`);
+      setAiItems((data.items ?? []).map((it: MeasuredEntry) => ({ ...it, photoUrl: frames[0] })));
+    } catch (e) {
+      setCamError(e instanceof Error ? e.message : "No se pudo analizar el video");
+    } finally {
+      setAnalyzing(false);
+    }
+  }
+
   useEffect(() => {
     return () => {
       stream?.getTracks().forEach((t) => t.stop());
@@ -163,10 +216,59 @@ export function SiteMeasureModal({
           {stream && !photo && (
             <div className="relative overflow-hidden rounded-xl border border-white/10 bg-black">
               <video ref={videoRef} playsInline muted className="max-h-72 w-full object-contain" />
-              <div className="absolute bottom-3 left-0 right-0 flex justify-center">
-                <button type="button" onClick={captureFrame} className="rounded-full bg-emerald-500 px-5 py-2 text-xs font-bold text-slate-950 shadow-lg hover:bg-emerald-400">
-                  📸 Capturar foto para medir
+              <div className="absolute bottom-3 left-0 right-0 flex flex-wrap justify-center gap-2 px-2">
+                <button
+                  type="button"
+                  onClick={runAutoVideoScan}
+                  disabled={scanning}
+                  className="rounded-full bg-amber-400 px-5 py-2 text-xs font-extrabold text-slate-950 shadow-lg hover:bg-amber-300 disabled:opacity-70"
+                >
+                  {scanning ? `🎥 Escaneando muros/pisos… (${scanSec}s)` : "🎥 Escanear con Video IA (5s · Automático)"}
                 </button>
+                <button
+                  type="button"
+                  onClick={captureFrame}
+                  disabled={scanning}
+                  className="rounded-full bg-white/20 px-4 py-2 text-xs font-semibold text-white backdrop-blur hover:bg-white/30"
+                >
+                  📸 Foto manual
+                </button>
+              </div>
+            </div>
+          )}
+
+          {analyzing && (
+            <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-center text-xs font-semibold text-amber-200">
+              🤖 Analizando fotogramas del video con IA para medir muros, pisos y cielorrasos automáticamente…
+            </div>
+          )}
+
+          {aiItems.length > 0 && (
+            <div className="space-y-2 rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-bold text-emerald-200">✨ Medidas detectadas automáticamente por Video IA (editables)</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    for (const it of aiItems) onAddMeasure(it);
+                    onClose();
+                  }}
+                  className="rounded-lg bg-emerald-500 px-3 py-1.5 text-[11px] font-bold text-slate-950 hover:bg-emerald-400"
+                >
+                  + Agregar todas ({aiItems.length}) al presupuesto
+                </button>
+              </div>
+              {aiSummary && <p className="text-[11px] text-slate-300">{aiSummary}</p>}
+              <div className="space-y-1.5">
+                {aiItems.map((it) => (
+                  <div key={it.id} className="flex flex-wrap items-center gap-2 rounded-lg bg-[#050b14]/80 px-2.5 py-1.5 text-xs">
+                    <input value={it.label} onChange={(e) => setAiItems((arr) => arr.map((x) => (x.id === it.id ? { ...x, label: e.target.value } : x)))} className="min-w-[140px] flex-1 rounded bg-white/[0.04] px-2 py-1 text-xs text-white" />
+                    <input type="number" step="0.1" value={it.widthM} onChange={(e) => setAiItems((arr) => arr.map((x) => (x.id === it.id ? { ...x, widthM: Number(e.target.value) || 0 } : x)))} className="w-16 rounded bg-white/[0.04] px-1.5 py-1 text-right text-xs text-white" />
+                    <span className="text-slate-500">×</span>
+                    <input type="number" step="0.1" value={it.heightM} onChange={(e) => setAiItems((arr) => arr.map((x) => (x.id === it.id ? { ...x, heightM: Number(e.target.value) || 0 } : x)))} className="w-16 rounded bg-white/[0.04] px-1.5 py-1 text-right text-xs text-white" />
+                    <span className="font-mono text-emerald-300">{(it.widthM * it.heightM * it.qty).toFixed(2)} {it.unit}</span>
+                  </div>
+                ))}
               </div>
             </div>
           )}
