@@ -925,7 +925,7 @@ export function fitSheetScale(prims: Prim[], availW: number, availH: number): nu
   // Serie arquitectónica normalizada (desde 1:20 para detalles/casas compactas
   // hasta 1:500 para implantaciones urbanísticas): llena el pliego 70-85% sin
   // dejar láminas diminutas rodeadas de blanco.
-  for (const den of [20, 25, 33, 50, 75, 100, 125, 150, 200, 250, 300, 400, 500]) {
+  for (const den of [25, 50, 75, 100, 125, 150, 200, 250, 300, 400, 500]) {
     const b = floorBounds(prims, den);
     const sx = b.maxX - b.minX, sy = b.maxY - b.minY;
     if (sx * (1000 / den) <= availW && sy * (1000 / den) <= availH) return den;
