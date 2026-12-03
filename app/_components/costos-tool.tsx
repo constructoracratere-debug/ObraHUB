@@ -9,7 +9,7 @@ import { PurchaseOrderModal } from "./purchase-order-modal";
 import { BudgetActualsModal } from "./budget-actuals-modal";
 import { BlueprintReaderModal } from "./blueprint-reader-modal";
 import { LiveBuildStage } from "./live-build-stage";
-import { QuotePdfModal, buildWhatsAppQuoteUrl, loadContractorBrand } from "./quote-pdf-modal";
+import { QuotePdfModal } from "./quote-pdf-modal";
 
 const TRADE_PRESETS: Array<{ id: string; label: string; sample: string }> = [
   { id: "pintura", label: "🎨 Pintura", sample: "Estuco plástico, lijado y 2 manos de pintura vinílica tipo 1 en muros interiores y cielorraso, incluyendo protección de pisos y andamios." },
@@ -39,7 +39,7 @@ export function CostosTool({
   const [poOpen, setPoOpen] = useState(false);
   const [actualsOpen, setActualsOpen] = useState(false);
   const [blueprintOpen, setBlueprintOpen] = useState(false);
-  const [approvalCopied, setApprovalCopied] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(() => {
     if (typeof window === "undefined") return false;
     return !localStorage.getItem("obrahub-onboarding-done");
@@ -507,100 +507,47 @@ export function CostosTool({
               <button
                 type="button"
                 onClick={() => setQuoteOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/20 px-4 py-2.5 text-sm font-semibold text-amber-200 ring-1 ring-amber-400/40 transition hover:bg-amber-500/30"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-emerald-400"
               >
-                📄 Cotización PDF (tu marca)
+                📱 Enviar cotización al cliente
               </button>
-              <button
-                type="button"
-                onClick={() => setPoOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-violet-500/20 px-4 py-2.5 text-sm font-semibold text-violet-200 ring-1 ring-violet-400/40 transition hover:bg-violet-500/30"
-              >
-                📦 Órdenes de Compra
-              </button>
-              <button
-                type="button"
-                onClick={() => setActualsOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500/20 px-4 py-2.5 text-sm font-semibold text-rose-200 ring-1 ring-rose-400/40 transition hover:bg-rose-500/30"
-              >
-                📊 Presupuesto vs. Ejecutado
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const brand = loadContractorBrand();
-                  const payload = {
-                    title: budget.titulo,
-                    brand: brand.company || "ObraHub",
-                    total: budget.resumen.total,
-                    items: budget.capitulos.flatMap((c) =>
-                      c.items.map((i) => ({ desc: i.descripcion, qty: i.cantidad, unit: i.unidad, sub: i.subtotal })),
-                    ).slice(0, 20),
-                  };
-                  const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
-                  const url = `${window.location.origin}/approve?q=${encodeURIComponent(encoded)}`;
-                  void navigator.clipboard?.writeText(url);
-                  setApprovalCopied(true);
-                  setTimeout(() => setApprovalCopied(false), 3500);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-500/20 px-4 py-2.5 text-sm font-semibold text-teal-200 ring-1 ring-teal-400/40 transition hover:bg-teal-500/30"
-              >
-                {approvalCopied ? "✅ Link copiado (pega en WhatsApp)" : "🔗 Link de Aprobación"}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const copyTitle = window.prompt("Nombre de la nueva cotización / Otrosí:", `Otrosí — ${budget.titulo}`);
-                  if (!copyTitle) return;
-                  setBudget({ ...budget, titulo: copyTitle.trim() });
-                  setSavedId(null);
-                }}
-                title="Duplicar este presupuesto como borrador independiente (Otrosí o cotización adicional del mismo proyecto)"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500/20 px-4 py-2.5 text-sm font-semibold text-sky-200 ring-1 ring-sky-400/40 transition hover:bg-sky-500/30"
-              >
-                📋 Duplicar (Otrosí)
-              </button>
-              <a
-                href={buildWhatsAppQuoteUrl(budget, loadContractorBrand())}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => setQuoteOpen(true)}
-                title="Abre WhatsApp con la cotización formateada y prepara el PDF con tu marca para adjuntarlo"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/20 px-4 py-2.5 text-sm font-semibold text-emerald-200 ring-1 ring-emerald-400/40 transition hover:bg-emerald-500/30"
-              >
-                📲 Enviar por WhatsApp
-              </a>
-              <button
-                type="button"
-                onClick={handleExportExcel}
-                disabled={isExporting}
-                className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-4 py-2.5 text-sm font-medium text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50"
-              >
-                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
-                </svg>
-                {isExporting ? "Exportando…" : "Exportar Excel"}
-              </button>
+              <div className="relative" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setMoreOpen(false); }}>
+                <button
+                  type="button"
+                  onClick={() => setMoreOpen((o) => !o)}
+                  aria-expanded={moreOpen}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/20"
+                >
+                  Más ▾
+                </button>
+                {moreOpen && (
+                  <div className="absolute left-0 z-40 mt-1 w-64 overflow-hidden rounded-xl border border-white/15 bg-[#0d162a] py-1 shadow-2xl">
+                    {([
+                      ["💾 Guardar en el proyecto", handleSaveBudget, !!projectSlug],
+                      ["📅 Generar cronograma (Gantt)", handleGenerateGantt, !!onGenerateSchedule],
+                      ["📋 Duplicar como Otrosí / nueva cotización", () => {
+                        const t = window.prompt("Nombre de la nueva cotización:", `Otrosí — ${budget.titulo}`);
+                        if (!t) return;
+                        setBudget({ ...budget, titulo: t.trim() });
+                        setSavedId(null);
+                      }, true],
+                      ["📦 Órdenes de Compra a proveedores", () => setPoOpen(true), true],
+                      ["📊 Presupuesto vs. Ejecutado", () => setActualsOpen(true), true],
+                      ["📗 Exportar Excel", handleExportExcel, true],
+                    ] as Array<[string, () => void, boolean]>).filter(([, , ok]) => ok).map(([label, fn]) => (
+                      <button
+                        key={label as string}
+                        type="button"
+                        onClick={() => { setMoreOpen(false); fn(); }}
+                        className="block w-full px-4 py-2 text-left text-xs text-slate-200 hover:bg-white/10"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             </>
-          )}
-          {budget && projectSlug && (
-            <button
-              type="button"
-              onClick={handleSaveBudget}
-              disabled={isSaving}
-              className="inline-flex items-center gap-2 rounded-xl border border-blue-500/20 bg-blue-500/10 px-4 py-2.5 text-sm font-medium text-blue-300 transition hover:bg-blue-500/20 disabled:opacity-50"
-            >
-              💾 {isSaving ? "Guardando…" : "Guardar en el proyecto"}
-            </button>
-          )}
-          {budget && onGenerateSchedule && (
-            <button
-              type="button"
-              onClick={handleGenerateGantt}
-              className="inline-flex items-center gap-2 rounded-xl border border-purple-500/20 bg-purple-500/10 px-4 py-2.5 text-sm font-medium text-purple-300 transition hover:bg-purple-500/20"
-            >
-              📅 Generar cronograma (Gantt)
-            </button>
           )}
           {budget && savedId && (
             <span className="text-xs text-emerald-400">✓ Presupuesto guardado</span>
