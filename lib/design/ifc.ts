@@ -1070,12 +1070,36 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
     if (esCubierta) {
       // sin losa plana en la corona: la cubierta cerchada la reemplaza
     } else {
-    const slabSolid = solidBox(W / 2, D / 2, fft, W, D, slabT, "x");
-    // La losa del ÚLTIMO nivel se ve como CUBIERTA (teja de barro cafetera /
-    // fibrocemento en steel framing) — realismo del paquete a la vista.
-    styled(slabSolid, lvl === levels - 1 ? roofMatOf(system) : slabT === 0.1 ? "Losa ligera steel deck" : MATERIALS.losa);
+    const isFlatTerrace = lvl === levels - 1 && plan.roofType === "terraza_plana";
+    const vol = isFlatTerrace ? 0.45 : 0; // voladizo modernista de 0.45 m en terraza plana
+    const slabSolid = solidBox(W / 2, D / 2, fft, W + 2 * vol, D + 2 * vol, slabT, "x");
+    // La losa del ÚLTIMO nivel en terraza plana lleva concreto arquitectónico impermeabilizado.
+    styled(slabSolid, isFlatTerrace ? MATERIALS.concreto : lvl === levels - 1 ? roofMatOf(system) : slabT === 0.1 ? "Losa ligera steel deck" : MATERIALS.losa);
     const slabPrd = shapeRep(slabSolid, `SL${z0}`);
     const slabPl = ent(`SLPL:${z0}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
+    if (isFlatTerrace) {
+      // Baranda modernista en vidrio templado (h=1.00m) en fachada frontal de terraza
+      const tRail = solidBox(W / 2, -vol + 0.05, fft + slabT, W + 2 * vol - 0.1, 0.04, 1.0, "x");
+      styled(tRail, MATERIALS.vidrio);
+      const tRailPrd = shapeRep(tRail, `TRL${z0}`);
+      const tRailP = id();
+      lines.push(`#${tRailP}= IFCPLATE('${guid(`TRL${lvl}`)}',#${owner},'Baranda terraza plana vidrio templado h=1.00m',$,$,#${slabPl},#${tRailPrd},$,.CURTAIN_PANEL.);`);
+      products.push(tRailP);
+      // Balcón voladizo P2 con baranda de vidrio si es casa de 2 pisos
+      if (levels >= 2) {
+        const balW = Math.min(3.2, W * 0.45);
+        const balS = solidBox(W / 2, -0.22, 0.05, balW, 0.44, 0.14, "x");
+        styled(balS, MATERIALS.concreto);
+        const balP = id();
+        lines.push(`#${balP}= IFCPLATE('${guid(`BALF${lvl}`)}',#${owner},'Balcón voladizo P2 (${f(balW)}×0.44 m · NSR-10 E.4.4)',$,$,#${slabPl},#${shapeRep(balS, `BALF${z0}`)},$,.SHEET.);`);
+        products.push(balP);
+        const balG = solidBox(W / 2, -0.42, 0.12, balW, 0.04, 1.05, "x");
+        styled(balG, MATERIALS.vidrio);
+        const balGP = id();
+        lines.push(`#${balGP}= IFCPLATE('${guid(`BARF${lvl}`)}',#${owner},'Baranda balcón vidrio templado h=1.05m',$,$,#${slabPl},#${shapeRep(balG, `BARF${z0}`)},$,.CURTAIN_PANEL.);`);
+        products.push(balGP);
+      }
+    }
     const slab = id();
     lines.push(`#${slab}= IFCSLAB('${guid(`SL${lvl}`)}',#${owner},'Losa N${lvl + 1} — ${slabT === 0.1 ? "ligera e=10cm" : "concreto e=12cm"}',$,$,#${slabPl},#${slabPrd},$,.FLOOR.);`);
     relAssoc(slab, material(slabT === 0.1 ? "Losa ligera steel deck" : MATERIALS.losa), `SLM${lvl}`);
