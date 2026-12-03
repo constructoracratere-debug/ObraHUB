@@ -346,22 +346,13 @@ export function CostosTool({
           <label htmlFor="budget-prompt" className="block text-sm font-medium text-slate-300">
             Describe el trabajo a presupuestar
           </label>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setRemodelOpen(true)}
-              className="rounded-lg bg-violet-500/20 px-3 py-1 text-xs font-semibold text-violet-200 ring-1 ring-violet-400/40 transition hover:bg-violet-500/30"
-            >
-              ✨ Remodelación IA (Foto → Render + APU)
-            </button>
-            <button
-              type="button"
-              onClick={() => setMeasureOpen(true)}
-              className="rounded-lg bg-emerald-500/20 px-3 py-1 text-xs font-semibold text-emerald-200 ring-1 ring-emerald-400/40 transition hover:bg-emerald-500/30"
-            >
-              📷 Medir con Video / Foto
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setRemodelOpen(true)}
+            className="rounded-lg bg-gradient-to-r from-violet-500/25 to-emerald-500/25 px-3.5 py-1.5 text-xs font-bold text-white ring-1 ring-emerald-400/40 transition hover:brightness-115"
+          >
+            🎥 Remodelación y Medición IA (Video 20s → Render + APU)
+          </button>
         </div>
         <textarea
           id="budget-prompt"
