@@ -241,11 +241,16 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
   const [urbanLayout, setUrbanLayout] = useState<UrbanLayoutKind>("rotonda_circular");
   const [showUrban2D, setShowUrban2D] = useState(true);
   const [activeSheetIdx, setActiveSheetIdx] = useState(0);
-  const [urbanOverrides, setUrbanOverrides] = useState<{
-    porteria?: { x: number; y: number };
-    kiosko?: { cx: number; cy: number };
-    units?: Record<string, { x: number; y: number }>;
-  }>({});
+  const [urbanOverridesByLayout, setUrbanOverridesByLayout] = useState<
+    Partial<Record<UrbanLayoutKind, {
+      porteria?: { x?: number; y?: number; rotDeg?: number };
+      kiosko?: { cx: number; cy: number };
+      units?: Record<string, { x?: number; y?: number; rotDeg?: number }>;
+    }>>
+  >({});
+  const patchUrban = (fn: (cur: { porteria?: { x?: number; y?: number; rotDeg?: number }; kiosko?: { cx: number; cy: number }; units?: Record<string, { x?: number; y?: number; rotDeg?: number }> }) => { porteria?: { x?: number; y?: number; rotDeg?: number }; kiosko?: { cx: number; cy: number }; units?: Record<string, { x?: number; y?: number; rotDeg?: number }> }) => {
+    setUrbanOverridesByLayout((all) => ({ ...all, [urbanLayout]: fn(all[urbanLayout] ?? {}) }));
+  };
 
   // Persistir skill elegido por proyecto
   useEffect(() => {
@@ -760,15 +765,17 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
   const urbanization: MiniUrbanizacion | null = useMemo(() => {
     if (skill !== 2 || !plan) return null;
     const base = buildMiniUrbanizacion(plan, urbanLayout, 1900);
+    const ov = urbanOverridesByLayout[urbanLayout];
+    if (!ov) return base;
     return {
       ...base,
-      porteria: urbanOverrides.porteria ? { ...base.porteria, ...urbanOverrides.porteria } : base.porteria,
-      kioskoPad: urbanOverrides.kiosko ? { ...base.kioskoPad, ...urbanOverrides.kiosko } : base.kioskoPad,
-      units: urbanOverrides.units
-        ? base.units.map((u) => (urbanOverrides.units?.[u.id] ? { ...u, ...urbanOverrides.units[u.id] } : u))
+      porteria: ov.porteria ? { ...base.porteria, ...ov.porteria } : base.porteria,
+      kioskoPad: ov.kiosko ? { ...base.kioskoPad, ...ov.kiosko } : base.kioskoPad,
+      units: ov.units
+        ? base.units.map((u) => (ov.units?.[u.id] ? { ...u, ...ov.units[u.id] } : u))
         : base.units,
     };
-  }, [skill, plan, urbanLayout, urbanOverrides]);
+  }, [skill, plan, urbanLayout, urbanOverridesByLayout]);
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
@@ -1100,10 +1107,12 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
                   {urbanization && showUrban2D ? (
                     <UrbanSiteSvg
                       urb={urbanization}
-                      onMovePorteria={(x, y) => setUrbanOverrides((o) => ({ ...o, porteria: { x, y } }))}
-                      onMoveKiosko={(cx, cy) => setUrbanOverrides((o) => ({ ...o, kiosko: { cx, cy } }))}
-                      onMoveUnit={(id, x, y) => setUrbanOverrides((o) => ({ ...o, units: { ...(o.units ?? {}), [id]: { x, y } } }))}
-                      onReset={() => setUrbanOverrides({})}
+                      onMovePorteria={(x, y) => patchUrban((o) => ({ ...o, porteria: { ...(o.porteria ?? {}), x, y } }))}
+                      onRotatePorteria={() => patchUrban((o) => ({ ...o, porteria: { ...(o.porteria ?? {}), rotDeg: (((o.porteria?.rotDeg ?? urbanization.porteria.rotDeg ?? 0) + 45) % 360) } }))}
+                      onMoveKiosko={(cx, cy) => patchUrban((o) => ({ ...o, kiosko: { cx, cy } }))}
+                      onMoveUnit={(id, x, y) => patchUrban((o) => ({ ...o, units: { ...(o.units ?? {}), [id]: { ...(o.units?.[id] ?? {}), x, y } } }))}
+                      onRotateUnit={(id, curRot) => patchUrban((o) => ({ ...o, units: { ...(o.units ?? {}), [id]: { ...(o.units?.[id] ?? {}), rotDeg: (curRot + 45) % 360 } } }))}
+                      onReset={() => setUrbanOverridesByLayout((all) => ({ ...all, [urbanLayout]: {} }))}
                     />
                   ) : (
                     <PlanSvg plan={plan} onlyLevel={levelView} onEdit={applyPlan} />
@@ -1149,10 +1158,12 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
                 {urbanization && showUrban2D ? (
                   <UrbanSiteSvg
                     urb={urbanization}
-                    onMovePorteria={(x, y) => setUrbanOverrides((o) => ({ ...o, porteria: { x, y } }))}
-                    onMoveKiosko={(cx, cy) => setUrbanOverrides((o) => ({ ...o, kiosko: { cx, cy } }))}
-                    onMoveUnit={(id, x, y) => setUrbanOverrides((o) => ({ ...o, units: { ...(o.units ?? {}), [id]: { x, y } } }))}
-                    onReset={() => setUrbanOverrides({})}
+                    onMovePorteria={(x, y) => patchUrban((o) => ({ ...o, porteria: { ...(o.porteria ?? {}), x, y } }))}
+                    onRotatePorteria={() => patchUrban((o) => ({ ...o, porteria: { ...(o.porteria ?? {}), rotDeg: (((o.porteria?.rotDeg ?? urbanization.porteria.rotDeg ?? 0) + 45) % 360) } }))}
+                    onMoveKiosko={(cx, cy) => patchUrban((o) => ({ ...o, kiosko: { cx, cy } }))}
+                    onMoveUnit={(id, x, y) => patchUrban((o) => ({ ...o, units: { ...(o.units ?? {}), [id]: { ...(o.units?.[id] ?? {}), x, y } } }))}
+                    onRotateUnit={(id, curRot) => patchUrban((o) => ({ ...o, units: { ...(o.units ?? {}), [id]: { ...(o.units?.[id] ?? {}), rotDeg: (curRot + 45) % 360 } } }))}
+                    onReset={() => setUrbanOverridesByLayout((all) => ({ ...all, [urbanLayout]: {} }))}
                   />
                 ) : <PlanSvg plan={plan} onlyLevel={levelView} onEdit={applyPlan} />}
               </div>
@@ -1411,14 +1422,18 @@ function KnowledgePanel() {
 function UrbanSiteSvg({
   urb,
   onMovePorteria,
+  onRotatePorteria,
   onMoveKiosko,
   onMoveUnit,
+  onRotateUnit,
   onReset,
 }: {
   urb: MiniUrbanizacion;
   onMovePorteria?: (x: number, y: number) => void;
+  onRotatePorteria?: () => void;
   onMoveKiosko?: (cx: number, cy: number) => void;
   onMoveUnit?: (id: string, x: number, y: number) => void;
+  onRotateUnit?: (id: string, curRot: number) => void;
   onReset?: () => void;
 }) {
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -1497,17 +1512,19 @@ function UrbanSiteSvg({
             ✋ Arrastra para mover
           </text>
         </g>
-        {/* Portería / Acceso vehicular y peatonal (arrastrable en vivo) */}
+        {/* Portería / Acceso vehicular y peatonal (arrastrable + doble clic rota 45°) */}
         <g
+          transform={`translate(${urb.porteria.x + urb.porteria.w / 2}, ${urb.porteria.y + urb.porteria.d / 2}) rotate(${urb.porteria.rotDeg ?? 0})`}
           className="cursor-grab active:cursor-grabbing"
           onPointerDown={(e) => { e.stopPropagation(); setDrag({ kind: "porteria" }); }}
+          onDoubleClick={(e) => { e.stopPropagation(); onRotatePorteria?.(); }}
         >
-          <rect x={urb.porteria.x} y={urb.porteria.y} width={urb.porteria.w} height={urb.porteria.d} rx={0.3} fill="#e2e8f0" stroke="#38bdf8" strokeWidth={0.45} />
-          <text x={urb.porteria.x + urb.porteria.w / 2} y={urb.porteria.y + urb.porteria.d / 2 + 0.45} textAnchor="middle" fill="#0f172a" fontSize={Math.max(0.95, urb.siteW * 0.012)} fontWeight={800}>
+          <rect x={-urb.porteria.w / 2} y={-urb.porteria.d / 2} width={urb.porteria.w} height={urb.porteria.d} rx={0.3} fill="#e2e8f0" stroke="#38bdf8" strokeWidth={0.45} />
+          <text x={0} y={0.45} textAnchor="middle" fill="#0f172a" fontSize={Math.max(0.95, urb.siteW * 0.012)} fontWeight={800}>
             PORTERÍA
           </text>
         </g>
-        {/* Casas independientes (arrastrables en vivo) */}
+        {/* Casas independientes (arrastrables + doble clic rota 45°) */}
         {urb.units.map((u) => {
           const ux = u.x + u.w / 2;
           const uy = u.y + u.d / 2;
@@ -1517,6 +1534,7 @@ function UrbanSiteSvg({
               transform={`translate(${ux}, ${uy}) rotate(${u.rotDeg})`}
               className="cursor-grab active:cursor-grabbing"
               onPointerDown={(e) => { e.stopPropagation(); setDrag({ kind: "unit", id: u.id, w: u.w, d: u.d }); }}
+              onDoubleClick={(e) => { e.stopPropagation(); onRotateUnit?.(u.id, u.rotDeg); }}
             >
               <rect x={-u.w / 2} y={-u.d / 2} width={u.w} height={u.d} rx={0.25} fill="#1d3557" stroke="#f59e0b" strokeWidth={0.28} />
               <line x1={-u.w / 2 + 0.4} y1={-u.d / 2} x2={u.w / 2 - 0.4} y2={-u.d / 2} stroke="#34d399" strokeWidth={0.55} />

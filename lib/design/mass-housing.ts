@@ -53,7 +53,7 @@ export type MiniUrbanizacion = {
   greenAreaM2: number;
   greenPct: number;
   /** Portería / acceso vehicular y peatonal en el ingreso sur */
-  porteria: { x: number; y: number; w: number; d: number };
+  porteria: { x: number; y: number; w: number; d: number; rotDeg?: number };
   /** Espacio reservado en el parque central para Kiosko en Guadua (Skill 0.0) */
   kioskoPad: { cx: number; cy: number; r: number };
   /** Círculos vecinales pequeños (6–8 casas c/u) para layout rotonda_circular */
