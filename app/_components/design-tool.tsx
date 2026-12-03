@@ -37,6 +37,7 @@ import { buildSheets, sheetContents } from "@/lib/design/sheets";
 import { furnishRoom, labelSpot } from "@/lib/design/symbols";
 import { IfcLive } from "./ifc-live";
 import { buildMiniUrbanizacion, type UrbanLayoutKind, type MiniUrbanizacion } from "@/lib/design/mass-housing";
+import { ARCHITECTURAL_LIBRARY, LIBRARY_CATEGORIES, type LibraryCategory } from "@/lib/design/library";
 import { takeoff } from "@/lib/passport/takeoff";
 import type { ConstructionDetail, DetailCategory } from "@/lib/design/knowledge-base";
 import { CATEGORY_LABELS, DETAIL_CATEGORIES, knowledgeForPrompt } from "@/lib/design/knowledge-base";
@@ -238,6 +239,8 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
   // Vista del centro: planta, corte, fachadas o LÁMINA completa.
   const [skill, setSkill] = useState<1 | 2>(1);
   const [freestyleOpen, setFreestyleOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libCat, setLibCat] = useState<LibraryCategory>("vivienda_titulo_e");
   const [urbanLayout, setUrbanLayout] = useState<UrbanLayoutKind>("rotonda_circular");
   const [showUrban2D, setShowUrban2D] = useState(true);
   const [activeSheetIdx, setActiveSheetIdx] = useState(0);
@@ -807,6 +810,14 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
                   : "🏘️ SKILL 2 · MAMPOSTERÍA CONFINADA EN MASA (≤ 1,900 m² · SIN STI) · NSR-10 TÍTULO E — 9 FASES NATURALES"}
         </p>
         <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setLibraryOpen(true)}
+            title="Biblioteca escalable de tipologías (Casas Título E, y próximamente edificios, hospitales, puentes)"
+            className="rounded-lg border border-amber-400/35 bg-amber-500/15 px-2.5 py-1 text-[10.5px] font-bold text-amber-200 transition hover:bg-amber-500/25"
+          >
+            📚 Biblioteca
+          </button>
           <label className="flex items-center gap-1.5 text-[10px] font-semibold text-slate-400">
             <span>Skill:</span>
             <select
