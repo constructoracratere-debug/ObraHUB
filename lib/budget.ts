@@ -82,7 +82,11 @@ REGLAS ESTRICTAS:
    - ESTRUCTURA/CONCRETO: Cemento, arena, gravilla, acero de refuerzo por diámetro, alambre, formaleta, desmoldante, aditivos, vibrador, mezcladora, curado, etc.
    - HIDROSANITARIO: Tubo PVC por diámetro, codos, tees, reducciones, pegante PVC, llaves, accesorios, sellos, etc.
 3. NUNCA agrupes materiales en una sola línea genérica. Si el trabajo requiere 8 materiales distintos, lista los 8.
-4. Las cantidades de materiales/mano de obra deben ser realistas por unidad de trabajo (rendimientos estándar colombianos).
+4. REGLA DE ORO APU — RENDIMIENTOS POR UNIDAD (PROHIBIDO MULTIPLICAR JORNALES POR m²):
+   - En ítems medidos en m² o ml, el campo "qty" de manoObra y equipos SIEMPRE es el INVERSO del rendimiento diario (1 ÷ rendimiento_diario).
+   - Ejemplo real: un pintor cobra COP $170.000/día y rinde 30 m²/día → en el APU por m², qty = 0.033 día/m² × 170.000 = COP $5.610/m² (JAMÁS qty = 1 día por cada m²).
+   - Mampostería ~10 m²/día (qty = 0.10) · Enchape/Pañete ~12 m²/día (qty = 0.083) · Estuco/Pintura ~25–30 m²/día (qty = 0.033–0.04).
+   - Igual para materiales en galón/bulto/cuñete: un galón de pintura rinde ~25 m² a 2 manos → qty = 0.04 gal/m² (JAMÁS 1 galón por cada m²).
 5. Aplica los cargos e impuestos del país según CHARGES_PLACEHOLDER.
 7. DETALLE DE REFERENCIA MUNDIAL (estándar Glodon/CostX/PlanSwift/Procore):
    a. Cada línea de material/mano de obra/equipo DEBE llevar el campo source: la referencia del precio (ej. "Base SISDOCES ObraHub 2026", "Análisis sectorial Camacol", "Rendimiento NSR-10 A.6") — nunca precios sin fuente.
@@ -170,8 +174,83 @@ export async function generateBudget(
   if (!raw) throw new Error("El modelo no devolvió una respuesta");
 
   try {
-    return JSON.parse(raw) as APUBudget;
+    const parsed = JSON.parse(raw) as APUBudget;
+    return sanitizeApuBudget(parsed);
   } catch {
     throw new Error("El modelo devolvió JSON inválido. Intente de nuevo.");
   }
+}
+
+/**
+ * Guardrail determinista APU: corrige automáticamente el error clásico del LLM de
+ * cobrar 1 día/jornal completo por cada m² (ej. 170.000/día × 40 m² = 6.8M solo en pintor)
+ * y recalcula TODOS los subtotales, AIU e IVA al peso exacto.
+ */
+function sanitizeApuBudget(budget: APUBudget): APUBudget {
+  let totalDirectos = 0;
+  let totalAIUVal = 0;
+
+  for (const cap of budget.capitulos ?? []) {
+    for (const it of cap.items ?? []) {
+      const isAreaOrLin = /^(m2|m²|ml|m\.?l\.?)$/i.test((it.unidad ?? "").trim());
+      const desc = `${it.descripcion ?? ""} ${cap.nombre ?? ""}`.toLowerCase();
+      const defaultDailyOutput = /pintur|vinilo|estuco|sellador|limpieza|aseo/.test(desc)
+        ? 30
+        : /enchap|cer[aá]m|porcelan|pañet|repello|mamposter|ladrill/.test(desc)
+          ? 12
+          : 15;
+
+      const fixLines = (lines: APULineItem[] | undefined, isLaborOrEquip: boolean) => {
+        if (!Array.isArray(lines)) return 0;
+        let sum = 0;
+        for (const ln of lines) {
+          let qty = Number(ln.qty) || 0;
+          const unitPrice = Number(ln.unitPrice) || 0;
+          if (
+            isAreaOrLin &&
+            isLaborOrEquip &&
+            /d[ií]a|jornal/i.test(ln.unit ?? "") &&
+            qty >= 0.5 &&
+            unitPrice >= 60000
+          ) {
+            qty = Number((1 / defaultDailyOutput).toFixed(4));
+            ln.qty = qty;
+          }
+          ln.subtotal = Math.round(qty * unitPrice);
+          sum += ln.subtotal;
+        }
+        return sum;
+      };
+
+      const mSum = fixLines(it.materiales, false);
+      const lSum = fixLines(it.manoObra, true);
+      const eSum = fixLines(it.equipos, true);
+      const cd = Math.round(mSum + lSum + eSum);
+      if (cd > 0) it.costoDirecto = cd;
+
+      const aiuPct =
+        (Number(it.aiu?.administracion) || 0) +
+        (Number(it.aiu?.imprevistos) || 0) +
+        (Number(it.aiu?.utilidad) || 0);
+      it.precioUnitarioTotal = Math.round(it.costoDirecto * (1 + aiuPct / 100));
+      const itemQty = Number(it.cantidad) || 0;
+      it.subtotal = Math.round(it.precioUnitarioTotal * itemQty);
+
+      totalDirectos += Math.round(it.costoDirecto * itemQty);
+      totalAIUVal += Math.round((it.precioUnitarioTotal - it.costoDirecto) * itemQty);
+    }
+  }
+
+  if (budget.resumen) {
+    const subtotalConAIU = totalDirectos + totalAIUVal;
+    const ivaPct = Number(budget.resumen.iva) || 19;
+    const valorIVA = Math.round((subtotalConAIU * ivaPct) / 100);
+    budget.resumen.costosDirectos = totalDirectos;
+    budget.resumen.valorAIU = totalAIUVal;
+    budget.resumen.subtotalConAIU = subtotalConAIU;
+    budget.resumen.valorIVA = valorIVA;
+    budget.resumen.total = subtotalConAIU + valorIVA;
+  }
+
+  return budget;
 }
