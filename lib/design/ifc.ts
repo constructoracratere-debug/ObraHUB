@@ -1012,23 +1012,48 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
       const skyP = id();
       lines.push(`#${skyP}= IFCPLATE('${guid(`SK${lvl}`)}',#${owner},'Tragaluz / Lucernario sobre ${esc(skyRoom?.name ?? "Circulación")} (${f(skyW)}×${f(skyL)} m)',$,$,#${skyPl},#${skyPrd},$,.CURTAIN_PANEL.);`);
       pushRoof(skySolid, "Vidrio templado 6 mm (Tragaluz)", skyP, "lucernario");
-      // Balcón voladizo arquitectónico con baranda de vidrio templado (h=1.05m) en casas de 2 pisos
+      // Balcón voladizo arquitectónico REAL (1.00 m) con vigas en voladizo + acero negativo (NSR-10 E.4.4) + baranda vidrio 3 lados
       if (levels >= 2) {
         const balW = Math.min(3.2, W * 0.45);
-        const balSlab = solidBox(W / 2, -0.22, 0.05, balW, 0.44, 0.14, "x");
+        const balD = 1.0;
+        const balSlab = solidBox(W / 2, -balD / 2, 0.0, balW, balD, 0.14, "x");
         styled(balSlab, MATERIALS.concreto);
         const balPrd = shapeRep(balSlab, `BAL${z0}`);
         const balPl = ent(`BALPL:${z0}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
         const balP = id();
-        lines.push(`#${balP}= IFCPLATE('${guid(`BAL${lvl}`)}',#${owner},'Balcón voladizo P2 (${f(balW)}×0.44 m · NSR-10 E.4.4)',$,$,#${balPl},#${balPrd},$,.SHEET.);`);
-        pushRoof(balSlab, "Concreto arquitectónico 21 MPa", balP, "balcon");
-        const railGlass = solidBox(W / 2, -0.42, 0.12, balW, 0.04, 1.05, "x");
-        styled(railGlass, MATERIALS.vidrio);
-        const railPrd = shapeRep(railGlass, `BAR${z0}`);
-        const railPl = ent(`BARPL:${z0}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
-        const railP = id();
-        lines.push(`#${railP}= IFCPLATE('${guid(`BAR${lvl}`)}',#${owner},'Baranda balcón vidrio templado h=1.05m',$,$,#${railPl},#${railPrd},$,.CURTAIN_PANEL.);`);
-        pushRoof(railGlass, "Vidrio templado 10 mm (Baranda)", railP, "baranda");
+        lines.push(`#${balP}= IFCSLAB('${guid(`BAL${lvl}`)}',#${owner},'Losa balcón voladizo P2 (${f(balW)}×${f(balD)} m · NSR-10 E.4.4)',$,$,#${balPl},#${balPrd},$,.FLOOR.);`);
+        products.push(balP);
+        // 2 vigas en voladizo (0.20×0.25 m) empotradas en la viga de amarre + acero negativo superior 2Ø1/2" con anclaje 1.50 m
+        for (const side of [-1, 1]) {
+          const bx = W / 2 + side * (balW / 2 - 0.12);
+          const cb = solidBox(bx, -balD / 2, -0.11, 0.20, balD, 0.25, "x");
+          styled(cb, MATERIALS.concreto);
+          const cbId = id();
+          lines.push(`#${cbId}= IFCBEAM('${guid(`BV${side}${lvl}`)}',#${owner},'Viga voladizo balcón 20×25 cm (NSR-10 E.4.4)',$,$,#${balPl},#${shapeRep(cb, `BV${side}${z0}`)},$,.BEAM.);`);
+          products.push(cbId);
+          // Acero negativo superior (2Ø1/2") extendido 1.50 m hacia el interior de la losa + estribos Ø1/4"@0.10
+          for (const dx of [-0.05, 0.05]) {
+            const bar = solidBox(bx + dx, 0.25, 0.09, 0.016, balD + 1.50, 0.016, "x");
+            styled(bar, MATERIALS.acero);
+            const barId = id();
+            lines.push(`#${barId}= IFCREINFORCINGBAR('${guid(`BR${side}${dx}${lvl}`)}',#${owner},'Acero negativo voladizo Ø1/2" L=2.50m (NSR-10)',$,$,#${balPl},#${shapeRep(bar, `BR${side}${dx}${z0}`)},$,$,$,$,$,$,.MAIN.,$);`);
+            products.push(barId);
+          }
+        }
+        // Baranda de vidrio templado en 3 lados (frente + retornos izq/der, h=1.05 m)
+        const railFront = solidBox(W / 2, -balD + 0.04, 0.14, balW, 0.04, 1.05, "x");
+        styled(railFront, MATERIALS.vidrio);
+        const rfId = id();
+        lines.push(`#${rfId}= IFCPLATE('${guid(`BARF${lvl}`)}',#${owner},'Baranda balcón vidrio templado h=1.05m',$,$,#${balPl},#${shapeRep(railFront, `BARF${z0}`)},$,.CURTAIN_PANEL.);`);
+        products.push(rfId);
+        for (const side of [-1, 1]) {
+          const rx = W / 2 + side * (balW / 2 - 0.02);
+          const railSide = solidBox(rx, -balD / 2, 0.14, 0.04, balD, 1.05, "x");
+          styled(railSide, MATERIALS.vidrio);
+          const rsId = id();
+          lines.push(`#${rsId}= IFCPLATE('${guid(`BARS${side}${lvl}`)}',#${owner},'Baranda lateral balcón vidrio templado h=1.05m',$,$,#${balPl},#${shapeRep(railSide, `BARS${side}${z0}`)},$,.CURTAIN_PANEL.);`);
+          products.push(rsId);
+        }
       }
       // Tímpanos del ático (cerramiento en ladrillo en extremos oeste y este):
       // UN muro de PERFIL TRIANGULAR real — base horizontal sobre la viga de
@@ -1112,26 +1137,62 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
     const slabPrd = shapeRep(slabSolid, `SL${z0}`);
     const slabPl = ent(`SLPL:${z0}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
     if (isFlatTerrace) {
-      // Baranda modernista en vidrio templado (h=1.00m) en fachada frontal de terraza
+      // Baranda modernista en vidrio templado (h=1.00m) en fachada frontal + antepechos perimetrales en terraza plana
       const tRail = solidBox(W / 2, -vol + 0.05, fft + slabT, W + 2 * vol - 0.1, 0.04, 1.0, "x");
       styled(tRail, MATERIALS.vidrio);
       const tRailPrd = shapeRep(tRail, `TRL${z0}`);
       const tRailP = id();
       lines.push(`#${tRailP}= IFCPLATE('${guid(`TRL${lvl}`)}',#${owner},'Baranda terraza plana vidrio templado h=1.00m',$,$,#${slabPl},#${tRailPrd},$,.CURTAIN_PANEL.);`);
       products.push(tRailP);
-      // Balcón voladizo P2 con baranda de vidrio si es casa de 2 pisos
+      // Antepechos laterales y posterior (h=0.95m) cerrando la terraza transitable con seguridad
+      for (const [tag, px, py, pw, pd] of [
+        ["N", W / 2, D + vol - 0.08, W + 2 * vol, 0.15],
+        ["W", -vol + 0.08, D / 2, 0.15, D + 2 * vol],
+        ["E", W + vol - 0.08, D / 2, 0.15, D + 2 * vol],
+      ] as Array<[string, number, number, number, number]>) {
+        const par = solidBox(px, py, fft + slabT, pw, pd, 0.95, "x");
+        styled(par, MATERIALS.concreto);
+        const parP = id();
+        lines.push(`#${parP}= IFCWALLSTANDARDCASE('${guid(`PAR${tag}${lvl}`)}',#${owner},'Antepecho terraza plana ${tag} h=0.95m',$,$,#${slabPl},#${shapeRep(par, `PAR${tag}${z0}`)},$,.STANDARD.);`);
+        products.push(parP);
+      }
+      // Balcón voladizo P2 REAL (1.00 m) con vigas en voladizo + acero negativo + baranda vidrio 3 lados
       if (levels >= 2) {
         const balW = Math.min(3.2, W * 0.45);
-        const balS = solidBox(W / 2, -0.22, 0.05, balW, 0.44, 0.14, "x");
+        const balD = 1.0;
+        const balS = solidBox(W / 2, -balD / 2, 0.0, balW, balD, 0.14, "x");
         styled(balS, MATERIALS.concreto);
         const balP = id();
-        lines.push(`#${balP}= IFCPLATE('${guid(`BALF${lvl}`)}',#${owner},'Balcón voladizo P2 (${f(balW)}×0.44 m · NSR-10 E.4.4)',$,$,#${slabPl},#${shapeRep(balS, `BALF${z0}`)},$,.SHEET.);`);
+        lines.push(`#${balP}= IFCSLAB('${guid(`BALF${lvl}`)}',#${owner},'Losa balcón voladizo P2 (${f(balW)}×${f(balD)} m · NSR-10 E.4.4)',$,$,#${slabPl},#${shapeRep(balS, `BALF${z0}`)},$,.FLOOR.);`);
         products.push(balP);
-        const balG = solidBox(W / 2, -0.42, 0.12, balW, 0.04, 1.05, "x");
+        for (const side of [-1, 1]) {
+          const bx = W / 2 + side * (balW / 2 - 0.12);
+          const cb = solidBox(bx, -balD / 2, -0.11, 0.20, balD, 0.25, "x");
+          styled(cb, MATERIALS.concreto);
+          const cbId = id();
+          lines.push(`#${cbId}= IFCBEAM('${guid(`BVF${side}${lvl}`)}',#${owner},'Viga voladizo balcón 20×25 cm (NSR-10 E.4.4)',$,$,#${slabPl},#${shapeRep(cb, `BVF${side}${z0}`)},$,.BEAM.);`);
+          products.push(cbId);
+          for (const dx of [-0.05, 0.05]) {
+            const bar = solidBox(bx + dx, 0.25, 0.09, 0.016, balD + 1.50, 0.016, "x");
+            styled(bar, MATERIALS.acero);
+            const barId = id();
+            lines.push(`#${barId}= IFCREINFORCINGBAR('${guid(`BRF${side}${dx}${lvl}`)}',#${owner},'Acero negativo voladizo Ø1/2" L=2.50m (NSR-10)',$,$,#${slabPl},#${shapeRep(bar, `BRF${side}${dx}${z0}`)},$,$,$,$,$,$,.MAIN.,$);`);
+            products.push(barId);
+          }
+        }
+        const balG = solidBox(W / 2, -balD + 0.04, 0.14, balW, 0.04, 1.05, "x");
         styled(balG, MATERIALS.vidrio);
         const balGP = id();
         lines.push(`#${balGP}= IFCPLATE('${guid(`BARF${lvl}`)}',#${owner},'Baranda balcón vidrio templado h=1.05m',$,$,#${slabPl},#${shapeRep(balG, `BARF${z0}`)},$,.CURTAIN_PANEL.);`);
         products.push(balGP);
+        for (const side of [-1, 1]) {
+          const rx = W / 2 + side * (balW / 2 - 0.02);
+          const rs = solidBox(rx, -balD / 2, 0.14, 0.04, balD, 1.05, "x");
+          styled(rs, MATERIALS.vidrio);
+          const rsId = id();
+          lines.push(`#${rsId}= IFCPLATE('${guid(`BARFS${side}${lvl}`)}',#${owner},'Baranda lateral balcón vidrio templado h=1.05m',$,$,#${slabPl},#${shapeRep(rs, `BARFS${side}${z0}`)},$,.CURTAIN_PANEL.);`);
+          products.push(rsId);
+        }
       }
     }
     const slab = id();
