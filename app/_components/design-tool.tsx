@@ -1351,37 +1351,21 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
                             <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">{tpl.badge}</span>
                             <span className="font-mono text-[11px] font-bold text-amber-200">{tpl.areaM2} m²</span>
                           </div>
-                          {/* Vista previa dual real: Mini-Planta P1 + Mini-Fachada arquitectónica */}
-                          <div className="mt-2.5 grid grid-cols-2 gap-2 rounded-lg border border-white/[0.07] bg-[#050b14] p-2">
-                            <svg viewBox={`-0.5 -0.5 ${pw + 1} ${pd + 1}`} className="h-20 w-full">
-                              <rect x={0} y={0} width={pw} height={pd} fill="#0c192c" stroke="#f59e0b" strokeWidth={0.22} />
+                          {/* Mini-plano arquitectónico real con nombres de espacios y cotas */}
+                          <div className="mt-2.5 rounded-lg border border-white/[0.08] bg-[#050b14] p-2">
+                            <svg viewBox={`-1.2 -0.8 ${pw + 2.4} ${pd + 2.0}`} className="h-28 w-full">
+                              <rect x={0} y={0} width={pw} height={pd} fill="#0c192c" stroke="#e2e8f0" strokeWidth={0.18} />
                               {sample.rooms.filter((r) => r.level === 0).map((r, ri) => (
-                                <rect key={ri} x={r.x} y={r.y} width={r.width} height={r.depth} fill={r.type === "patio" ? "#14532d" : r.type === "bano" ? "#164e63" : r.type === "cocina" ? "#451a03" : "#1e293b"} fillOpacity={0.75} stroke="#475569" strokeWidth={0.12} />
+                                <g key={ri}>
+                                  <rect x={r.x} y={r.y} width={r.width} height={r.depth} fill={r.type === "patio" ? "#14532d" : r.type === "bano" ? "#164e63" : r.type === "cocina" ? "#451a03" : "#1e293b"} fillOpacity={0.65} stroke="#64748b" strokeWidth={0.1} />
+                                  <text x={r.x + r.width / 2} y={r.y + r.depth / 2 + 0.15} textAnchor="middle" fill="#e2e8f0" fontSize={Math.min(0.55, Math.max(0.32, r.width * 0.14))} fontWeight={600}>
+                                    {r.name.split(" ")[0]}
+                                  </text>
+                                </g>
                               ))}
-                              <line x1={pw * 0.2} y1={0} x2={pw * 0.5} y2={0} stroke="#34d399" strokeWidth={0.4} />
-                            </svg>
-                            <svg viewBox="0 0 100 72" className="h-20 w-full">
-                              {/* Suelo */}
-                              <line x1="6" y1="64" x2="94" y2="64" stroke="#334155" strokeWidth="1.5" />
-                              {/* Cuerpo 1 o 2 pisos */}
-                              <rect x="20" y={is2 ? 22 : 38} width="60" height={is2 ? 42 : 26} fill="#cbd5e1" fillOpacity="0.16" stroke="#94a3b8" strokeWidth="1.5" />
-                              {/* Cubierta: Terraza plana modernista con baranda vidrio vs Dos aguas 30% */}
-                              {isFlat ? (
-                                <>
-                                  <rect x="14" y={is2 ? 19 : 35} width="72" height="3.5" fill="#e2e8f0" />
-                                  <rect x="18" y={is2 ? 12 : 28} width="64" height="7" fill="#38bdf8" fillOpacity="0.28" stroke="#38bdf8" strokeWidth="1" />
-                                </>
-                              ) : (
-                                <>
-                                  <polygon points={is2 ? "14,22 50,8 86,22" : "14,38 50,22 86,38"} fill="#9e3b24" fillOpacity="0.7" stroke="#f59e0b" strokeWidth="1.2" />
-                                  <rect x="43" y={is2 ? 13 : 28} width="14" height="4" fill="#38bdf8" fillOpacity="0.75" />
-                                </>
-                              )}
-                              {/* Balcón vidrio P2 */}
-                              {is2 && <rect x="34" y="34" width="32" height="8" fill="#38bdf8" fillOpacity="0.35" stroke="#38bdf8" strokeWidth="1" />}
-                              {/* Puerta + Ventanal */}
-                              <rect x="27" y="48" width="10" height="16" fill="#92400e" stroke="#f59e0b" strokeWidth="0.8" />
-                              <rect x="45" y="46" width="26" height="12" fill="#38bdf8" fillOpacity="0.35" stroke="#38bdf8" strokeWidth="1" />
+                              <text x={pw / 2} y={pd + 0.85} textAnchor="middle" fill="#94a3b8" fontSize={0.55} fontWeight={700}>
+                                {pw.toFixed(1)} m × {pd.toFixed(1)} m {is2 ? "· 2 pisos" : "· 1 piso"}
+                              </text>
                             </svg>
                           </div>
                           <h4 className="mt-2.5 text-sm font-bold text-white">{tpl.name}</h4>
