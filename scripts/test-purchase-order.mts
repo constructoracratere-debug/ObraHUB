@@ -21,7 +21,7 @@ ok("ladrillo en unidades → millares con dos decimales (1.216 und = 1,22 millar
 ok("pintura en litros → galones (30 L = 7,93 → 8 galones)", () => assert.equal(purchasePack("Pintura vinílica interior blanco", "l", 30)?.aPedir, 8));
 ok("cable en metros no se empaca (se vende por metro): 132 m", () => {
   const p = purchasePack("Cable THW cal. 12 AWG", "m", 132)!;
-  assert.equal(p.aPedir, 132); assert.match(lineQuantity({ producto: "", cantidad: 132, unidad: "m", unitPrice: 1, subtotal: 1, pack: p, para: [], partidaKeys: [], especificacion: [] }), /132 metros/);
+  assert.equal(p.aPedir, 132); assert.match(lineQuantity({ key: "c", producto: "", cantidad: 132, unidad: "m", unitPrice: 1, subtotal: 1, pack: p, para: [], partidaKeys: [], especificacion: [] }), /132 metros/);
 });
 ok("el empaque del nombre manda: '(6m)' → tubos ; '(bulto 25kg)' → bultos de 25", () => {
   assert.equal(purchasePack("Tubo PVC conduit rígido ½\" (6m)", "m", 18)?.aPedir, 3);
