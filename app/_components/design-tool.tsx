@@ -240,6 +240,7 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
   const [freestyleOpen, setFreestyleOpen] = useState(false);
   const [urbanLayout, setUrbanLayout] = useState<UrbanLayoutKind>("rotonda_circular");
   const [showUrban2D, setShowUrban2D] = useState(true);
+  const [activeSheetIdx, setActiveSheetIdx] = useState(0);
   const [urbanOverrides, setUrbanOverrides] = useState<{
     porteria?: { x: number; y: number };
     kiosko?: { cx: number; cy: number };
@@ -1184,16 +1185,54 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
                 );
               })()
             : view === "pasaporte" ? <PassportPanel plan={plan} />
-            : view === "lamina" ? (
-              <div className="absolute inset-0 flex snap-x snap-mandatory gap-3 overflow-x-auto bg-[#070d1a] p-3">
-                {buildSheets(plan).map((sh) => (
-                  <div key={sh.code} className="relative h-full w-[min(92vw,880px)] shrink-0 snap-center">
-                    <PrimsSvg prims={sh.prims} title={`${sh.code} · ${sh.title}`} fitSmall />
-                    <p className="pointer-events-none absolute left-2 top-2 rounded-md bg-[#070d1a]/85 px-2 py-1 text-[10px] font-bold tracking-wide text-slate-300">{sh.code}</p>
+            : view === "lamina" ? (() => {
+              const allSheets = buildSheets(plan);
+              const idx = Math.max(0, Math.min(activeSheetIdx, allSheets.length - 1));
+              const cur = allSheets[idx];
+              return (
+                <div className="absolute inset-0 flex flex-col bg-[#070d1a] pt-14">
+                  {/* Barra táctil de navegación entre láminas (100% usable en móvil y desktop) */}
+                  <div className="z-20 flex shrink-0 items-center gap-1.5 border-b border-white/10 bg-[#080f1e]/95 px-2.5 py-2">
+                    <button
+                      type="button"
+                      onClick={() => setActiveSheetIdx((i) => Math.max(0, i - 1))}
+                      disabled={idx <= 0}
+                      className="shrink-0 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-bold text-white disabled:opacity-30"
+                    >
+                      ◀
+                    </button>
+                    <div className="flex flex-1 items-center gap-1 overflow-x-auto py-0.5">
+                      {allSheets.map((sh, si) => (
+                        <button
+                          key={sh.code}
+                          type="button"
+                          onClick={() => setActiveSheetIdx(si)}
+                          className={`shrink-0 rounded-md px-2 py-1 text-[10.5px] font-bold transition ${
+                            si === idx
+                              ? "bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/50"
+                              : "bg-white/[0.04] text-slate-400 hover:text-white"
+                          }`}
+                        >
+                          {sh.code}
+                        </button>
+                      ))}
+                    </div>
+                    <span className="shrink-0 font-mono text-[10px] text-slate-400">{idx + 1}/{allSheets.length}</span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSheetIdx((i) => Math.min(allSheets.length - 1, i + 1))}
+                      disabled={idx >= allSheets.length - 1}
+                      className="shrink-0 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-bold text-white disabled:opacity-30"
+                    >
+                      ▶
+                    </button>
                   </div>
-                ))}
-              </div>
-            ) : <PrimsSvg prims={sheetPrimitives(plan)} title="Lámina de curaduría" fitSmall />
+                  <div className="relative flex-1 overflow-hidden p-2">
+                    {cur && <PrimsSvg prims={cur.prims} title={`${cur.code} · ${cur.title}`} fitSmall />}
+                  </div>
+                </div>
+              );
+            })() : <PrimsSvg prims={sheetPrimitives(plan)} title="Lámina de curaduría" fitSmall />
           ) : (
             <div className="flex h-full items-center justify-center p-6 text-center">
               <div>
