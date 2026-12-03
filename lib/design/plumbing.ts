@@ -116,24 +116,36 @@ export function buildPlumbingNetwork(plan: FloorPlan, level: number): PlumbingNe
   // Registro de inspección principal (RAS Título J: uno por vivienda)
   addFitting("registro", outlet, DIA.desaguePrincipal, "RAS");
 
-  // Acometida: del lindero sube a una montante y alimenta los aparatos
-  const manifold: [number, number, number] = [inlet[0], inlet[1], z0 + 1.2];
+  // Acometida: del lindero sube al colector troncal a nivel de zócalo (z0 + 0.15 m)
+  const zTrunk = z0 + 0.15;
+  const manifold: [number, number, number] = [inlet[0], inlet[1], zTrunk];
   addPipe("alimentacion", inlet, manifold, DIA.acometida, MAT_PRESION, "RAS");
   addFitting("acometida", inlet, DIA.acometida, "RAS");
   addFitting("collar", manifold, DIA.acometida, "RAS");
 
-  // ── Por cada aparato: ramal de alimentación + desagüe con pendiente ─────
+  // Colector troncal único a lo largo del eje Y (de la acometida al aparato más lejano)
+  const maxY = Math.max(inlet[1], ...pts.map((p) => p.y));
+  const trunkEnd: [number, number, number] = [inlet[0], maxY, zTrunk];
+  if (Math.abs(maxY - inlet[1]) > 0.05) {
+    addPipe("alimentacion", manifold, trunkEnd, DIA.acometida, MAT_PRESION, "RAS");
+  }
+
+  // ── Por cada aparato: ramal ortogonal 90° de alimentación + desagüe con pendiente ─────
   for (const p of pts) {
     const hIn = H_IN[p.kind] ?? 0.75;
     const hOut = H_OUT[p.kind] ?? 0.3;
     const dOut = DESAGUE_DIA[p.kind] ?? DIA.desagueAparato;
 
-    // ALIMENTACIÓN: montante → punto sobre el aparato → baja al aparato
-    const above: [number, number, number] = [p.x, p.y, z0 + hIn + 0.35];
+    // ALIMENTACIÓN ORTOGONAL 90°: Tee en colector troncal → ramal en X → codo 90° → subida vertical al aparato
+    const teeAt: [number, number, number] = [inlet[0], p.y, zTrunk];
+    const foot: [number, number, number] = [p.x, p.y, zTrunk];
     const tap: [number, number, number] = [p.x, p.y, z0 + hIn];
-    addPipe("alimentacion", manifold, above, DIA.alimentacion, MAT_PRESION, "práctica", p.kind);
-    addFitting("tee", above, DIA.alimentacion, "práctica");
-    addPipe("alimentacion", above, tap, DIA.alimentacion, MAT_PRESION, "práctica", p.kind);
+    addFitting("tee", teeAt, DIA.alimentacion, "práctica");
+    if (Math.abs(p.x - inlet[0]) > 0.05) {
+      addPipe("alimentacion", teeAt, foot, DIA.alimentacion, MAT_PRESION, "práctica", p.kind);
+    }
+    addFitting("codo90", foot, DIA.alimentacion, "práctica");
+    addPipe("alimentacion", foot, tap, DIA.alimentacion, MAT_PRESION, "práctica", p.kind);
     addFitting("codo90", tap, DIA.alimentacion, "práctica");
 
     // DESAGÜE: sifón → tubo con pendiente → baja al registro principal
