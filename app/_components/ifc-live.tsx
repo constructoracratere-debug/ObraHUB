@@ -11,6 +11,7 @@ import { planToIfc } from "@/lib/design/ifc";
 import { mat3d, wallMatOf, roofMatOf, furnitureMatOf, type Mat3D } from "@/lib/design/materials3d";
 import { STRUCTURE_LABELS } from "@/lib/design/schema";
 import { MATERIALS, WALL_ASSEMBLIES } from "@/lib/design/materials";
+import { LiveBuildStage } from "./live-build-stage";
 
 /** Categoría de pieza para AISLAR por disciplina (como Revit Isolate):
  *  estructura · arquitectura (muros/vanos/acabados) · mep. */
@@ -1498,10 +1499,14 @@ export function IfcLive({
         </button>
       </div>
       {status !== "ok" && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <p className="rounded-lg bg-[#070d1a]/85 px-3 py-2 text-[11px] text-slate-400">
-            {status === "loading" ? "🔄 regenerando 3D…" : status === "error" ? "⚠️ modelo no disponible (revive con doble clic o regenera el plano)" : "inicializando motor 3D…"}
-          </p>
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#060c18]/75 p-4">
+          {status === "error" ? (
+            <p className="rounded-lg bg-[#070d1a]/95 px-3 py-2 text-[11px] text-amber-300 ring-1 ring-amber-400/30">
+              ⚠️ Modelo no disponible (revive con doble clic o regenera el plano)
+            </p>
+          ) : (
+            <LiveBuildStage mode="ifc" title="Construyendo modelo 3D BIM IFC4 en vivo" />
+          )}
         </div>
       )}
       {/* Selector de VISTAS — icono + NOMBRE visible (chips envueltos en dos

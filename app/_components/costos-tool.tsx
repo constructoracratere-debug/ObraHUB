@@ -6,6 +6,7 @@ import { formatCOP } from "@/lib/prices";
 import { SiteMeasureModal, type MeasuredEntry } from "./site-measure-modal";
 import { RemodelStudioModal } from "./remodel-studio-modal";
 import { PurchaseOrderModal } from "./purchase-order-modal";
+import { LiveBuildStage } from "./live-build-stage";
 import { QuotePdfModal, buildWhatsAppQuoteUrl, loadContractorBrand } from "./quote-pdf-modal";
 
 const TRADE_PRESETS: Array<{ id: string; label: string; sample: string }> = [

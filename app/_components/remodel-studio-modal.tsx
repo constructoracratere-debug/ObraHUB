@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { LiveBuildStage } from "./live-build-stage";
 
 type RemodelResult = {
   diagnostico: string;
@@ -173,7 +174,11 @@ export function RemodelStudioModal({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5">
-          {!result ? (
+          {loading ? (
+            <div className="py-8">
+              <LiveBuildStage mode="budget" title="Analizando recorrido de 20s, norma y generando Render IA…" />
+            </div>
+          ) : !result ? (
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
               {/* Video 20s / Foto actual */}
               <div className="flex flex-col gap-3">
