@@ -16,6 +16,7 @@ export async function POST(req: NextRequest) {
     style?: string;
     specs?: string;
     city?: string;
+    tradeLabel?: string;
   };
   try {
     body = await req.json();
@@ -31,10 +32,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Graba el video de 20s o sube una foto del espacio actual." }, { status: 400 });
   }
 
-  const spaceType = body.spaceType || "Cocina";
+  const spaceType = body.spaceType || "Lo que muestra el video (Auto)";
   const style = body.style || "Moderno Contemporáneo";
-  const specs = body.specs || "Acabados durables, iluminación LED, mesón en cuarzo/granito, muebles en RH melamina.";
+  const specs = (body.specs ?? "").trim();
   const city = body.city || "Bogotá / Cundinamarca";
+  const tradeLabel = (body.tradeLabel ?? "").trim();
 
   try {
     // 1) Análisis técnico + cantidades reales + cronograma + verificación normativa (RETIE / RAS / NTC)
@@ -81,7 +83,7 @@ Reglas:
             content: [
               {
                 type: "text",
-                text: `Espacio: ${spaceType}\nEstilo deseado: ${style}\nEspecificaciones del cliente: ${specs}\nCiudad: ${city}\nSe adjuntan ${frames.length} fotogramas de un recorrido en video de 20 segundos por todo el espacio actual. Analiza TODOS los muros, pisos, cielorraso, mesones, aparatos y puntos visibles para generar el diagnóstico, propuesta, chequeo normativo, cantidades APU iniciales precisas, cronograma y prompt de render.`,
+                text: `Oficio seleccionado: ${tradeLabel || "General / Remodelación"}\nEspacio: ${spaceType}\nEstilo deseado: ${style}\nEspecificaciones adicionales del usuario: ${specs || "(Ninguna — deduce el 100% de lo que realmente se ve en el video)"}\nCiudad: ${city}\nREGLA ESTRICTA: Limítate EXCLUSIVAMENTE a los elementos que realmente aparecen en los ${frames.length} fotogramas del video y al oficio seleccionado (por ejemplo, si el oficio es Carpintería y el video muestra puertas, presupuesta puertas, marcos, chapas, clósets o muebles en madera/RH — JAMÁS inventes mesones de cocina ni desagües si no aparecen en el video).`,
               },
               ...frames.map((url) => ({ type: "image_url" as const, image_url: { url, detail: "low" as const } })),
             ],

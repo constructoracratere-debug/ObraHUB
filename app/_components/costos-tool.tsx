@@ -299,6 +299,7 @@ export function CostosTool({
       )}
       <RemodelStudioModal
         open={remodelOpen}
+        tradeLabel={TRADE_PRESETS.find((t) => t.id === selectedTrade)?.label}
         onClose={() => setRemodelOpen(false)}
         onApplyToBudget={(txt) => setPrompt(txt)}
       />

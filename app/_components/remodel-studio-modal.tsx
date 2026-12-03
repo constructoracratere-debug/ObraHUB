@@ -15,7 +15,7 @@ type RemodelResult = {
   promptParaPresupuesto: string;
 };
 
-const SPACES = ["Cocina", "Baño", "Sala-Comedor", "Alcoba", "Fachada", "Local Comercial", "Oficina"];
+const SPACES = ["Lo que muestra el video (Auto)", "Puertas / Carpintería", "Clóset / Vestier", "Cocina", "Baño", "Sala-Comedor", "Alcoba", "Fachada", "Local Comercial", "Oficina"];
 const STYLES = [
   "Moderno Contemporáneo",
   "Nórdico Madera Cálida",
@@ -31,10 +31,12 @@ export function RemodelStudioModal({
   open,
   onClose,
   onApplyToBudget,
+  tradeLabel,
 }: {
   open: boolean;
   onClose: () => void;
   onApplyToBudget: (promptText: string) => void;
+  tradeLabel?: string;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -44,12 +46,10 @@ export function RemodelStudioModal({
   const [recSec, setRecSec] = useState(0);
   const [frames, setFrames] = useState<string[]>([]);
   const [beforeImg, setBeforeImg] = useState<string | null>(null);
-  const [spaceType, setSpaceType] = useState("Cocina");
+  const [spaceType, setSpaceType] = useState("Lo que muestra el video (Auto)");
   const [style, setStyle] = useState("Moderno Contemporáneo");
   const [city, setCity] = useState("Bogotá / Cundinamarca");
-  const [specs, setSpecs] = useState(
-    "Mesón en cuarzo blanco, muebles en RH melamina roble, iluminación LED bajo alacena, enchape porcelanato 60×60, puntos eléctricos RETIE GFCI y desagüe RAS.",
-  );
+  const [specs, setSpecs] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RemodelResult | null>(null);
@@ -140,7 +140,7 @@ export function RemodelStudioModal({
       const res = await fetch("/api/budgets/remodel-vision", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ frames: payloadFrames, imageBase64: payloadFrames[0], spaceType, style, specs, city }),
+        body: JSON.stringify({ frames: payloadFrames, imageBase64: payloadFrames[0], spaceType, style, specs, city, tradeLabel }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "No se pudo generar la propuesta");
