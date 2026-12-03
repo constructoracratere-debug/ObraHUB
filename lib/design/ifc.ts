@@ -419,6 +419,23 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
         if (Math.abs(edgePos - buildingEdge) > 0.35) continue;
         ops.push({ at: w.x, w: w.width, sill: w.sill, head: fft - 0.25, kind: "window" });
       }
+      // Volumetría real: abrir muros exteriores en terrazas, porches y patios abiertos
+      // (deja columnas a la vista y porche real en vez de encerrar todo en una caja ciega).
+      for (const r of plan.rooms.filter((rm) => rm.level === lvl)) {
+        const isOpen = r.type === "patio" || /terraza|porche|jard[ií]n/i.test(r.name);
+        if (!isOpen) continue;
+        const touches =
+          (side === "sur" && r.y < 0.25) ||
+          (side === "norte" && r.y + r.depth > D - 0.25) ||
+          (side === "oeste" && r.x < 0.25) ||
+          (side === "este" && r.x + r.width > W - 0.25);
+        if (!touches) continue;
+        const span = side === "sur" || side === "norte" ? r.width : r.depth;
+        const center = side === "sur" || side === "norte" ? r.x + r.width / 2 : r.y + r.depth / 2;
+        if (span > 0.8) {
+          ops.push({ at: center, w: Math.max(0.5, span - 0.30), sill: 0, head: fft - 0.25, kind: "window" });
+        }
+      }
       return ops;
     };
 

@@ -665,6 +665,16 @@ export function sanitizeFloorPlan(raw: unknown): FloorPlan {
       }
     : undefined;
 
+  // Recortar franjas muertas vacías del outline cuando el arquitecto deja espacio sin habitaciones
+  let finalW = outlineW;
+  let finalD = outlineD;
+  if (rooms.length > 0) {
+    const maxRX = Math.max(...rooms.map((r) => r.x + r.width));
+    const maxRY = Math.max(...rooms.map((r) => r.y + r.depth));
+    if (finalW > maxRX + 0.5 && maxRX >= 3) finalW = Math.round(maxRX * 100) / 100;
+    if (finalD > maxRY + 0.5 && maxRY >= 3) finalD = Math.round(maxRY * 100) / 100;
+  }
+
   return {
     version: 2,
     skill,
@@ -673,7 +683,7 @@ export function sanitizeFloorPlan(raw: unknown): FloorPlan {
     levels,
     floorToFloor: dim(o.floorToFloor, 2.2, 4, 2.6),
     roofType: o.roofType === "terraza_plana" ? "terraza_plana" : "dos_aguas",
-    outline: { width: outlineW, depth: outlineD },
+    outline: { width: finalW, depth: finalD },
     wallThickness: { exterior: wallExt, interior: wallInt },
     site,
     rooms,
