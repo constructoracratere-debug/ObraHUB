@@ -1303,6 +1303,72 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
           )}
         </div>
 
+        {libraryOpen && (
+          <div className="fixed inset-0 z-[92] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm">
+            <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#080f1e] shadow-2xl">
+              <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
+                <div>
+                  <h3 className="text-sm font-bold text-white">📚 Biblioteca de Tipologías Arquitectónicas ObraHub</h3>
+                  <p className="text-[11px] text-slate-400">Carga una casa tipo verificada (NSR-10 Título E) en 1 clic para Skill 1 o para armar Mini-Urbanizaciones en Skill 2.</p>
+                </div>
+                <button type="button" onClick={() => setLibraryOpen(false)} className="rounded-lg bg-white/10 px-2.5 py-1 text-xs text-slate-300 hover:bg-white/20">✕</button>
+              </div>
+              <div className="flex flex-wrap gap-1.5 border-b border-white/10 bg-[#060b16] px-5 py-2.5">
+                {LIBRARY_CATEGORIES.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setLibCat(c.id)}
+                    className={`rounded-lg px-3 py-1.5 text-[11px] font-semibold transition ${
+                      libCat === c.id
+                        ? "bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/50"
+                        : "bg-white/[0.04] text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex-1 overflow-y-auto p-5">
+                {libCat !== "vivienda_titulo_e" ? (
+                  <div className="rounded-2xl border border-dashed border-white/15 bg-white/[0.02] p-10 text-center">
+                    <p className="text-sm font-semibold text-white">Categoría en hoja de ruta ObraHub</p>
+                    <p className="mx-auto mt-1 max-w-md text-xs text-slate-400">
+                      La arquitectura de la biblioteca ya soporta esta categoría para escalar a edificios en acero (Título F), hospitales, universidades, puentes y aeropuertos.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {ARCHITECTURAL_LIBRARY.filter((t) => t.category === libCat).map((tpl) => (
+                      <div key={tpl.id} className="flex flex-col justify-between rounded-xl border border-white/10 bg-white/[0.03] p-4 transition hover:border-emerald-400/40">
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">{tpl.badge}</span>
+                            <span className="font-mono text-[11px] font-bold text-amber-200">{tpl.areaM2} m²</span>
+                          </div>
+                          <h4 className="mt-2 text-sm font-bold text-white">{tpl.name}</h4>
+                          <p className="mt-1 text-[11px] leading-relaxed text-slate-400">{tpl.subtitle}</p>
+                          <p className="mt-2 text-[10.5px] text-sky-300">🏘️ En Skill 2: hasta {tpl.maxUnits1900} casas (≤ 1,900 m² sin STI)</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            applyPlan(tpl.build());
+                            setLibraryOpen(false);
+                          }}
+                          className="mt-4 w-full rounded-lg bg-emerald-500/20 px-3 py-2 text-xs font-bold text-emerald-100 ring-1 ring-emerald-400/40 transition hover:bg-emerald-500/35"
+                        >
+                          Cargar en el estudio →
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
         {sheetsOpen && plan && (
           <PrintSheets plan={plan} onClose={() => setSheetsOpen(false)} />
         )}
