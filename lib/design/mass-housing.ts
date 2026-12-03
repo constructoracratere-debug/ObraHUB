@@ -52,6 +52,8 @@ export type MiniUrbanizacion = {
   roadAreaM2: number;
   greenAreaM2: number;
   greenPct: number;
+  /** Vías vehiculares internas exactas (x, y, w, d en metros) para 2D, 3D y U-01 */
+  roads?: Array<{ x: number; y: number; w: number; d: number }>;
   /** Portería / acceso vehicular y peatonal en el ingreso sur */
   porteria: { x: number; y: number; w: number; d: number; rotDeg?: number };
   /** Espacio reservado en el parque central para Kiosko en Guadua (Skill 0.0) */
@@ -171,6 +173,7 @@ export function buildMiniUrbanizacion(
   const setback = 4.0; // retiro generoso entre casas para familias (jardín/ventilación)
   let siteW = 0, siteD = 0, roadAreaM2 = 0, greenAreaM2 = 0;
   let clusters: Array<{ cx: number; cy: number; plazaR: number; roadR: number }> | undefined;
+  const roads: Array<{ x: number; y: number; w: number; d: number }> = [];
 
   if (layout === "rotonda_circular") {
     // Agrupaciones de CÍRCULOS PEQUEÑOS vecinales (4–6 casas por plazoleta para privacidad)
@@ -237,6 +240,7 @@ export function buildMiniUrbanizacion(
     }
     siteW = r2(setback + perRow * (uw + setback));
     siteD = r2(parkTop + setback * 2 + ud * 2 + roadW + 6);
+    roads.push({ x: 0, y: r2(parkTop + setback + ud), w: siteW, d: roadW });
     roadAreaM2 = r2(siteW * roadW);
     greenAreaM2 = r2(Math.max(0, siteW * siteD - roadAreaM2 - n * uw * ud) * 0.5);
   } else if (layout === "cluster_plaza") {
@@ -274,6 +278,14 @@ export function buildMiniUrbanizacion(
     }
     siteW = r2(setback * 2 + bCols * blockW + Math.max(0, bCols - 1) * roadW);
     siteD = r2(parkTop + setback * 2 + bRows * blockD + Math.max(0, bRows - 1) * roadW + 6);
+    for (let br = 0; br < bRows; br++) {
+      const by0 = parkTop + setback + br * pitchY;
+      roads.push({ x: 0, y: r2(by0 + ud), w: siteW, d: roadW });
+    }
+    for (let bc = 0; bc < bCols - 1; bc++) {
+      const rx = setback + (bc + 1) * blockW + bc * roadW;
+      roads.push({ x: r2(rx), y: parkTop, w: roadW, d: r2(siteD - parkTop) });
+    }
     roadAreaM2 = r2((Math.max(1, bCols - 1) * siteD + Math.max(1, bRows) * siteW) * roadW * 0.65);
     greenAreaM2 = r2(Math.max(0, siteW * siteD - roadAreaM2 - n * uw * ud) * 0.55);
   } else {
@@ -310,6 +322,14 @@ export function buildMiniUrbanizacion(
     }
     siteW = r2(setback * 2 + bCols * blockW + Math.max(0, bCols - 1) * roadW);
     siteD = r2(parkTop + setback * 2 + bRows * blockD + Math.max(0, bRows - 1) * roadW + 6);
+    for (let br = 0; br < bRows; br++) {
+      const by0 = parkTop + setback + br * pitchY;
+      roads.push({ x: 0, y: r2(by0 + ud), w: siteW, d: roadW });
+    }
+    for (let bc = 0; bc < bCols - 1; bc++) {
+      const rx = setback + (bc + 1) * blockW + bc * roadW;
+      roads.push({ x: r2(rx), y: parkTop, w: roadW, d: r2(siteD - parkTop) });
+    }
     roadAreaM2 = r2((Math.max(1, bCols - 1) * siteD + Math.max(1, bRows) * siteW) * roadW * 0.65);
     greenAreaM2 = r2(Math.max(0, siteW * siteD - roadAreaM2 - n * uw * ud) * 0.55);
   }
@@ -349,6 +369,7 @@ export function buildMiniUrbanizacion(
     porteria,
     kioskoPad,
     clusters,
+    roads: roads.length ? roads : undefined,
     summary,
   };
 }

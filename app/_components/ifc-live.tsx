@@ -927,21 +927,15 @@ export function IfcLive({
         urbanGroup.add(pk);
       }
     } else {
-      const road = new THREE.Mesh(
-        new THREE.PlaneGeometry(siteW + 4, 6.5),
-        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 }),
-      );
-      road.rotation.x = -Math.PI / 2;
-      road.position.set(siteW / 2, -0.01, -siteD / 2);
-      urbanGroup.add(road);
-      if (layout === "cluster_plaza") {
-        const park = new THREE.Mesh(
-          new THREE.PlaneGeometry(14, 12),
-          new THREE.MeshStandardMaterial({ color: 0x22663a, roughness: 0.92 }),
-        );
-        park.rotation.x = -Math.PI / 2;
-        park.position.set(siteW / 2, 0.01, -siteD / 2);
-        urbanGroup.add(park);
+      const roadMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 });
+      const roadList = urbanization.roads?.length
+        ? urbanization.roads
+        : [{ x: 0, y: siteD / 2 - 3.25, w: siteW + 4, d: 6.5 }];
+      for (const rd of roadList) {
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(rd.w, rd.d), roadMat);
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.position.set(rd.x + rd.w / 2, -0.01, -(rd.y + rd.d / 2));
+        urbanGroup.add(mesh);
       }
     }
 
