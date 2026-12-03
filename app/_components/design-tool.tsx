@@ -246,10 +246,23 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
       porteria?: { x?: number; y?: number; rotDeg?: number };
       kiosko?: { cx: number; cy: number };
       units?: Record<string, { x?: number; y?: number; rotDeg?: number }>;
+      hiddenIds?: string[];
     }>>
   >({});
-  const patchUrban = (fn: (cur: { porteria?: { x?: number; y?: number; rotDeg?: number }; kiosko?: { cx: number; cy: number }; units?: Record<string, { x?: number; y?: number; rotDeg?: number }> }) => { porteria?: { x?: number; y?: number; rotDeg?: number }; kiosko?: { cx: number; cy: number }; units?: Record<string, { x?: number; y?: number; rotDeg?: number }> }) => {
-    setUrbanOverridesByLayout((all) => ({ ...all, [urbanLayout]: fn(all[urbanLayout] ?? {}) }));
+  const [urbanHistory, setUrbanHistory] = useState<Array<typeof urbanOverridesByLayout>>([]);
+  const patchUrban = (fn: (cur: { porteria?: { x?: number; y?: number; rotDeg?: number }; kiosko?: { cx: number; cy: number }; units?: Record<string, { x?: number; y?: number; rotDeg?: number }>; hiddenIds?: string[] }) => { porteria?: { x?: number; y?: number; rotDeg?: number }; kiosko?: { cx: number; cy: number }; units?: Record<string, { x?: number; y?: number; rotDeg?: number }>; hiddenIds?: string[] }) => {
+    setUrbanOverridesByLayout((all) => {
+      setUrbanHistory((h) => [...h.slice(-19), all]);
+      return { ...all, [urbanLayout]: fn(all[urbanLayout] ?? {}) };
+    });
+  };
+  const undoUrban = () => {
+    setUrbanHistory((h) => {
+      if (h.length === 0) return h;
+      const prev = h[h.length - 1];
+      setUrbanOverridesByLayout(prev);
+      return h.slice(0, -1);
+    });
   };
 
   // Persistir skill elegido por proyecto
@@ -767,13 +780,18 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
     const base = buildMiniUrbanizacion(plan, urbanLayout, 1900);
     const ov = urbanOverridesByLayout[urbanLayout];
     if (!ov) return base;
+    const hidden = new Set(ov.hiddenIds ?? []);
+    const activeUnits = base.units
+      .filter((u) => !hidden.has(u.id))
+      .map((u) => (ov.units?.[u.id] ? { ...u, ...ov.units[u.id] } : u));
+    const totalBuiltM2 = Math.round(activeUnits.length * base.unitAreaM2 * 100) / 100;
     return {
       ...base,
       porteria: ov.porteria ? { ...base.porteria, ...ov.porteria } : base.porteria,
       kioskoPad: ov.kiosko ? { ...base.kioskoPad, ...ov.kiosko } : base.kioskoPad,
-      units: ov.units
-        ? base.units.map((u) => (ov.units?.[u.id] ? { ...u, ...ov.units[u.id] } : u))
-        : base.units,
+      units: activeUnits,
+      totalBuiltM2,
+      exemptFromSTI: totalBuiltM2 < 2000,
     };
   }, [skill, plan, urbanLayout, urbanOverridesByLayout]);
 
@@ -1112,6 +1130,9 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
                       onMoveKiosko={(cx, cy) => patchUrban((o) => ({ ...o, kiosko: { cx, cy } }))}
                       onMoveUnit={(id, x, y) => patchUrban((o) => ({ ...o, units: { ...(o.units ?? {}), [id]: { ...(o.units?.[id] ?? {}), x, y } } }))}
                       onRotateUnit={(id, curRot) => patchUrban((o) => ({ ...o, units: { ...(o.units ?? {}), [id]: { ...(o.units?.[id] ?? {}), rotDeg: (curRot + 45) % 360 } } }))}
+                      onDeleteUnit={(id) => patchUrban((o) => ({ ...o, hiddenIds: Array.from(new Set([...(o.hiddenIds ?? []), id])) }))}
+                      onRestoreOne={() => patchUrban((o) => ({ ...o, hiddenIds: (o.hiddenIds ?? []).slice(0, -1) }))}
+                      onUndo={urbanHistory.length > 0 ? undoUrban : undefined}
                       onReset={() => setUrbanOverridesByLayout((all) => ({ ...all, [urbanLayout]: {} }))}
                     />
                   ) : (
@@ -1163,6 +1184,9 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
                     onMoveKiosko={(cx, cy) => patchUrban((o) => ({ ...o, kiosko: { cx, cy } }))}
                     onMoveUnit={(id, x, y) => patchUrban((o) => ({ ...o, units: { ...(o.units ?? {}), [id]: { ...(o.units?.[id] ?? {}), x, y } } }))}
                     onRotateUnit={(id, curRot) => patchUrban((o) => ({ ...o, units: { ...(o.units ?? {}), [id]: { ...(o.units?.[id] ?? {}), rotDeg: (curRot + 45) % 360 } } }))}
+                    onDeleteUnit={(id) => patchUrban((o) => ({ ...o, hiddenIds: Array.from(new Set([...(o.hiddenIds ?? []), id])) }))}
+                    onRestoreOne={() => patchUrban((o) => ({ ...o, hiddenIds: (o.hiddenIds ?? []).slice(0, -1) }))}
+                    onUndo={urbanHistory.length > 0 ? undoUrban : undefined}
                     onReset={() => setUrbanOverridesByLayout((all) => ({ ...all, [urbanLayout]: {} }))}
                   />
                 ) : <PlanSvg plan={plan} onlyLevel={levelView} onEdit={applyPlan} />}
@@ -1426,6 +1450,9 @@ function UrbanSiteSvg({
   onMoveKiosko,
   onMoveUnit,
   onRotateUnit,
+  onDeleteUnit,
+  onRestoreOne,
+  onUndo,
   onReset,
 }: {
   urb: MiniUrbanizacion;
@@ -1434,6 +1461,9 @@ function UrbanSiteSvg({
   onMoveKiosko?: (cx: number, cy: number) => void;
   onMoveUnit?: (id: string, x: number, y: number) => void;
   onRotateUnit?: (id: string, curRot: number) => void;
+  onDeleteUnit?: (id: string) => void;
+  onRestoreOne?: () => void;
+  onUndo?: () => void;
   onReset?: () => void;
 }) {
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -1535,6 +1565,7 @@ function UrbanSiteSvg({
               className="cursor-grab active:cursor-grabbing"
               onPointerDown={(e) => { e.stopPropagation(); setDrag({ kind: "unit", id: u.id, w: u.w, d: u.d }); }}
               onDoubleClick={(e) => { e.stopPropagation(); onRotateUnit?.(u.id, u.rotDeg); }}
+              onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onDeleteUnit?.(u.id); }}
             >
               <rect x={-u.w / 2} y={-u.d / 2} width={u.w} height={u.d} rx={0.25} fill="#1d3557" stroke="#f59e0b" strokeWidth={0.28} />
               <line x1={-u.w / 2 + 0.4} y1={-u.d / 2} x2={u.w / 2 - 0.4} y2={-u.d / 2} stroke="#34d399" strokeWidth={0.55} />
@@ -1545,12 +1576,28 @@ function UrbanSiteSvg({
           );
         })}
       </svg>
-      <div className="absolute bottom-2 left-2 right-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#070d1a]/90 px-2.5 py-1.5 text-[10px] text-slate-300 ring-1 ring-white/10">
-        <span className="font-semibold text-emerald-300">{urb.layoutLabel} · ✋ Arrastra Portería, Kiosko o cualquier casa</span>
-        <div className="flex items-center gap-2">
-          <span>Lote {urb.siteW}×{urb.siteD} m · Verde {urb.greenPct}% · Total {urb.totalBuiltM2} m² &lt; 2,000 m² ✓</span>
+      <div className="absolute bottom-2 left-2 right-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#070d1a]/95 px-2.5 py-1.5 text-[10px] text-slate-300 ring-1 ring-white/10">
+        <span className="font-semibold text-emerald-300">
+          🏠 {urb.units.length} casas × {urb.unitAreaM2} m² = <strong className="text-white">{urb.totalBuiltM2} m²</strong> / 2,000 m² {urb.exemptFromSTI ? "(Sin STI ✓)" : "(Requiere STI)"}
+        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {onDeleteUnit && urb.units.length > 1 && (
+            <button type="button" onClick={() => onDeleteUnit(urb.units[urb.units.length - 1].id)} title="Quitar 1 casa (o clic derecho sobre cualquier casa)" className="rounded bg-rose-500/20 px-2 py-0.5 font-semibold text-rose-200 hover:bg-rose-500/30">
+              −1 casa
+            </button>
+          )}
+          {onRestoreOne && (
+            <button type="button" onClick={onRestoreOne} title="Devolver la última casa quitada" className="rounded bg-emerald-500/20 px-2 py-0.5 font-semibold text-emerald-200 hover:bg-emerald-500/30">
+              +1 casa
+            </button>
+          )}
+          {onUndo && (
+            <button type="button" onClick={onUndo} title="Deshacer último cambio en la urbanización" className="rounded bg-sky-500/20 px-2 py-0.5 font-semibold text-sky-200 hover:bg-sky-500/30">
+              ↩ Deshacer
+            </button>
+          )}
           {onReset && (
-            <button type="button" onClick={onReset} className="rounded bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-white/20">
+            <button type="button" onClick={onReset} className="rounded bg-white/10 px-2 py-0.5 font-semibold text-white hover:bg-white/20">
               ↺ Reset
             </button>
           )}
