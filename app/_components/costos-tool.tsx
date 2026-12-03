@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import type { APUBudget, APUItem } from "@/lib/budget";
 import { formatCOP } from "@/lib/prices";
 import { SiteMeasureModal, type MeasuredEntry } from "./site-measure-modal";
+import { RemodelStudioModal } from "./remodel-studio-modal";
 import { QuotePdfModal, buildWhatsAppQuoteUrl, loadContractorBrand } from "./quote-pdf-modal";
 
 const TRADE_PRESETS: Array<{ id: string; label: string; sample: string }> = [
@@ -30,6 +31,7 @@ export function CostosTool({
 }) {
   const [prompt, setPrompt] = useState("");
   const [measureOpen, setMeasureOpen] = useState(false);
+  const [remodelOpen, setRemodelOpen] = useState(false);
   const [quoteOpen, setQuoteOpen] = useState(false);
   const [measures, setMeasures] = useState<MeasuredEntry[]>([]);
   const [budget, setBudget] = useState<APUBudget | null>(null);
@@ -258,6 +260,11 @@ export function CostosTool({
       {quoteOpen && budget && (
         <QuotePdfModal budget={budget} onClose={() => setQuoteOpen(false)} />
       )}
+      <RemodelStudioModal
+        open={remodelOpen}
+        onClose={() => setRemodelOpen(false)}
+        onApplyToBudget={(txt) => setPrompt(txt)}
+      />
       {measureOpen && (
         <SiteMeasureModal
           onClose={() => setMeasureOpen(false)}
@@ -325,17 +332,26 @@ export function CostosTool({
 
       {/* Prompt input */}
       <div className="mb-6">
-        <div className="mb-1.5 flex items-center justify-between gap-2">
+        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
           <label htmlFor="budget-prompt" className="block text-sm font-medium text-slate-300">
             Describe el trabajo a presupuestar
           </label>
-          <button
-            type="button"
-            onClick={() => setMeasureOpen(true)}
-            className="rounded-lg bg-emerald-500/20 px-3 py-1 text-xs font-semibold text-emerald-200 ring-1 ring-emerald-400/40 transition hover:bg-emerald-500/30"
-          >
-            📷 Medir con Cámara / Foto
-          </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setRemodelOpen(true)}
+              className="rounded-lg bg-violet-500/20 px-3 py-1 text-xs font-semibold text-violet-200 ring-1 ring-violet-400/40 transition hover:bg-violet-500/30"
+            >
+              ✨ Remodelación IA (Foto → Render + APU)
+            </button>
+            <button
+              type="button"
+              onClick={() => setMeasureOpen(true)}
+              className="rounded-lg bg-emerald-500/20 px-3 py-1 text-xs font-semibold text-emerald-200 ring-1 ring-emerald-400/40 transition hover:bg-emerald-500/30"
+            >
+              📷 Medir con Video / Foto
+            </button>
+          </div>
         </div>
         <textarea
           id="budget-prompt"
