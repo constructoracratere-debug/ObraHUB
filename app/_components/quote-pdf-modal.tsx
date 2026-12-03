@@ -38,21 +38,27 @@ export function loadContractorBrand(): ContractorBrand {
   return DEFAULT_BRAND;
 }
 
-/** Enlace público donde el cliente aprueba la cotización con su firma. */
-/** Máx. 20 ítems de 60 caracteres: el link viaja dentro del mensaje de WhatsApp
- *  y un enlace muy largo pesa el mensaje y deja de ser clicable en el chat.
- *  El detalle completo va en el PDF. */
-export function buildApprovalUrl(budget: APUBudget, brand: ContractorBrand): string {
-  const payload = {
-    title: budget.titulo,
-    brand: brand.company || "ObraHub",
-    total: budget.resumen.total,
-    items: budget.capitulos
-      .flatMap((c) => c.items.map((i) => ({ desc: (i.descripcion || "").slice(0, 60), qty: i.cantidad, unit: i.unidad, sub: i.subtotal })))
-      .slice(0, 20),
-  };
-  const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
-  return `${window.location.origin}/approve?q=${encodeURIComponent(b64)}`;
+/**
+ * 🔗 Enlace CORTO de aprobación: la cotización se guarda en el servidor y el
+ * enlace solo lleva un código (https://.../approve/k7Qx2mVp9a). El formato
+ * anterior metía la cotización en el enlace y WhatsApp lo cortaba.
+ */
+export async function createApprovalLink(budget: APUBudget, brand: ContractorBrand, number: string): Promise<string> {
+  const res = await fetch("/api/quotes/link", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      number,
+      title: budget.titulo,
+      brand: brand.company || "Tu contratista",
+      phone: brand.phone,
+      total: budget.resumen.total,
+      items: budget.capitulos.flatMap((c) => c.items.map((i) => ({ desc: i.descripcion || "", qty: i.cantidad, unit: i.unidad, sub: i.subtotal }))),
+    }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "No se pudo crear el enlace");
+  return data.url as string;
 }
 
 const fileName = (meta: QuoteMeta) => `Cotizacion-${meta.number}.pdf`;
@@ -73,12 +79,22 @@ export function QuotePdfModal({
   const [brand, setBrand] = useState<ContractorBrand>(DEFAULT_BRAND);
   const [includeApproval, setIncludeApproval] = useState(true);
   const [status, setStatus] = useState<string | null>(null);
+  const [approvalUrl, setApprovalUrl] = useState<string | undefined>(undefined);
+  const [approvalError, setApprovalError] = useState<string | null>(null);
   const [meta] = useState<QuoteMeta>(() => ({
     number: `COT-${new Date().toISOString().slice(2, 10).replace(/-/g, "")}-${Math.floor(100 + Math.random() * 900)}`,
     dateLabel: new Date().toLocaleDateString("es-CO", { year: "numeric", month: "long", day: "numeric" }),
   }));
 
   useEffect(() => { setBrand(loadContractorBrand()); }, []);
+
+  // El enlace se crea una sola vez al abrir (con el número de esta cotización)
+  useEffect(() => {
+    createApprovalLink(budget, loadContractorBrand(), meta.number)
+      .then(setApprovalUrl)
+      .catch((e) => setApprovalError(e instanceof Error ? e.message : "No se pudo crear el enlace de firma"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [budget]);
 
   const updateBrand = (patch: Partial<ContractorBrand>) => {
     setBrand((prev) => {
@@ -88,8 +104,7 @@ export function QuotePdfModal({
     });
   };
 
-  const approvalUrl = useMemo(() => (includeApproval ? buildApprovalUrl(budget, brand) : undefined), [budget, brand, includeApproval]); // eslint-disable-line react-hooks/exhaustive-deps
-  const fullMeta: QuoteMeta = { ...meta, approvalUrl };
+  const fullMeta: QuoteMeta = { ...meta, approvalUrl: includeApproval ? approvalUrl : undefined };
 
   const makeFile = () => {
     const bytes = buildQuotePdf(budget, brand, fullMeta);
@@ -176,6 +191,8 @@ export function QuotePdfModal({
               <input type="checkbox" checked={includeApproval} onChange={(e) => setIncludeApproval(e.target.checked)} className="h-4 w-4 accent-emerald-500" />
               Incluir link para que el cliente apruebe con su firma
             </label>
+            {includeApproval && approvalError && <p className="text-[10.5px] text-rose-300">No se pudo crear el enlace de firma ({approvalError}). El PDF saldrá sin enlace.</p>}
+            {includeApproval && !approvalError && !approvalUrl && <p className="text-[10.5px] text-slate-500">Creando el enlace de firma…</p>}
             {!brand.company.trim() && <p className="text-[10.5px] text-slate-500">Escribe tu nombre o empresa para habilitar el envío.</p>}
           </div>
 
@@ -194,7 +211,7 @@ export function QuotePdfModal({
         <div className="border-t border-white/10 bg-[#080f1e] px-5 py-3">
           <button
             type="button"
-            disabled={!brand.company.trim()}
+            disabled={!brand.company.trim() || (includeApproval && !approvalUrl && !approvalError)}
             onClick={sendWhatsApp}
             className="w-full rounded-xl bg-emerald-500 py-3 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-40"
           >
