@@ -5,7 +5,8 @@
 import assert from "node:assert/strict";
 import { convertUnit, inferItemUnit, normalizeUnit, packSize } from "../lib/units";
 import { sanitizeCounts } from "../lib/blueprint/quantities";
-import { sanitizeApuBudget, type APUBudget } from "../lib/budget";
+import { recalcTotals, sanitizeApuBudget, type APUBudget } from "../lib/budget";
+import { fixLineQuantity, unitCostAlert } from "../lib/budget-guards";
 import type { PriceItem } from "../lib/prices";
 import type { SheetReading } from "../lib/blueprint/reader";
 
@@ -280,8 +281,64 @@ ok("una puerta (und real, 0.25 día por unidad) NO se toca", () => {
   assert.equal(itemApu({ descripcion: "Puerta de madera 0.90x2.10", unidad: "und", cantidad: 6, costoDirecto: 0, manoObra: [{ nombre: "Carpintero", qty: 0.25, unit: "día", unitPrice: 110000, subtotal: 0 }] }).manoObra![0].qty, 0.25);
 });
 ok("material y mano de obra dentro de banda no se alteran ; subtotales recalculados", () => {
-  const it = itemApu({ descripcion: "Enchape 55 m²", unidad: "und", cantidad: 55, costoDirecto: 999, precioUnitarioTotal: 999, subtotal: 999, materiales: [{ nombre: "Porcelanato", qty: 55, unit: "m²", unitPrice: 78000, subtotal: 1 }], manoObra: [{ nombre: "Oficial", qty: 0.08, unit: "día", unitPrice: 95000, subtotal: 1 }] });
-  assert.equal(it.unidad, "m²"); assert.equal(it.costoDirecto, Math.round(55 * 78000 + 0.08 * 95000)); assert.equal(it.subtotal, it.costoDirecto * 55);
+  const it = itemApu({ descripcion: "Enchape 55 m²", unidad: "und", cantidad: 55, costoDirecto: 999, precioUnitarioTotal: 999, subtotal: 999, materiales: [{ name: "Porcelanato", qty: 55, unit: "m²", unitPrice: 78000, subtotal: 1 }], manoObra: [{ name: "Oficial", qty: 0.08, unit: "día", unitPrice: 95000, subtotal: 1 }] });
+  // "55 m² de porcelanato" era el TOTAL del trabajo: se vuelve 1 m² por cada m² de enchape
+  assert.equal(it.unidad, "m²"); assert.equal(it.materiales![0].qty, 1); assert.equal(it.costoDirecto, Math.round(1 * 78000 + 0.08 * 95000)); assert.equal(it.subtotal, it.costoDirecto * 55);
+});
+
+console.log("\nPRESUPUESTO APU · totales mezclados con consumos por unidad (el caso de los 140 millones)");
+const L = (name: string, qty: number, unit: string, unitPrice: number) => ({ name, qty, unit, unitPrice });
+ok("estuco de 50 m² puesto como 50 'm2' por m² → 1 por m²", () => assert.equal(fixLineQuantity("m²", 50, L("Estuco plástico (m2 aprox.)", 50, "m2", 5000)).qty, 1));
+ok("pintura: 2 galones del trabajo → 0,04 gal/m²", () => assert.equal(fixLineQuantity("m²", 50, L("Pintura vinílica interior blanco (galón)", 2, "galón", 48000)).qty, 0.04));
+ok("estuco 10 kg por m² → 0,2 kg/m²", () => assert.equal(fixLineQuantity("m²", 50, L("Estuco plástico (kg)", 10, "kg", 5500)).qty, 0.2));
+ok("brochas, lijas y bandejas son para el trabajo: 1 brocha → 0,02 por m²", () => {
+  assert.equal(fixLineQuantity("m²", 50, L("Brocha 3\"", 1, "unidad", 6500)).qty, 0.02);
+  assert.equal(fixLineQuantity("m²", 50, L("Bandeja para pintura", 1, "unidad", 12000)).qty, 0.02);
+});
+ok("lo que ya viene por unidad no se toca (0,25 bulto de masilla, 3 galones para 50 m² = 0,06)", () => {
+  assert.equal(fixLineQuantity("m²", 50, L("Masilla para pared (bulto 25kg)", 0.25, "bulto", 55000)).qty, 0.25);
+  assert.equal(fixLineQuantity("m²", 50, L("Pintura vinílica (galón)", 3, "galón", 48000)).qty, 0.06);
+});
+ok("lo imposible hasta repartido se recorta al máximo: 40 kg de pintura por m² de 1 sola unidad", () => {
+  const r = fixLineQuantity("m²", 1, L("Pintura vinílica", 40, "kg", 1000));
+  assert.equal(r.qty, 30); assert.match(r.nota ?? "", /recorta/);
+});
+ok("partida en m³: 350 bultos de cemento en 50 m³ → 7 por m³ ; acero 6.000 kg en 20 m³ → 300 kg/m³", () => {
+  assert.equal(fixLineQuantity("m³", 50, L("Cemento gris structural", 350, "bulto", 32500)).qty, 7);
+  assert.equal(fixLineQuantity("m³", 20, L("Acero de refuerzo", 6000, "kg", 4900)).qty, 300);
+});
+ok("partida en unidades (50 puertas) no se reparte ni se recorta", () => {
+  assert.equal(fixLineQuantity("und", 50, L("Pintor profesional", 2, "día", 85000)).qty, 2);
+  assert.equal(fixLineQuantity("und", 50, L("Bisagra de hierro", 3, "par", 8500)).qty, 3);
+});
+const pintura50 = (lineas: Record<string, unknown>) => itemApu({ descripcion: "Pintura de muros interiores en vinílico blanco", unidad: "m²", cantidad: 50, costoDirecto: 0, aiu: { administracion: 13, imprevistos: 3, utilidad: 6 }, ...lineas });
+ok("la corrida real #0 de la IA (estuco 50 m² + pintura 2 gal + 10 kg... como totales) baja a precio de pintura", () => {
+  const it = pintura50({
+    materiales: [L("Estuco plástico (kg)", 10, "kg", 5500), L("Pintura vinílica interior blanco (galón)", 2, "galón", 48000), L("Lija de agua grano 120 (unidad)", 1, "unidad", 1800)],
+    manoObra: [L("Pintor profesional (día)", 0.5, "día", 85000), L("Ayudante de pintor (día)", 0.25, "día", 60000)],
+  });
+  // por m²: 1.100 + 1.920 + 1.800 + 2.831 + 1.998 = 9.649 → x1,22 → x50 = 588.600
+  assert.equal(it.costoDirecto, 9649); assert.equal(it.subtotal, 588600);
+  assert.ok(it.materiales!.slice(0, 2).every((m) => m.nota), "cada renglón corregido explica por qué");
+});
+ok("sin corrección esa misma respuesta daba 10,5 millones en costo directo (210.300 x 50)", () => {
+  const bruto = (10 * 5500 + 2 * 48000 + 1800 + 0.5 * 85000 + 0.25 * 60000) * 50;
+  assert.equal(Math.round(bruto), 10515000);
+});
+ok("aviso cuando el precio por unidad queda muy alto para ese tipo de partida", () => {
+  // partida sin desglose cuyo costo directo por m² quedó disparado (así llegaba antes el caso de los 140 millones)
+  const it = itemApu({ descripcion: "Pintura de muros", unidad: "m²", cantidad: 50, costoDirecto: 2800000, precioUnitarioTotal: 0, subtotal: 0 });
+  assert.ok(it.alerta && /muy alto/.test(it.alerta));
+  // con desglose, la guarda ya recorta: 60 galones por m² → 0,3 y no hace falta avisar
+  const ok2 = itemApu({ descripcion: "Pintura de muros", unidad: "m²", cantidad: 50, costoDirecto: 0, precioUnitarioTotal: 0, subtotal: 0, materiales: [L("Pintura", 60, "galón", 48000)] });
+  assert.equal(ok2.costoDirecto, 14400); assert.equal(ok2.alerta, undefined);
+  assert.equal(unitCostAlert("m²", "Pintura de muros", 9000), null);
+  assert.equal(unitCostAlert("m³", "Concreto 4000 psi", 900000), null);
+});
+ok("los totales del presupuesto usan la misma fórmula que el PDF (IVA sobre directos + AIU)", () => {
+  const b = sanitizeApuBudget(apu({ descripcion: "Pintura de muros", unidad: "m²", cantidad: 50, costoDirecto: 0, aiu: { administracion: 13, imprevistos: 3, utilidad: 6 }, materiales: [L("Pintura", 0.067, "galón", 48000)] }));
+  const r = recalcTotals(b.capitulos);
+  assert.equal(r.total, b.resumen.total); assert.equal(r.valorIVA, Math.round((r.costosDirectos + r.valorAIU) * 0.19));
 });
 
 console.log(`\n${n} pruebas OK\n`);

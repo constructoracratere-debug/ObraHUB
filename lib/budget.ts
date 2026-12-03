@@ -3,6 +3,7 @@ import { getCountry, chargesPrompt } from "@/lib/country-config";
 import type { PriceItem } from "@/lib/prices";
 import { buildPriceContext } from "@/lib/prices";
 import { inferItemUnit } from "@/lib/units";
+import { fixLineQuantity, unitCostAlert } from "@/lib/budget-guards";
 
 /**
  * APU (Análisis de Precios Unitarios) budget generation.
@@ -23,6 +24,8 @@ export type APUItem = {
   precioUnitarioTotal: number;
   subtotal: number;
   escenarios?: APUEscenario[];
+  /** aviso para el usuario: el precio por unidad no se explica, hay que revisarlo */
+  alerta?: string;
 };
 
 export type APUEscenario = {
@@ -40,6 +43,8 @@ export type APULineItem = {
   unitPrice: number;
   subtotal: number;
   source?: string;
+  /** por qué el código cambió esta cantidad */
+  nota?: string;
 };
 
 export type APUBudget = {
@@ -183,6 +188,35 @@ export async function generateBudget(
 }
 
 /**
+ * UNA sola forma de calcular (la usan el generador, la pantalla y el PDF):
+ *  - costo directo de la partida = suma de sus renglones (cantidad x precio)
+ *  - precio unitario = costo directo + AIU
+ *  - subtotal = precio unitario x cantidad
+ *  - IVA = ivaPct % sobre (costos directos + AIU)
+ */
+export function recalcItem(it: APUItem): APUItem {
+  const sum = (lines: APULineItem[] | undefined) => (lines ?? []).reduce((s, ln) => s + Math.round((Number(ln.qty) || 0) * (Number(ln.unitPrice) || 0)), 0);
+  const costoDirecto = sum(it.materiales) + sum(it.manoObra) + sum(it.equipos);
+  const aiuPct = (Number(it.aiu?.administracion) || 0) + (Number(it.aiu?.imprevistos) || 0) + (Number(it.aiu?.utilidad) || 0);
+  const precioUnitarioTotal = Math.round(costoDirecto * (1 + aiuPct / 100));
+  const cantidad = Number(it.cantidad) || 0;
+  return { ...it, costoDirecto, precioUnitarioTotal, subtotal: Math.round(precioUnitarioTotal * cantidad) };
+}
+
+export function recalcTotals(capitulos: APUBudget["capitulos"], ivaPct = 19): APUBudget["resumen"] {
+  let costosDirectos = 0, valorAIU = 0, total = 0;
+  for (const cap of capitulos) for (const it of cap.items) {
+    const cantidad = Number(it.cantidad) || 0;
+    costosDirectos += Math.round(it.costoDirecto * cantidad);
+    valorAIU += Math.round((it.precioUnitarioTotal - it.costoDirecto) * cantidad);
+    total += it.subtotal;
+  }
+  const subtotalConAIU = costosDirectos + valorAIU;
+  const valorIVA = Math.round((subtotalConAIU * (Number(ivaPct) || 0)) / 100);
+  return { costosDirectos, aiuTotal: valorAIU, valorAIU, subtotalConAIU, iva: ivaPct, valorIVA, total: subtotalConAIU + valorIVA };
+}
+
+/**
  * Guardrail determinista APU: corrige automáticamente el error clásico del LLM de
  * cobrar 1 día/jornal completo por cada m² (ej. 170.000/día × 40 m² = 6.8M solo en pintor)
  * y recalcula TODOS los subtotales, AIU e IVA al peso exacto.
@@ -210,16 +244,24 @@ export function sanitizeApuBudget(budget: APUBudget): APUBudget {
         let sum = 0;
         for (const ln of lines) {
           let qty = Number(ln.qty) || 0;
+          const original = qty;
           const unitPrice = Number(ln.unitPrice) || 0;
           if (
             isAreaOrLin &&
             isLaborOrEquip &&
             /d[ií]a|jornal/i.test(ln.unit ?? "") &&
-            qty >= 0.5 &&
-            unitPrice >= 60000
+            qty > 3 / defaultDailyOutput
           ) {
             qty = Number((1 / defaultDailyOutput).toFixed(4));
             ln.qty = qty;
+            ln.nota = `Venía ${original} día(s) por cada ${it.unidad}; se corrige a 1/${defaultDailyOutput} de día (lo que realmente se trabaja en 1 ${it.unidad}).`;
+          }
+          // Totales del trabajo escritos como consumo por unidad: se corrigen por renglón
+          const fixed = fixLineQuantity(it.unidad, Number(it.cantidad) || 0, { name: ln.name, unit: ln.unit, qty });
+          if (fixed.qty !== qty) {
+            qty = fixed.qty;
+            ln.qty = qty;
+            if (fixed.nota) ln.nota = fixed.nota;
           }
           ln.subtotal = Math.round(qty * unitPrice);
           sum += ln.subtotal;
@@ -240,6 +282,8 @@ export function sanitizeApuBudget(budget: APUBudget): APUBudget {
       it.precioUnitarioTotal = Math.round(it.costoDirecto * (1 + aiuPct / 100));
       const itemQty = Number(it.cantidad) || 0;
       it.subtotal = Math.round(it.precioUnitarioTotal * itemQty);
+      const alerta = unitCostAlert(it.unidad, it.descripcion ?? "", it.costoDirecto);
+      if (alerta) it.alerta = alerta; else delete it.alerta;
 
       totalDirectos += Math.round(it.costoDirecto * itemQty);
       totalAIUVal += Math.round((it.precioUnitarioTotal - it.costoDirecto) * itemQty);

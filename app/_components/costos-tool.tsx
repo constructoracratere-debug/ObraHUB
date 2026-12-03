@@ -1,7 +1,9 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import type { APUBudget, APUItem } from "@/lib/budget";
+import type { APUBudget, APUItem, APULineItem } from "@/lib/budget";
+import { recalcItem, recalcTotals } from "@/lib/budget";
+import { unitCostAlert } from "@/lib/budget-guards";
 import { formatCOP } from "@/lib/prices";
 import { SiteMeasureModal, type MeasuredEntry } from "./site-measure-modal";
 import { RemodelStudioModal } from "./remodel-studio-modal";
@@ -245,52 +247,41 @@ export function CostosTool({
     }
   }
 
-  function updateItemValues(ci: number, ii: number, patch: { cantidad?: number; costoDirecto?: number }) {
-    setBudget((prev) => {
-      if (!prev) return prev;
-      const capitulos = prev.capitulos.map((cap, cIdx) => {
-        if (cIdx !== ci) return cap;
-        const items = cap.items.map((it, iIdx) => {
-          if (iIdx !== ii) return it;
-          const cantidad = patch.cantidad !== undefined ? Math.max(0, patch.cantidad) : it.cantidad;
-          const costoDirecto = patch.costoDirecto !== undefined ? Math.max(0, patch.costoDirecto) : it.costoDirecto;
-          const aiuPct = (it.aiu.administracion + it.aiu.imprevistos + it.aiu.utilidad) / 100;
-          const utilPct = it.aiu.utilidad / 100;
-          const valorAIU = Math.round(costoDirecto * aiuPct);
-          const valorIVA = Math.round(costoDirecto * utilPct * 0.19);
-          const precioUnitarioTotal = costoDirecto + valorAIU + valorIVA;
-          const subtotal = Math.round(precioUnitarioTotal * cantidad);
-          return { ...it, cantidad, costoDirecto, precioUnitarioTotal, subtotal };
-        });
-        return { ...cap, items };
-      });
-      let costosDirectos = 0, valorAIU = 0, valorIVA = 0, total = 0;
-      for (const c of capitulos) {
-        for (const it of c.items) {
-          const aiuPct = (it.aiu.administracion + it.aiu.imprevistos + it.aiu.utilidad) / 100;
-          const utilPct = it.aiu.utilidad / 100;
-          costosDirectos += Math.round(it.costoDirecto * it.cantidad);
-          valorAIU += Math.round(it.costoDirecto * aiuPct * it.cantidad);
-          valorIVA += Math.round(it.costoDirecto * utilPct * 0.19 * it.cantidad);
-          total += it.subtotal;
+/** Todo sale de los renglones: una sola fórmula (lib/budget.ts) para pantalla, PDF y Excel. */
+function updateItemValues(ci: number, ii: number, patch: ItemPatch) {
+  setBudget((prev) => {
+    if (!prev) return prev;
+    const capitulos = prev.capitulos.map((cap, cIdx) => {
+      if (cIdx !== ci) return cap;
+      const items = cap.items.map((it, iIdx) => {
+        if (iIdx !== ii) return it;
+        let next: APUItem = it;
+        if (patch.line) {
+          const lines = [...(it[patch.line.kind] ?? [])];
+          lines[patch.line.index] = { ...lines[patch.line.index], ...patch.line.line };
+          next = { ...next, [patch.line.kind]: lines };
         }
-      }
-      return {
-        ...prev,
-        capitulos,
-        resumen: {
-          ...prev.resumen,
-          costosDirectos,
-          valorAIU,
-          aiuTotal: valorAIU,
-          subtotalConAIU: costosDirectos + valorAIU,
-          valorIVA,
-          iva: valorIVA,
-          total,
-        },
-      };
+        if (patch.removeLine) next = { ...next, [patch.removeLine.kind]: (it[patch.removeLine.kind] ?? []).filter((_, k) => k !== patch.removeLine!.index) };
+        if (patch.addLine) next = { ...next, [patch.addLine.kind]: [...(it[patch.addLine.kind] ?? []), { name: "", unit: patch.addLine.kind === "manoObra" ? "día" : "und", qty: 1, unitPrice: 0, subtotal: 0 }] };
+        if (patch.aiu) next = { ...next, aiu: { ...next.aiu, ...patch.aiu } };
+        if (patch.cantidad !== undefined) next = { ...next, cantidad: Math.max(0, patch.cantidad) };
+        const tieneLineas = (next.materiales?.length ?? 0) + (next.manoObra?.length ?? 0) + (next.equipos?.length ?? 0) > 0;
+        next = recalcItem(next);
+        if (!tieneLineas && patch.costoDirecto !== undefined) {
+          // partida sin desglose: el usuario pone el costo directo unitario a mano
+          const costoDirecto = Math.max(0, patch.costoDirecto);
+          const aiuPct = (next.aiu.administracion + next.aiu.imprevistos + next.aiu.utilidad) / 100;
+          next = { ...next, costoDirecto, precioUnitarioTotal: Math.round(costoDirecto * (1 + aiuPct)), subtotal: Math.round(costoDirecto * (1 + aiuPct) * next.cantidad) };
+        }
+        const alerta = unitCostAlert(next.unidad, next.descripcion ?? "", next.costoDirecto);
+        if (alerta) next.alerta = alerta; else delete next.alerta;
+        return next;
+      });
+      return { ...cap, items };
     });
-  }
+    return { ...prev, capitulos, resumen: recalcTotals(capitulos) };
+  });
+}
 
   function toggleItem(key: string) {
     setExpandedItems((prev) => {
@@ -583,7 +574,7 @@ export function CostosTool({
               <p className="mt-1 text-sm font-bold text-slate-200">{formatCOP(budget.resumen.costosDirectos)}</p>
             </div>
             <div>
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">AIU ({budget.resumen.aiuTotal}%)</p>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">AIU</p>
               <p className="mt-1 text-sm font-bold text-amber-400">{formatCOP(budget.resumen.valorAIU)}</p>
             </div>
             <div>
@@ -684,6 +675,57 @@ export function CostosTool({
   );
 }
 
+/** Campo que se puede editar sin que se borre lo que se está escribiendo. */
+function EditableCell({
+  value,
+  onCommit,
+  className,
+  placeholder,
+  title,
+}: {
+  value: string | number;
+  onCommit: (v: string) => void;
+  className?: string;
+  placeholder?: string;
+  title?: string;
+}) {
+  const [txt, setTxt] = useState(String(value ?? ""));
+  const [focus, setFocus] = useState(false);
+  useEffect(() => { if (!focus) setTxt(String(value ?? "")); }, [value, focus]); // eslint-disable-line react-hooks/exhaustive-deps
+  const commit = (v: string) => { if (v !== String(value ?? "")) onCommit(v); };
+  return (
+    <input
+      value={txt}
+      title={title}
+      placeholder={placeholder}
+      onFocus={() => setFocus(true)}
+      onBlur={() => { setFocus(false); commit(txt); }}
+      onChange={(e) => {
+        const v = e.target.value;
+        setTxt(v);
+        // los números se aplican en vivo cuando ya son completos ("12." o "-" aún no)
+        if (/^-?\d+(,\d+|\.\d+)?$/.test(v.trim())) commit(v);
+      }}
+      onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+      className={`rounded border border-white/10 bg-[#050b14] px-1.5 py-1 text-xs text-white outline-none transition focus:border-sky-400/60 focus:bg-[#0a1424] ${className ?? ""}`}
+    />
+  );
+}
+
+const toNum = (v: string) => Math.max(0, Number(String(v).replace(",", ".")) || 0);
+
+type LineKind = "materiales" | "manoObra" | "equipos";
+
+type ItemPatch = {
+  cantidad?: number;
+  /** solo para partidas sin renglones */
+  costoDirecto?: number;
+  aiu?: Partial<APUItem["aiu"]>;
+  line?: { kind: LineKind; index: number; line: APULineItem };
+  removeLine?: { kind: LineKind; index: number };
+  addLine?: { kind: LineKind };
+};
+
 function APUItemRow({
   item,
   expanded,
@@ -693,9 +735,24 @@ function APUItemRow({
   item: APUItem;
   expanded: boolean;
   onToggle: () => void;
-  onUpdate?: (patch: { cantidad?: number; costoDirecto?: number }) => void;
+  onUpdate?: (patch: ItemPatch) => void;
 }) {
-  const aiuPct = item.aiu.administracion + item.aiu.imprevistos + item.aiu.utilidad;
+  const tieneLineas = (item.materiales?.length ?? 0) + (item.manoObra?.length ?? 0) + (item.equipos?.length ?? 0) > 0;
+  const setLine = (kind: LineKind, index: number, line: APULineItem) => onUpdate?.({ line: { kind, index, line } });
+  const aiu = item.aiu ?? { administracion: 0, imprevistos: 0, utilidad: 0 };
+  const aiuLabel = "flex items-center gap-1 text-slate-400";
+  const aiuInput = "w-14 rounded border border-white/15 bg-[#050b14] px-1.5 py-1 text-right font-mono text-xs text-white outline-none focus:border-sky-400/60";
+  const cat = (kind: LineKind, label: string, color: "blue" | "emerald" | "amber") => (
+    <APUCategory
+      label={label}
+      lines={item[kind] ?? []}
+      color={color}
+      unitHint={item.unidad}
+      onChange={(i, line) => setLine(kind, i, line)}
+      onRemove={(i) => onUpdate?.({ removeLine: { kind, index: i } })}
+      onAdd={() => onUpdate?.({ addLine: { kind } })}
+    />
+  );
   return (
     <div>
       {/* Item header (clickable) */}
@@ -720,48 +777,63 @@ function APUItemRow({
           <p className="truncate text-sm font-medium text-slate-200">{item.descripcion}</p>
           <p className="text-xs text-slate-600">
             {item.cantidad} {item.unidad} · {formatCOP(item.precioUnitarioTotal)}/{item.unidad}
+            {tieneLineas && <span className="ml-2 text-slate-500">· toca ▸ para quitar o cambiar renglones</span>}
           </p>
+          {item.alerta && <p className="mt-0.5 text-[11px] font-medium text-amber-300">⚠ {item.alerta}</p>}
         </div>
         <p className="shrink-0 text-sm font-bold text-slate-200">{formatCOP(item.subtotal)}</p>
       </button>
 
-      {/* APU breakdown + edición directa en vivo */}
+      {/* APU breakdown: cada renglón se edita, se quita o se agrega */}
       {expanded && (
         <div className="border-t border-white/[0.04] bg-[#050b14]/40 px-4 py-4">
           {onUpdate && (
-            <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.05] px-3 py-2 text-xs">
+            <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.05] px-3 py-2 text-xs">
               <span className="font-semibold text-emerald-300">✏️ Ajuste rápido:</span>
               <label className="flex items-center gap-1.5 text-slate-300">
                 <span>Cantidad ({item.unidad}):</span>
-                <input
-                  type="number" step="0.1" min="0" value={item.cantidad}
-                  onChange={(e) => onUpdate({ cantidad: Number(e.target.value) || 0 })}
-                  className="w-20 rounded border border-white/15 bg-[#050b14] px-2 py-1 text-right font-mono text-xs text-white"
+                <EditableCell
+                  value={item.cantidad}
+                  onCommit={(v) => onUpdate({ cantidad: toNum(v) })}
+                  className="w-20 text-right font-mono"
                 />
               </label>
-              <label className="flex items-center gap-1.5 text-slate-300">
-                <span>Costo directo unit. (COP):</span>
-                <input
-                  type="number" step="1000" min="0" value={item.costoDirecto}
-                  onChange={(e) => onUpdate({ costoDirecto: Number(e.target.value) || 0 })}
-                  className="w-28 rounded border border-white/15 bg-[#050b14] px-2 py-1 text-right font-mono text-xs text-white"
-                />
-              </label>
+              {!tieneLineas && (
+                <label className="flex items-center gap-1.5 text-slate-300">
+                  <span>Costo directo unit. (COP):</span>
+                  <EditableCell
+                    value={item.costoDirecto}
+                    onCommit={(v) => onUpdate({ costoDirecto: toNum(v) })}
+                    className="w-28 text-right font-mono"
+                  />
+                </label>
+              )}
+              <span className="text-slate-400">
+                AIU %:{" "}
+                <span className={aiuLabel}>
+                  Adm.
+                  <input type="number" min={0} max={100} value={aiu.administracion} onChange={(e) => onUpdate({ aiu: { administracion: Math.max(0, Number(e.target.value) || 0) } })} className={aiuInput} />
+                  Impr.
+                  <input type="number" min={0} max={100} value={aiu.imprevistos} onChange={(e) => onUpdate({ aiu: { imprevistos: Math.max(0, Number(e.target.value) || 0) } })} className={aiuInput} />
+                  Util.
+                  <input type="number" min={0} max={100} value={aiu.utilidad} onChange={(e) => onUpdate({ aiu: { utilidad: Math.max(0, Number(e.target.value) || 0) } })} className={aiuInput} />
+                </span>
+              </span>
               <span className="ml-auto font-mono text-emerald-300">Subtotal: {formatCOP(item.subtotal)}</span>
             </div>
           )}
           <div className="grid gap-4 sm:grid-cols-3">
-            <APUCategory label="Materiales" lines={item.materiales} color="blue" />
-            <APUCategory label="Mano de Obra" lines={item.manoObra} color="emerald" />
-            <APUCategory label="Equipos" lines={item.equipos} color="amber" />
+            {cat("materiales", "Materiales", "blue")}
+            {cat("manoObra", "Mano de Obra", "emerald")}
+            {cat("equipos", "Equipos", "amber")}
           </div>
 
           {/* AIU breakdown */}
           <div className="mt-4 flex flex-wrap gap-x-6 gap-y-1 border-t border-white/[0.04] pt-3 text-xs text-slate-500">
             <span>Costo Directo: <strong className="text-slate-300">{formatCOP(item.costoDirecto)}</strong>{item.unidad ? <span className="text-slate-500"> / {item.unidad}</span> : null}</span>
-            <span>Adm. ({item.aiu.administracion}%): <strong className="text-slate-300">{formatCOP(item.costoDirecto * item.aiu.administracion / 100)}</strong></span>
-            <span>Impr. ({item.aiu.imprevistos}%): <strong className="text-slate-300">{formatCOP(item.costoDirecto * item.aiu.imprevistos / 100)}</strong></span>
-            <span>Util. ({item.aiu.utilidad}%): <strong className="text-slate-300">{formatCOP(item.costoDirecto * item.aiu.utilidad / 100)}</strong></span>
+            <span>Adm. ({aiu.administracion}%): <strong className="text-slate-300">{formatCOP(item.costoDirecto * aiu.administracion / 100)}</strong></span>
+            <span>Impr. ({aiu.imprevistos}%): <strong className="text-slate-300">{formatCOP(item.costoDirecto * aiu.imprevistos / 100)}</strong></span>
+            <span>Util. ({aiu.utilidad}%): <strong className="text-slate-300">{formatCOP(item.costoDirecto * aiu.utilidad / 100)}</strong></span>
           </div>
 
           {/* Scenarios comparison */}
@@ -821,45 +893,78 @@ function APUCategory({
   label,
   lines,
   color,
+  unitHint,
+  onChange,
+  onRemove,
+  onAdd,
 }: {
   label: string;
-  lines: Array<{ name: string; unit: string; qty: number; unitPrice: number; subtotal: number; source?: string }>;
+  lines: APULineItem[];
   color: "blue" | "emerald" | "amber";
+  unitHint: string;
+  onChange: (index: number, line: APULineItem) => void;
+  onRemove: (index: number) => void;
+  onAdd: () => void;
 }) {
   const colorMap = {
     blue: "text-blue-400",
     emerald: "text-emerald-400",
     amber: "text-amber-400",
   };
-  if (lines.length === 0) return null;
+  const edit = (i: number, patch: Partial<APULineItem>) => onChange(i, { ...lines[i], ...patch });
   return (
     <div>
-      <p className={`mb-2 text-[10px] font-semibold uppercase tracking-wider ${colorMap[color]}`}>
-        {label}
+      <p className={`mb-2 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider ${colorMap[color]}`}>
+        <span>{label}</span>
+        <button
+          type="button"
+          onClick={onAdd}
+          title="Agregar un renglón"
+          className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] font-bold text-slate-300 hover:bg-white/15 hover:text-white"
+        >
+          + Agregar
+        </button>
       </p>
-      <ul className="space-y-1.5">
+      {lines.length === 0 && <p className="text-[10px] text-slate-600">Sin renglones.</p>}
+      <div className="space-y-2">
         {lines.map((line, i) => (
-          <li key={i} className="text-xs">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="min-w-0 flex-1 truncate text-slate-400">{line.name}</span>
-              <span className="shrink-0 text-slate-300">{formatCOP(line.subtotal)}</span>
+          <div key={i} className="rounded-lg border border-white/[0.05] bg-white/[0.015] p-1.5">
+            <div className="flex items-center gap-1">
+              <EditableCell
+                value={line.name}
+                placeholder="Nombre del renglón"
+                onCommit={(v) => edit(i, { name: v })}
+                className="min-w-0 flex-1"
+              />
+              <button
+                type="button"
+                onClick={() => onRemove(i)}
+                title="Quitar este renglón"
+                className="shrink-0 rounded p-1 text-[11px] text-slate-500 hover:bg-rose-500/15 hover:text-rose-300"
+              >
+                🗑
+              </button>
             </div>
-            <div className="flex items-center gap-2">
-              <p className="text-[10px] text-slate-600">
-                {line.qty} {line.unit} × {formatCOP(line.unitPrice)}
-              </p>
+            <div className="mt-1 flex items-center gap-1 text-slate-500">
+              <EditableCell value={line.qty} onCommit={(v) => edit(i, { qty: toNum(v) })} className="w-16 text-right font-mono" title="Cantidad por unidad de partida" />
+              <EditableCell value={line.unit} placeholder="und" onCommit={(v) => edit(i, { unit: v || "und" })} className="w-14 text-center" title="Unidad" />
+              <span>×</span>
+              <EditableCell value={line.unitPrice} onCommit={(v) => edit(i, { unitPrice: toNum(v) })} className="w-24 text-right font-mono" title="Precio unitario COP" />
+              <span className="ml-auto shrink-0 font-mono text-xs text-slate-300">{formatCOP((Number(line.qty) || 0) * (Number(line.unitPrice) || 0))}</span>
             </div>
-            {line.source && (
-              <p className="mt-0.5 flex items-center gap-1 text-[9px] text-blue-500/70">
+            {line.nota && <p className="mt-1 text-[9.5px] leading-snug text-amber-300/90">⚠ {line.nota}</p>}
+            {line.source && !line.nota && (
+              <p className="mt-1 flex items-center gap-1 text-[9px] text-blue-500/70">
                 <svg className="h-2.5 w-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
                 <span className="truncate">{line.source}</span>
               </p>
             )}
-          </li>
+          </div>
         ))}
-      </ul>
+      </div>
+      <p className="mt-1 text-[9.5px] text-slate-600">Cantidad = lo que se usa por cada {unitHint}</p>
     </div>
   );
 }
