@@ -1801,8 +1801,8 @@ export function AppShell({ profile }: { profile: { full_name?: string | null; pr
           {(sidebarCollapsed) ? (
             <button
               type="button"
-              aria-label="Expandir menú"
-              title="Expandir menú"
+              aria-label="ObraHub — abrir barra lateral"
+              title="ObraHub — abrir barra lateral"
               onClick={() => setSidebarCollapsed(false)}
               className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-blue-700 text-xs font-bold text-white shadow-lg shadow-blue-900/50 transition hover:scale-105 hover:from-blue-400 hover:to-blue-600"
             >

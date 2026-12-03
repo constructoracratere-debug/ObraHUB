@@ -36,7 +36,20 @@ export async function GET(request: NextRequest) {
 
     const { data, error } = await query;
     if (error) throw error;
-    return NextResponse.json({ items: data ?? [] });
+    const decodeHtml = (str: string | null | undefined) =>
+      (str ?? "")
+        .replace(/&#(\d+);/g, (_m, n) => String.fromCharCode(Number(n)))
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;|&#039;/g, "'")
+        .replace(/&amp;/g, "&")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&nbsp;/g, " ");
+    const OFF_TOPIC = /asesinad|crimen|desapareci|homicidi|sicari|capturad|secuestr|feminicid|narcotr[aá]f|far[aá]ndula|f[uú]tbol|selecci[oó]n colombia/i;
+    const items = (data ?? [])
+      .map((it) => ({ ...it, title: decodeHtml(it.title), summary: decodeHtml(it.summary) }))
+      .filter((it) => !OFF_TOPIC.test(`${it.title} ${it.summary}`));
+    return NextResponse.json({ items });
   } catch (e) {
     console.error("GET news:", e);
     return NextResponse.json({ error: "Failed to load news" }, { status: 500 });
