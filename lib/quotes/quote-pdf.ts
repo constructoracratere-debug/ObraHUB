@@ -75,7 +75,7 @@ function wrap(s: string, maxW: number, size: number, bold = false): string[] {
   });
 }
 
-class QuoteDoc {
+export class QuoteDoc {
   pages: string[][] = [[]];
   private cur(): string[] { return this.pages[this.pages.length - 1]; }
   private add(s: string) { this.cur().push(s); }
@@ -254,6 +254,12 @@ export function buildQuotePdf(budget: APUBudget, brand: QuoteBrand, meta: QuoteM
 
   const first = render(1);
   const bytes = assemble(first.length > 1 ? render(first.length) : first);
+  return Uint8Array.from(bytes, (c) => c.charCodeAt(0) & 0xff);
+}
+
+/** PDF Carta multipágina a partir de páginas de operaciones ya dibujadas (lo usan otros documentos: órdenes de compra). */
+export function assembleLetter(pages: string[][]): Uint8Array {
+  const bytes = assemble(pages);
   return Uint8Array.from(bytes, (c) => c.charCodeAt(0) & 0xff);
 }
 

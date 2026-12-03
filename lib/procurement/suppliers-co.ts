@@ -164,8 +164,12 @@ export function matchSupplierForItem(descripcion: string, capitulo = ""): Colomb
   if (/porcelanato|cer[aá]mica|enchape|sanitario|inodoro|lavamanos|ducha|grifer|pegacor|baldosa/.test(txt)) {
     return COLOMBIAN_SUPPLIERS[3]; // Corona
   }
-  if (/pintura|vinilo|estuco|koraza|impermeabiliz|sika|sellador|acabado\s*muro/.test(txt)) {
+  if (/pintura|vinilo|estuco|koraza|impermeabiliz|sika|sellador|acabado\s*muro|masilla|yeso|boquilla|lechada/.test(txt)) {
     return COLOMBIAN_SUPPLIERS[4]; // Pintuco
+  }
+  // material eléctrico que también es PVC (conduit, cajas): va con el eléctrico, no con la tubería
+  if (/conduit|retie|awg|breaker|tablero|luminaria|tomacorriente|interruptor|polo\s*a\s*tierra|caja de (conexi|paso)/.test(txt)) {
+    return COLOMBIAN_SUPPLIERS[6]; // Centelsa / Schneider
   }
   if (/pvc|tuber[ií]a|desag[uü]e|hidr[aá]ulic|hidrosanit|sif[oó]n|acople|bajante|canaleta|lavaplatos|lavadero/.test(txt)) {
     return COLOMBIAN_SUPPLIERS[5]; // Pavco Wavin
@@ -177,4 +181,15 @@ export function matchSupplierForItem(descripcion: string, capitulo = ""): Colomb
     return COLOMBIAN_SUPPLIERS[7]; // Madecentro
   }
   return COLOMBIAN_SUPPLIERS[8]; // Constructor / Homecenter
+}
+
+/**
+ * Proveedor de un MATERIAL concreto. Manda el nombre del producto (el cemento de un muro
+ * lo vende la cementera, no la ladrillera); si el producto no identifica un proveedor,
+ * se usa la partida a la que pertenece.
+ */
+export function matchSupplierForMaterial(materialName: string, itemDescripcion = "", capitulo = ""): ColombianSupplier {
+  const generic = COLOMBIAN_SUPPLIERS[COLOMBIAN_SUPPLIERS.length - 1];
+  const byMaterial = matchSupplierForItem(materialName, "");
+  return byMaterial.id === generic.id ? matchSupplierForItem(itemDescripcion, capitulo) : byMaterial;
 }
