@@ -208,11 +208,16 @@ export function GanttChart({ tasks, onTaskChange, selectedTaskId, onTaskSelect }
     return { timelineStart: start, totalDays: Math.max(diffDays(start, end) + 1, 14) };
   }, [tasks]);
 
+  // Auto-ajustar a vista "Mes" cuando el cronograma supera 90 días para que TODAS las barras se lean de un vistazo
+  useEffect(() => {
+    if (totalDays > 90 && viewMode === "week") setViewMode("month");
+  }, [totalDays]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // ---- Column widths based on view mode + zoom ----
   const dayWidth = useMemo(() => {
-    const base = viewMode === "day" ? 38 : viewMode === "week" ? 22 : 8;
-    return Math.round(base * zoom);
-  }, [viewMode, zoom]);
+    const base = viewMode === "day" ? 38 : viewMode === "week" ? 22 : totalDays > 400 ? 3 : 8;
+    return Math.max(2, Math.round(base * zoom));
+  }, [viewMode, zoom, totalDays]);
 
   const timelineWidth = totalDays * dayWidth;
 
@@ -263,25 +268,27 @@ export function GanttChart({ tasks, onTaskChange, selectedTaskId, onTaskSelect }
     if (viewMode === "day") return [];
     const months: { label: string; startIndex: number; width: number }[] = [];
     let currentMonth = -1;
+    let currentYear = -1;
     let monthStart = 0;
     for (let i = 0; i <= totalDays; i++) {
       const d = addDays(timelineStart, i);
-      if (d.getMonth() !== currentMonth) {
+      if (d.getMonth() !== currentMonth || d.getFullYear() !== currentYear) {
         if (currentMonth !== -1) {
           months.push({
-            label: `${MONTHS_SHORT_ES[currentMonth]} ${d.getFullYear()}`,
+            label: `${MONTHS_SHORT_ES[currentMonth]} ${currentYear}`,
             startIndex: monthStart,
             width: i - monthStart,
           });
         }
         currentMonth = d.getMonth();
+        currentYear = d.getFullYear();
         monthStart = i;
       }
     }
     // Close last month
     if (currentMonth !== -1) {
       months.push({
-        label: `${MONTHS_SHORT_ES[currentMonth]} ${addDays(timelineStart, totalDays - 1).getFullYear()}`,
+        label: `${MONTHS_SHORT_ES[currentMonth]} ${currentYear}`,
         startIndex: monthStart,
         width: totalDays - monthStart,
       });

@@ -221,6 +221,7 @@ export function buildMiniUrbanizacion(
     roadAreaM2 = r2(clusters.length * Math.PI * (innerR * innerR - Math.max(3.5, innerR - 5.2) ** 2) + siteD * 6.0);
     greenAreaM2 = r2(Math.max(0, siteW * siteD - roadAreaM2 - n * uw * ud) * 0.55);
   } else if (layout === "calle_central") {
+    const parkTop = 18; // franja norte reservada para Parque Social (Kiosko + Parque Infantil)
     const perRow = Math.ceil(n / 2);
     for (let i = 0; i < n; i++) {
       const row = i < perRow ? 0 : 1;
@@ -228,25 +229,26 @@ export function buildMiniUrbanizacion(
       units.push({
         id: `C-${String(i + 1).padStart(2, "0")}`,
         x: r2(setback + col * (uw + setback)),
-        y: r2(row === 0 ? setback : setback + ud + roadW),
+        y: r2(parkTop + (row === 0 ? setback : setback + ud + roadW)),
         w: uw,
         d: ud,
-        rotDeg: row === 0 ? 0 : 180,
+        rotDeg: row === 0 ? 180 : 0, // frente mirando directo hacia la calle central
       });
     }
     siteW = r2(setback + perRow * (uw + setback));
-    siteD = r2(setback * 2 + ud * 2 + roadW);
+    siteD = r2(parkTop + setback * 2 + ud * 2 + roadW + 6);
     roadAreaM2 = r2(siteW * roadW);
     greenAreaM2 = r2(Math.max(0, siteW * siteD - roadAreaM2 - n * uw * ud) * 0.5);
   } else if (layout === "cluster_plaza") {
-    // MINI-CIUDAD EN CUADRÍCULA: manzanas privadas de 4 a 6 casas (2×2 o 3×2)
-    // separadas por calles arboladas de 6.5 m — cero sensación de granja lineal.
+    // MINI-CIUDAD EN CUADRÍCULA: manzanas privadas de 4 a 6 casas (3×2) con
+    // calle vehicular de 6.5 m entre TODAS las filas + Parque Social Norte limpio.
+    const parkTop = 18;
     const perBlock = n <= 6 ? n : 6;
     const nBlocks = Math.max(1, Math.ceil(n / perBlock));
     const bCols = Math.max(1, Math.ceil(Math.sqrt(nBlocks)));
     const bRows = Math.ceil(nBlocks / bCols);
     const blockW = 3 * uw + 2 * setback;
-    const blockD = 2 * ud + 5.0; // patio/jardín privado entre las 2 filas de la manzana
+    const blockD = 2 * ud + roadW; // calle interna de 6.5 m entre las 2 filas: 100% acceso vehicular
     const pitchX = blockW + roadW;
     const pitchY = blockD + roadW;
     let placed = 0;
@@ -254,7 +256,7 @@ export function buildMiniUrbanizacion(
       const bc = bi % bCols;
       const br = Math.floor(bi / bCols);
       const bx0 = setback + bc * pitchX;
-      const by0 = setback + br * pitchY;
+      const by0 = parkTop + setback + br * pitchY;
       const countHere = Math.min(perBlock, n - placed);
       for (let i = 0; i < countHere; i++) {
         const r = i < 3 ? 0 : 1;
@@ -262,26 +264,27 @@ export function buildMiniUrbanizacion(
         units.push({
           id: `C-${String(placed + 1).padStart(2, "0")}`,
           x: r2(bx0 + c * (uw + setback)),
-          y: r2(by0 + (r === 0 ? 0 : ud + 5.0)),
+          y: r2(by0 + (r === 0 ? 0 : ud + roadW)),
           w: uw,
           d: ud,
-          rotDeg: r === 0 ? 0 : 180,
+          rotDeg: r === 0 ? 180 : 0, // ambas filas miran de frente a su calle vehicular
         });
         placed++;
       }
     }
     siteW = r2(setback * 2 + bCols * blockW + Math.max(0, bCols - 1) * roadW);
-    siteD = r2(setback * 2 + bRows * blockD + Math.max(0, bRows - 1) * roadW + 6);
-    roadAreaM2 = r2((Math.max(1, bCols - 1) * siteD + Math.max(1, bRows - 1) * siteW) * roadW * 0.65);
+    siteD = r2(parkTop + setback * 2 + bRows * blockD + Math.max(0, bRows - 1) * roadW + 6);
+    roadAreaM2 = r2((Math.max(1, bCols - 1) * siteD + Math.max(1, bRows) * siteW) * roadW * 0.65);
     greenAreaM2 = r2(Math.max(0, siteW * siteD - roadAreaM2 - n * uw * ud) * 0.55);
   } else {
-    // CUADRAS PRIVADAS PAREADAS: grupitos de 4 casas (2 dúplex por manzana) en retícula urbana
+    // CUADRAS PRIVADAS PAREADAS: grupitos de 4 casas (2 dúplex por manzana) con calle 6.5 m + Parque Norte
+    const parkTop = 18;
     const perBlock = 4;
     const nBlocks = Math.max(1, Math.ceil(n / perBlock));
     const bCols = Math.max(1, Math.ceil(Math.sqrt(nBlocks)));
     const bRows = Math.ceil(nBlocks / bCols);
     const blockW = uw * 2 + setback;
-    const blockD = ud * 2 + 5.0;
+    const blockD = ud * 2 + roadW;
     const pitchX = blockW + roadW;
     const pitchY = blockD + roadW;
     let placed = 0;
@@ -289,7 +292,7 @@ export function buildMiniUrbanizacion(
       const bc = bi % bCols;
       const br = Math.floor(bi / bCols);
       const bx0 = setback + bc * pitchX;
-      const by0 = setback + br * pitchY;
+      const by0 = parkTop + setback + br * pitchY;
       const countHere = Math.min(perBlock, n - placed);
       for (let i = 0; i < countHere; i++) {
         const r = i < 2 ? 0 : 1;
@@ -297,17 +300,17 @@ export function buildMiniUrbanizacion(
         units.push({
           id: `C-${String(placed + 1).padStart(2, "0")}`,
           x: r2(bx0 + c * uw),
-          y: r2(by0 + (r === 0 ? 0 : ud + 5.0)),
+          y: r2(by0 + (r === 0 ? 0 : ud + roadW)),
           w: uw,
           d: ud,
-          rotDeg: r === 0 ? 0 : 180,
+          rotDeg: r === 0 ? 180 : 0,
         });
         placed++;
       }
     }
     siteW = r2(setback * 2 + bCols * blockW + Math.max(0, bCols - 1) * roadW);
-    siteD = r2(setback * 2 + bRows * blockD + Math.max(0, bRows - 1) * roadW + 6);
-    roadAreaM2 = r2((Math.max(1, bCols - 1) * siteD + Math.max(1, bRows - 1) * siteW) * roadW * 0.65);
+    siteD = r2(parkTop + setback * 2 + bRows * blockD + Math.max(0, bRows - 1) * roadW + 6);
+    roadAreaM2 = r2((Math.max(1, bCols - 1) * siteD + Math.max(1, bRows) * siteW) * roadW * 0.65);
     greenAreaM2 = r2(Math.max(0, siteW * siteD - roadAreaM2 - n * uw * ud) * 0.55);
   }
 
