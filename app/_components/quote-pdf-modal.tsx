@@ -39,14 +39,16 @@ export function loadContractorBrand(): ContractorBrand {
 }
 
 /** Enlace público donde el cliente aprueba la cotización con su firma. */
+/** Máx. 30 ítems de 90 caracteres: el link viaja dentro del mensaje de WhatsApp
+ *  y un enlace demasiado largo deja de ser clicable en el chat. */
 export function buildApprovalUrl(budget: APUBudget, brand: ContractorBrand): string {
   const payload = {
     title: budget.titulo,
     brand: brand.company || "ObraHub",
     total: budget.resumen.total,
     items: budget.capitulos
-      .flatMap((c) => c.items.map((i) => ({ desc: i.descripcion, qty: i.cantidad, unit: i.unidad, sub: i.subtotal })))
-      .slice(0, 60),
+      .flatMap((c) => c.items.map((i) => ({ desc: (i.descripcion || "").slice(0, 90), qty: i.cantidad, unit: i.unidad, sub: i.subtotal })))
+      .slice(0, 30),
   };
   const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
   return `${window.location.origin}/approve?q=${encodeURIComponent(b64)}`;
