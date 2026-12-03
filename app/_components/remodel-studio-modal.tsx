@@ -36,6 +36,12 @@ export function RemodelStudioModal({
   onApplyToBudget: (promptText: string) => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const stopRecRef = useRef(false);
+  const [stream, setStream] = useState<MediaStream | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [recSec, setRecSec] = useState(0);
+  const [frames, setFrames] = useState<string[]>([]);
   const [beforeImg, setBeforeImg] = useState<string | null>(null);
   const [spaceType, setSpaceType] = useState("Cocina");
   const [style, setStyle] = useState("Moderno Contemporáneo");
@@ -70,9 +76,60 @@ export function RemodelStudioModal({
     reader.readAsDataURL(file);
   };
 
+  const startCamera = async () => {
+    setError(null);
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+      setStream(s);
+      setTimeout(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = s;
+          void videoRef.current.play();
+        }
+      }, 60);
+    } catch {
+      setError("No se pudo abrir la cámara. Puedes subir una foto o permitir el acceso a cámara.");
+    }
+  };
+
+  const record20sVideo = async () => {
+    if (!videoRef.current || recording) return;
+    stopRecRef.current = false;
+    setRecording(true);
+    setError(null);
+    const captured: string[] = [];
+    const grab = () => {
+      const v = videoRef.current;
+      if (!v) return;
+      const c = document.createElement("canvas");
+      c.width = 960;
+      c.height = Math.round((v.videoHeight / Math.max(1, v.videoWidth)) * 960) || 540;
+      const ctx = c.getContext("2d");
+      if (!ctx) return;
+      ctx.drawImage(v, 0, 0, c.width, c.height);
+      captured.push(c.toDataURL("image/jpeg", 0.76));
+    };
+    // 20 segundos → 10 fotogramas (uno cada 2s) recorriendo todo el espacio 360°
+    for (let s = 20; s >= 1; s--) {
+      if (stopRecRef.current) break;
+      setRecSec(s);
+      if (s % 2 === 0 || s === 1) grab();
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    setRecording(false);
+    setRecSec(0);
+    stream?.getTracks().forEach((t) => t.stop());
+    setStream(null);
+    if (captured.length > 0) {
+      setFrames(captured.slice(0, 10));
+      setBeforeImg(captured[0]);
+    }
+  };
+
   const runRemodel = async () => {
-    if (!beforeImg) {
-      setError("Sube o toma primero la foto del espacio actual.");
+    const payloadFrames = frames.length > 0 ? frames : beforeImg ? [beforeImg] : [];
+    if (payloadFrames.length === 0) {
+      setError("Graba el video de 20 segundos o sube una foto del espacio actual.");
       return;
     }
     setLoading(true);
@@ -82,7 +139,7 @@ export function RemodelStudioModal({
       const res = await fetch("/api/budgets/remodel-vision", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ imageBase64: beforeImg, spaceType, style, specs, city }),
+        body: JSON.stringify({ frames: payloadFrames, imageBase64: payloadFrames[0], spaceType, style, specs, city }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "No se pudo generar la propuesta");
@@ -118,39 +175,81 @@ export function RemodelStudioModal({
         <div className="flex-1 overflow-y-auto p-5">
           {!result ? (
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-              {/* Foto actual */}
+              {/* Video 20s / Foto actual */}
               <div className="flex flex-col gap-3">
-                <label className="text-xs font-semibold text-slate-200">1. Foto del estado actual (Antes)</label>
+                <label className="text-xs font-semibold text-slate-200">1. Recorrido en Video 20s (10 fotogramas 360°) o Foto</label>
                 <input
                   ref={fileRef}
                   type="file"
                   accept="image/*"
                   capture="environment"
-                  onChange={(e) => handleFile(e.target.files?.[0])}
+                  onChange={(e) => {
+                    setFrames([]);
+                    handleFile(e.target.files?.[0]);
+                  }}
                   className="hidden"
                 />
-                <div
-                  onClick={() => fileRef.current?.click()}
-                  className="flex min-h-[240px] cursor-pointer flex-col items-center justify-center overflow-hidden rounded-xl border border-dashed border-emerald-400/40 bg-white/[0.03] p-4 text-center transition hover:bg-white/[0.06]"
-                >
-                  {beforeImg ? (
-                    <img src={beforeImg} alt="Estado actual" className="max-h-[280px] w-full rounded-lg object-cover" />
-                  ) : (
-                    <>
-                      <span className="text-3xl">📸</span>
-                      <p className="mt-2 text-xs font-semibold text-white">Subir foto o tomar con cámara</p>
-                      <p className="mt-1 text-[11px] text-slate-400">Cocina dañada, baño antiguo, sala, fachada o local</p>
-                    </>
-                  )}
-                </div>
-                {beforeImg && (
-                  <button
-                    type="button"
-                    onClick={() => fileRef.current?.click()}
-                    className="self-start text-[11px] font-semibold text-emerald-300 hover:underline"
-                  >
-                    Cambiar foto
-                  </button>
+                {stream ? (
+                  <div className="relative overflow-hidden rounded-xl border border-emerald-400/50 bg-black">
+                    <video ref={videoRef} playsInline muted className="h-[240px] w-full object-cover" />
+                    <div className="flex items-center justify-between gap-2 bg-[#0b1324] p-2.5">
+                      {!recording ? (
+                        <button
+                          type="button"
+                          onClick={record20sVideo}
+                          className="flex-1 rounded-lg bg-red-500 px-3 py-2 text-xs font-bold text-white hover:bg-red-400"
+                        >
+                          🔴 Iniciar Barrido 20s (10 fotogramas)
+                        </button>
+                      ) : (
+                        <>
+                          <span className="text-xs font-bold text-red-300">🔴 Grabando… {recSec}s (mueve lento 360°)</span>
+                          <button
+                            type="button"
+                            onClick={() => { stopRecRef.current = true; }}
+                            className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950"
+                          >
+                            ⏹️ Detener
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex min-h-[240px] flex-col items-center justify-center overflow-hidden rounded-xl border border-dashed border-emerald-400/40 bg-white/[0.03] p-4 text-center">
+                    {beforeImg ? (
+                      <div className="w-full space-y-2">
+                        <img src={beforeImg} alt="Estado actual" className="max-h-[220px] w-full rounded-lg object-cover" />
+                        {frames.length > 1 && (
+                          <p className="text-[11px] font-semibold text-emerald-300">
+                            ✓ {frames.length} fotogramas HD capturados del recorrido en video (listo para presupuesto inicial)
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <>
+                        <span className="text-3xl">🎥</span>
+                        <p className="mt-2 text-xs font-semibold text-white">Graba un video de 20s recorriendo todo el espacio</p>
+                        <p className="mt-1 text-[11px] text-slate-400">Captura 10 fotogramas (muros, pisos, mesón, techos, puntos) para cantidades reales</p>
+                      </>
+                    )}
+                    <div className="mt-3 flex flex-wrap justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={startCamera}
+                        className="rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-bold text-emerald-200 ring-1 ring-emerald-400/40 hover:bg-emerald-500/30"
+                      >
+                        🎥 Grabar Video 20s
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => fileRef.current?.click()}
+                        className="rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/15"
+                      >
+                        📁 Subir foto
+                      </button>
+                    </div>
+                  </div>
                 )}
               </div>
 

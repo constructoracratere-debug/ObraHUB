@@ -11,6 +11,7 @@ export async function POST(req: NextRequest) {
 
   let body: {
     imageBase64?: string;
+    frames?: string[];
     spaceType?: string;
     style?: string;
     specs?: string;
@@ -22,9 +23,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "JSON inválido" }, { status: 400 });
   }
 
-  const img = body.imageBase64;
-  if (!img || typeof img !== "string") {
-    return NextResponse.json({ error: "Sube o toma una foto del espacio actual." }, { status: 400 });
+  const frames = (body.frames ?? []).filter((f) => typeof f === "string" && f.startsWith("data:image/")).slice(0, 10);
+  if (frames.length === 0 && typeof body.imageBase64 === "string" && body.imageBase64.startsWith("data:image/")) {
+    frames.push(body.imageBase64);
+  }
+  if (frames.length === 0) {
+    return NextResponse.json({ error: "Graba el video de 20s o sube una foto del espacio actual." }, { status: 400 });
   }
 
   const spaceType = body.spaceType || "Cocina";
@@ -77,9 +81,9 @@ Reglas:
             content: [
               {
                 type: "text",
-                text: `Espacio: ${spaceType}\nEstilo deseado: ${style}\nEspecificaciones del cliente: ${specs}\nCiudad: ${city}\nAnaliza esta foto del estado actual y genera el diagnóstico, propuesta, chequeo normativo, cantidades APU, cronograma y prompt de render.`,
+                text: `Espacio: ${spaceType}\nEstilo deseado: ${style}\nEspecificaciones del cliente: ${specs}\nCiudad: ${city}\nSe adjuntan ${frames.length} fotogramas de un recorrido en video de 20 segundos por todo el espacio actual. Analiza TODOS los muros, pisos, cielorraso, mesones, aparatos y puntos visibles para generar el diagnóstico, propuesta, chequeo normativo, cantidades APU iniciales precisas, cronograma y prompt de render.`,
               },
-              { type: "image_url", image_url: { url: img, detail: "low" } },
+              ...frames.map((url) => ({ type: "image_url" as const, image_url: { url, detail: "low" as const } })),
             ],
           },
         ],
