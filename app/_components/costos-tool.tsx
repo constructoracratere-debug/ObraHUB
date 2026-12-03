@@ -6,6 +6,7 @@ import { formatCOP } from "@/lib/prices";
 import { SiteMeasureModal, type MeasuredEntry } from "./site-measure-modal";
 import { RemodelStudioModal } from "./remodel-studio-modal";
 import { PurchaseOrderModal } from "./purchase-order-modal";
+import { BudgetActualsModal } from "./budget-actuals-modal";
 import { LiveBuildStage } from "./live-build-stage";
 import { QuotePdfModal, buildWhatsAppQuoteUrl, loadContractorBrand } from "./quote-pdf-modal";
 
@@ -35,6 +36,12 @@ export function CostosTool({
   const [measureOpen, setMeasureOpen] = useState(false);
   const [remodelOpen, setRemodelOpen] = useState(false);
   const [poOpen, setPoOpen] = useState(false);
+  const [actualsOpen, setActualsOpen] = useState(false);
+  const [approvalCopied, setApprovalCopied] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return !localStorage.getItem("obrahub-onboarding-done");
+  });
   const [selectedTrade, setSelectedTrade] = useState("");
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef<any>(null);
@@ -311,6 +318,39 @@ export function CostosTool({
           onClose={() => setPoOpen(false)}
         />
       )}
+      {actualsOpen && budget && (
+        <BudgetActualsModal
+          open={actualsOpen}
+          budget={budget}
+          projectSlug={projectSlug}
+          onClose={() => setActualsOpen(false)}
+        />
+      )}
+      {showOnboarding && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/35 bg-gradient-to-r from-emerald-500/15 via-teal-500/10 to-sky-500/10 px-4 py-3">
+          <div>
+            <p className="text-xs font-bold text-emerald-200">🚀 Onboarding rápido (60 segundos) — Envía tu primera cotización profesional gratis</p>
+            <p className="mt-0.5 text-[11px] text-slate-300">
+              1️⃣ Elige tu oficio abajo → 2️⃣ Graba 20s de video en sitio → 3️⃣ Genera APU, Render y manda el Link de Aprobación por WhatsApp.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <a href="/pricing" className="rounded-lg bg-emerald-500 px-3 py-1.5 text-[11px] font-bold text-slate-950 hover:bg-emerald-400">
+              Ver planes (desde COP $49k)
+            </a>
+            <button
+              type="button"
+              onClick={() => {
+                setShowOnboarding(false);
+                try { localStorage.setItem("obrahub-onboarding-done", "1"); } catch { /* */ }
+              }}
+              className="rounded-lg bg-white/10 px-2 py-1.5 text-[11px] text-slate-300 hover:bg-white/20"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
       {measureOpen && (
         <SiteMeasureModal
           onClose={() => setMeasureOpen(false)}
@@ -460,6 +500,35 @@ export function CostosTool({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-violet-500/20 px-4 py-2.5 text-sm font-semibold text-violet-200 ring-1 ring-violet-400/40 transition hover:bg-violet-500/30"
               >
                 📦 Órdenes de Compra
+              </button>
+              <button
+                type="button"
+                onClick={() => setActualsOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500/20 px-4 py-2.5 text-sm font-semibold text-rose-200 ring-1 ring-rose-400/40 transition hover:bg-rose-500/30"
+              >
+                📊 Presupuesto vs. Ejecutado
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const brand = loadContractorBrand();
+                  const payload = {
+                    title: budget.titulo,
+                    brand: brand.company || "ObraHub",
+                    total: budget.resumen.total,
+                    items: budget.capitulos.flatMap((c) =>
+                      c.items.map((i) => ({ desc: i.descripcion, qty: i.cantidad, unit: i.unidad, sub: i.subtotal })),
+                    ).slice(0, 20),
+                  };
+                  const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
+                  const url = `${window.location.origin}/approve?q=${encodeURIComponent(encoded)}`;
+                  void navigator.clipboard?.writeText(url);
+                  setApprovalCopied(true);
+                  setTimeout(() => setApprovalCopied(false), 3500);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-500/20 px-4 py-2.5 text-sm font-semibold text-teal-200 ring-1 ring-teal-400/40 transition hover:bg-teal-500/30"
+              >
+                {approvalCopied ? "✅ Link copiado (pega en WhatsApp)" : "🔗 Link de Aprobación"}
               </button>
               <button
                 type="button"
