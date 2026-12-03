@@ -39,16 +39,17 @@ export function loadContractorBrand(): ContractorBrand {
 }
 
 /** Enlace público donde el cliente aprueba la cotización con su firma. */
-/** Máx. 30 ítems de 90 caracteres: el link viaja dentro del mensaje de WhatsApp
- *  y un enlace demasiado largo deja de ser clicable en el chat. */
+/** Máx. 20 ítems de 60 caracteres: el link viaja dentro del mensaje de WhatsApp
+ *  y un enlace muy largo pesa el mensaje y deja de ser clicable en el chat.
+ *  El detalle completo va en el PDF. */
 export function buildApprovalUrl(budget: APUBudget, brand: ContractorBrand): string {
   const payload = {
     title: budget.titulo,
     brand: brand.company || "ObraHub",
     total: budget.resumen.total,
     items: budget.capitulos
-      .flatMap((c) => c.items.map((i) => ({ desc: (i.descripcion || "").slice(0, 90), qty: i.cantidad, unit: i.unidad, sub: i.subtotal })))
-      .slice(0, 30),
+      .flatMap((c) => c.items.map((i) => ({ desc: (i.descripcion || "").slice(0, 60), qty: i.cantidad, unit: i.unidad, sub: i.subtotal })))
+      .slice(0, 20),
   };
   const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
   return `${window.location.origin}/approve?q=${encodeURIComponent(b64)}`;
@@ -150,10 +151,10 @@ export function QuotePdfModal({
             <h3 className="text-sm font-bold text-white">Enviar cotización al cliente</h3>
             <p className="text-[11px] text-slate-400">Tus datos se guardan una sola vez y quedan para las siguientes cotizaciones.</p>
           </div>
-          <button type="button" onClick={onClose} className="rounded-lg bg-white/10 px-2.5 py-1.5 text-xs text-slate-300 hover:bg-white/20">Cerrar</button>
+          <button type="button" onClick={onClose} className="shrink-0 rounded-lg bg-white/10 px-3 py-2.5 text-xs font-semibold text-slate-300 hover:bg-white/20">Cerrar</button>
         </div>
 
-        <div className="grid flex-1 grid-cols-1 gap-4 overflow-y-auto p-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="grid min-h-0 flex-1 grid-cols-1 content-start gap-4 overflow-y-auto p-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:content-stretch">
           {/* Datos */}
           <div className="space-y-2">
             <p className="text-[10.5px] font-bold uppercase tracking-wider text-emerald-300">Tus datos</p>
@@ -170,36 +171,47 @@ export function QuotePdfModal({
             </div>
             <p className="pt-2 text-[10.5px] font-bold uppercase tracking-wider text-amber-300">Condiciones</p>
             <input value={brand.paymentTerms} onChange={(e) => updateBrand({ paymentTerms: e.target.value })} placeholder="Forma de pago" className={field} />
-            <div className="grid grid-cols-[1fr_auto] gap-2">
-              <input type="number" min={1} value={brand.validityDays} onChange={(e) => updateBrand({ validityDays: Number(e.target.value) || 15 })} placeholder="Días de validez" className={field} />
-              <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 text-[11px] text-slate-300">
-                <input type="checkbox" checked={includeApproval} onChange={(e) => setIncludeApproval(e.target.checked)} className="accent-emerald-500" />
-                Link para firmar
-              </label>
-            </div>
-
-            <button
-              type="button"
-              disabled={!brand.company.trim()}
-              onClick={sendWhatsApp}
-              className="mt-2 w-full rounded-xl bg-emerald-500 py-3 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-40"
-            >
-              📲 Enviar por WhatsApp (PDF + mensaje)
-            </button>
-            <button type="button" onClick={downloadPdf} className="w-full rounded-xl bg-white/10 py-2.5 text-xs font-semibold text-white hover:bg-white/20">
-              ⬇️ Solo descargar PDF
-            </button>
-            {status && <p className="text-[11px] text-sky-300">{status}</p>}
+            <input type="number" min={1} value={brand.validityDays} onChange={(e) => updateBrand({ validityDays: Number(e.target.value) || 15 })} placeholder="Días de validez" className={field} />
+            <label className="flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 text-[11px] text-slate-300">
+              <input type="checkbox" checked={includeApproval} onChange={(e) => setIncludeApproval(e.target.checked)} className="h-4 w-4 accent-emerald-500" />
+              Incluir link para que el cliente apruebe con su firma
+            </label>
+            {!brand.company.trim() && <p className="text-[10.5px] text-slate-500">Escribe tu nombre o empresa para habilitar el envío.</p>}
           </div>
 
-          {/* Vista previa del archivo real */}
-          <div className="min-h-[320px] rounded-xl border border-white/10 bg-white/5">
+          {/* Vista previa del archivo real: solo en pantalla grande (los navegadores
+              de celular no dibujan PDF dentro de la página; ahí se abre aparte). */}
+          <div className="hidden min-h-[320px] rounded-xl border border-white/10 bg-white/5 md:block">
             {previewUrl ? (
               <iframe title="Vista previa de la cotización" src={previewUrl} className="h-full min-h-[320px] w-full rounded-xl" />
             ) : (
               <p className="p-4 text-xs text-slate-400">La vista previa no está disponible en este navegador.</p>
             )}
           </div>
+        </div>
+
+        {/* Acciones fijas: siempre visibles sin importar cuánto se llene el formulario */}
+        <div className="border-t border-white/10 bg-[#080f1e] px-5 py-3">
+          <button
+            type="button"
+            disabled={!brand.company.trim()}
+            onClick={sendWhatsApp}
+            className="w-full rounded-xl bg-emerald-500 py-3 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-40"
+          >
+            📲 Enviar por WhatsApp (PDF + mensaje)
+          </button>
+          <div className="mt-1.5 grid grid-cols-2 gap-2 md:hidden">
+            <button type="button" disabled={!previewUrl} onClick={() => window.open(previewUrl ?? "", "_blank", "noopener,noreferrer")} className="rounded-xl bg-white/10 py-2.5 text-xs font-semibold text-white hover:bg-white/20 disabled:opacity-40">
+              👁️ Ver PDF
+            </button>
+            <button type="button" onClick={downloadPdf} className="rounded-xl bg-white/10 py-2.5 text-xs font-semibold text-white hover:bg-white/20">
+              ⬇️ Descargar PDF
+            </button>
+          </div>
+          <button type="button" onClick={downloadPdf} className="mt-1.5 hidden w-full rounded-xl bg-white/10 py-2.5 text-xs font-semibold text-white hover:bg-white/20 md:block">
+            ⬇️ Solo descargar PDF
+          </button>
+          {status && <p className="mt-1.5 text-[11px] text-sky-300">{status}</p>}
         </div>
       </div>
     </div>
