@@ -13,6 +13,7 @@
 
 import type { PriceItem } from "@/lib/prices";
 import { sanitizeCounts } from "./quantities";
+import { spacesFromReading, type PlanSpace } from "../plan-map";
 
 export type SheetReading = {
   tipo: string;
@@ -30,6 +31,8 @@ export type SheetReading = {
   vanos: Array<{ tipo: string; ubicacion: string; anchoM: number; altoM: number | null }>;
   /** altura libre escrita en cortes o fachadas (null si no aparece) */
   alturaLibreM: number | null;
+  /** 📍 solo en plantas: caja de cada espacio con nombre, en coordenadas de la imagen (0 a 1) */
+  espaciosPos?: Array<{ nombre: string; x0: number; y0: number; x1: number; y1: number }>;
   notas: string[];
   partesIlegibles: string[];
 };
@@ -82,6 +85,10 @@ export type BlueprintResult = {
   consejos: string[];
   advertencias: string[];
   promptParaPresupuesto: string;
+  /** 📍 espacios del plano numerados con su posición (vacío si ninguna lámina es una planta con espacios) */
+  espacios: PlanSpace[];
+  /** índice (0 based) de la lámina de donde salieron los espacios: es la imagen del plano */
+  laminaPlano: number | null;
 };
 
 const API = "https://api.openai.com/v1/chat/completions";
@@ -120,6 +127,7 @@ Devuelve SOLO JSON:
   "areas": [{"espacio": "ALCOBA 1", "m2": 9.45}],
   "muros": [{"ubicacion": "muro sur perimetral", "longitudM": 6.2, "origen": "cota 6.20"}],
   "vanos": [{"tipo": "puerta", "ubicacion": "acceso principal", "anchoM": 1.0, "altoM": 2.1}],
+  "espaciosPos": [{"nombre": "SALA", "x0": 0.12, "y0": 0.30, "x1": 0.42, "y1": 0.62}],
   "alturaLibreM": 2.75,
   "notas": ["texto de cada nota impresa"],
   "partesIlegibles": ["texto pequeño del cuadro de aparatos que no se alcanza a leer"]
@@ -132,6 +140,7 @@ Reglas:
 - "cotas": números de las líneas de dimensión, tal cual (en metros si la lámina lo dice).
 - Si es una PLANTA arquitectónica, estructural o de acabados: en "muros" lista CADA tramo de muro con su longitud en metros. Usa las cotas cuando existan; si no, mide con la escala impresa y escribe "origen": "estimado con la escala 1:50". Incluye muros exteriores e interiores, uno por tramo recto. En "vanos" lista cada puerta y ventana con su ancho y alto (por cota, por el cuadro de puertas y ventanas, o estimado con la escala). En "areas" copia el cuadro de áreas si la lámina lo trae; si no, calcula largo × ancho de cada espacio con las cotas.
 - Si es una lámina de CORTES o FACHADAS: anota en "alturaLibreM" la altura libre de piso a techo que muestren las cotas.
+- Si es una PLANTA con espacios: en "espaciosPos" pon CADA espacio que tenga nombre (sala, cocina, alcoba, baño, patio…) con el rectángulo que lo encierra, medido sobre la IMAGEN completa: coordenadas de 0 a 1, x de la izquierda (0) a la derecha (1) e y de ARRIBA (0) hacia abajo (1). x0,y0 es la esquina superior izquierda y x1,y1 la inferior derecha. El rectángulo debe cubrir el piso del espacio, sin incluir los muros ni el cuadro de áreas. Si la lámina no es una planta con espacios, deja la lista vacía.
 - Si es un PLANO DE TALLER o de mueble: cuenta las puertas y cajones FILA POR FILA y módulo por módulo (ej. "fila baja M1: 2 puertas", "fila alta A3: 2 puertas"), escribe el total de cada fila en "notas", y verifica que la suma de los anchos de módulos coincida con la cota de desarrollo total. En "areas" pon las medidas de cada elemento con medidas (ej. "mesón 3.60 x 0.60").
 - Si algo no se ve o no existe en la lámina, deja la lista vacía o anótalo en "partesIlegibles". Jamás pongas una cifra que no esté escrita o que no hayas contado.
 - Una lámina de índice o de localización NO trae el detalle de los espacios: dilo en "partesIlegibles" (ej. "es el índice: falta la lámina A-01").`;
@@ -166,6 +175,7 @@ async function readSheet(apiKey: string, imageBase64: string): Promise<SheetRead
     muros: Array.isArray(d.muros) ? d.muros.map((m: any) => ({ ubicacion: str(m?.ubicacion), longitudM: num(m?.longitudM), origen: str(m?.origen) })).filter((m: { longitudM: number }) => m.longitudM > 0) : [],
     vanos: Array.isArray(d.vanos) ? d.vanos.map((v: any) => ({ tipo: str(v?.tipo), ubicacion: str(v?.ubicacion), anchoM: num(v?.anchoM), altoM: v?.altoM == null || v?.altoM === "" ? null : num(v?.altoM) })).filter((v: { anchoM: number }) => v.anchoM > 0) : [],
     alturaLibreM: d.alturaLibreM == null || d.alturaLibreM === "" ? null : num(d.alturaLibreM),
+    espaciosPos: Array.isArray(d.espaciosPos) ? d.espaciosPos.map((p: any) => ({ nombre: str(p?.nombre), x0: num(p?.x0), y0: num(p?.y0), x1: num(p?.x1), y1: num(p?.y1) })) : [],
     notas: Array.isArray(d.notas) ? d.notas.map(str).filter(Boolean) : [],
     partesIlegibles: Array.isArray(d.partesIlegibles) ? d.partesIlegibles.map(str).filter(Boolean) : [],
   };
@@ -252,6 +262,17 @@ Reglas estrictas:
 7. "estimada": true cuando la cantidad NO está escrita ni contada en el plano sino deducida (ej. metros de cable a 15 m por punto, tubería medida con la escala, altura asumida). En "origen" explica la deducción (ej. "estimado: 6 puntos × 15 m de cable"). Es mejor una estimación marcada que una línea vacía.
 8. Cada partida lleva TODOS sus materiales (para un punto eléctrico: cable por circuito, conduit, cajas, el dispositivo, breaker; para un muro: ladrillo o bloque, mortero o cemento y arena; para armadura: varilla, estribos y alambre de amarre). Si falta un material obligatorio, agrégalo.
 9. Rendimiento de MATERIALES de referencia: pintura vinílica 30 m² por galón y por mano (dos manos = 15 m² por galón) · masilla o estuco en polvo: un bulto de 25 kg rinde 14 m² · adhesivo cerámico 5 kg por m² · ladrillo o bloque: 12.5 unidades por m² de pared de 10 cm y 25 unidades en pared de 20 cm · mortero de pega: 8 kg por m² de pared · cable: 3 conductores por circuito más 10% de reserva · tubería: suma de recorridos más 5%.`;
+
+/**
+ * Espacios del plano: se toman de la lámina de PLANTA que más espacios con
+ * posición trajo (la que mejor se dejó ubicar), ya numerados.
+ */
+function planSpaces(lecturas: SheetReading[]): { espacios: PlanSpace[]; laminaPlano: number | null } {
+  const cands = lecturas.map((l, i) => ({ i, espacios: spacesFromReading(l.espaciosPos) })).filter((c) => c.espacios.length > 0);
+  if (cands.length === 0) return { espacios: [], laminaPlano: null };
+  const best = cands.reduce((m, c) => (c.espacios.length > m.espacios.length ? c : m), cands[0]);
+  return { espacios: best.espacios, laminaPlano: best.i };
+}
 
 export async function readBlueprint(input: { images: string[]; trade: string; prices: PriceItem[] }): Promise<BlueprintResult> {
   const apiKey = process.env.OPENAI_API_KEY;
@@ -343,5 +364,6 @@ export async function readBlueprint(input: { images: string[]; trade: string; pr
     consejos: Array.isArray(d.consejos) ? d.consejos.map(str).filter(Boolean).slice(0, 5) : [],
     advertencias,
     promptParaPresupuesto,
+    ...planSpaces(lecturas),
   };
 }

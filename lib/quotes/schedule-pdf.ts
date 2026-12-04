@@ -7,13 +7,16 @@
 
 import type { APUBudget } from "@/lib/budget";
 import type { ScheduleTask } from "@/lib/pipeline";
-import { assembleLetter, QuoteDoc, type QuoteBrand, type QuoteMeta } from "@/lib/quotes/quote-pdf";
+import { whereText, type PlanSpace } from "@/lib/plan-map";
+import { assembleLetter, pdfImageFromDataUrl, QuoteDoc, type PdfImage, type QuoteBrand, type QuoteMeta } from "@/lib/quotes/quote-pdf";
 
 export type ScheduleSummary = {
   start: string; // ISO yyyy-mm-dd
   end: string;
   days: number;
-  tasks: Array<{ name: string; start: string; end: string; chapter: string; guide?: { queEs: string; pasos: string[]; listo: string[]; advertencia?: string } }>;
+  /** 📍 el plano, para mostrar DÓNDE se hace cada actividad (si el presupuesto salió de un plano) */
+  plano?: { imagen: string; espacios: PlanSpace[] };
+  tasks: Array<{ name: string; start: string; end: string; chapter: string; espacios?: number[]; donde?: string; guide?: { queEs: string; pasos: string[]; listo: string[]; advertencia?: string } }>;
 };
 
 const INK = "0.08", MUTED = "0.42", LINE = "0.82", ACCENT = "0.02 0.45 0.32";
@@ -51,14 +54,19 @@ export function guideForLink(t: ScheduleTask): ScheduleSummary["tasks"][number][
 }
 
 /** Resumen del cronograma para guardarlo con el enlace del cliente. */
-export function scheduleSummary(tasks: ScheduleTask[]): ScheduleSummary | null {
+export function scheduleSummary(tasks: ScheduleTask[], plano?: { imagen: string; espacios: PlanSpace[] } | null): ScheduleSummary | null {
   const acts = tasks.filter((t) => t.taskType !== "summary" && t.startDate && t.endDate);
   if (acts.length === 0) return null;
   const start = acts.reduce((m, t) => (at(t.startDate) < m ? at(t.startDate) : m), at(acts[0].startDate));
   const end = acts.reduce((m, t) => (at(t.endDate) > m ? at(t.endDate) : m), at(acts[0].startDate));
   return {
     start: iso(start), end: iso(end), days: Math.round((end.getTime() - start.getTime()) / DAY) + 1,
-    tasks: acts.slice(0, 80).map((t) => ({ name: t.name, start: t.startDate.slice(0, 10), end: t.endDate.slice(0, 10), chapter: t.chapter ?? "", guide: guideForLink(t) })),
+    ...(acts.some((t) => (t.espacios ?? []).length > 0) && plano?.imagen && plano.espacios?.length ? { plano: { imagen: plano.imagen, espacios: plano.espacios.slice(0, 40) } } : {}),
+    tasks: acts.slice(0, 80).map((t) => ({
+      name: t.name, start: t.startDate.slice(0, 10), end: t.endDate.slice(0, 10), chapter: t.chapter ?? "",
+      ...(plano?.espacios?.length && t.taskType === "task" ? { espacios: t.espacios ?? [], donde: whereText(t.espacios, plano.espacios) } : {}),
+      guide: guideForLink(t),
+    })),
   };
 }
 
@@ -76,7 +84,7 @@ const wrapAll = (s: string, maxChars: number): string[] => {
  * 📘 Guía paso a paso: una sección por actividad, en palabras simples para
  * quien ejecuta la obra sin saber leer planos. Devuelve las páginas extra.
  */
-function renderGuidePages(tasks: ScheduleTask[], brand: QuoteBrand, meta: QuoteMeta, budget: APUBudget, firstPage: number): string[][] {
+function renderGuidePages(tasks: ScheduleTask[], brand: QuoteBrand, meta: QuoteMeta, budget: APUBudget, firstPage: number): { pages: string[][]; images: PdfImage[]; imagesPerPage: PdfImage[][] } {
   const d = new QuoteDoc();
   let page = firstPage;
   let y = 46;
@@ -91,7 +99,10 @@ function renderGuidePages(tasks: ScheduleTask[], brand: QuoteBrand, meta: QuoteM
     d.text(L, y, budget.titulo.slice(0, 110), 9.5, { bold: true });
     y += 13;
     if (first) {
-      for (const ln of wrapAll("Cada actividad trae su propio tutorial: qué es, qué necesita, cómo se hace paso a paso y cómo saber que quedó bien. Dónde se hace cada cosa la señala siempre el maestro o el ingeniero sobre el plano o en la obra.", 118)) {
+      const intro = spaces.length > 0 && img
+        ? "Cada actividad trae su propio tutorial: qué es, qué necesita, cómo se hace paso a paso y cómo saber que quedó bien. Además trae el plano con sus espacios en verde: ahí se hace esa actividad."
+        : "Cada actividad trae su propio tutorial: qué es, qué necesita, cómo se hace paso a paso y cómo saber que quedó bien. Dónde se hace cada cosa la señala siempre el maestro o el ingeniero sobre el plano o en la obra.";
+      for (const ln of wrapAll(intro, 118)) {
         d.text(L, y, ln, 8.5);
         y += 11;
       }
@@ -101,6 +112,42 @@ function renderGuidePages(tasks: ScheduleTask[], brand: QuoteBrand, meta: QuoteM
     d.text(L, 792 - 26, "Generado con ObraHub · guía de ejecución", 7, { color: MUTED });
   };
   const need = (h: number) => { if (y + h > BOTTOM) { d.newPage(); page++; header(false); } };
+  /** 📍 el plano con sus espacios: en verde los de la actividad (vacío = todos), burbuja con el número. */
+  const img = budget.plano?.imagen ? pdfImageFromDataUrl("plano", budget.plano.imagen) : null;
+  const spaces = budget.plano?.espacios ?? [];
+  const drawPlan = (ids: number[], x: number, maxW: number, maxH: number): number => {
+    if (!img || img.w < 8 || img.h < 8) return 0;
+    const k = Math.min(maxW / img.w, maxH / img.h);
+    const w = img.w * k, h = img.h * k;
+    d.image(img, x, y, w, h);
+    for (const sp of spaces) {
+      const on = ids.length === 0 || ids.includes(sp.id);
+      const sx = x + sp.x * w, sy = y + sp.y * h, sw = sp.w * w, sh = sp.h * h;
+      d.strokeRect(sx, sy, sw, sh, on ? "0 0.55 0.3" : "0.6 0.6 0.6", on ? 2 : 0.6);
+      const r = Math.max(5, Math.min(8, Math.min(sw, sh) / 2));
+      const cx = sx + r + 1.5, cy = sy + r + 1.5;
+      d.circle(cx, cy, r, on ? "0 0.5 0.28" : "0.3 0.3 0.3");
+      d.text(cx, cy + r * 0.34, String(sp.id), r * 0.95, { bold: true, color: "1", align: "center" });
+    }
+    return h;
+  };
+  header(true);
+  if (img && spaces.length > 0) {
+    need(120);
+    d.text(L, y, "EL PLANO Y SUS ESPACIOS (para que sepas adónde ir)", 10, { bold: true, color: ACCENT });
+    y += 14;
+    const h = drawPlan([], L, 300, 190);
+    // a la derecha, la lista de espacios con su número
+    let ly = y + 2;
+    for (const sp of spaces) {
+      if (ly > y + h - 6) break;
+      d.circle(L + 318, ly + 5, 5.5, "0.3 0.3 0.3");
+      d.text(L + 318, ly + 7.3, String(sp.id), 6.5, { bold: true, color: "1", align: "center" });
+      d.text(L + 328, ly, sp.nombre.slice(0, 26), 7.6);
+      ly += 11.5;
+    }
+    y += Math.max(h, 60) + 10;
+  }
   /** Lista con viñeta o número; cada párrafo puede ocupar varios renglones. */
   const list = (title: string, items: string[], numbered = false, right?: (i: number) => string) => {
     if (!items.length) return;
@@ -119,17 +166,36 @@ function renderGuidePages(tasks: ScheduleTask[], brand: QuoteBrand, meta: QuoteM
     });
     y += 3;
   };
-  header(true);
   for (const t of tasks) {
     if (t.taskType !== "task" || !t.howto) continue;
     const g = t.howto;
     need(70);
-    d.rect(L, y, R - L, 20, "0.93");
+    d.rect(L, y, R - L, 27, "0.93");
     d.text(L + 6, y + 8, t.name.slice(0, 95), 10.5, { bold: true });
     d.text(L + 6, y + 16, `${short(at(t.startDate))} al ${short(at(t.endDate))} · ${g.oficio}${t.critical ? " · ruta crítica (no se puede retrasar)" : ""}`, 7.2, { color: MUTED });
-    y += 25;
+    y += 32;
     for (const ln of wrapAll(g.queEs, 118)) { need(10); d.text(L, y, ln, 8.4); y += 10.5; }
     y += 2;
+    // 📍 DÓNDE: el plano con los espacios de esta actividad (las de toda la obra no llevan mapa propio)
+    if (img && spaces.length > 0 && t.espacios && t.espacios.length > 0) {
+      need(110);
+      d.text(L, y, `DÓNDE: ${whereText(t.espacios, spaces)}`, 8, { bold: true, color: ACCENT });
+      y += 12;
+      const h = drawPlan(t.espacios, L, 210, 140);
+      let ly = y + 2;
+      for (const sp of spaces.filter((e) => t.espacios?.includes(e.id))) {
+        d.circle(L + 226, ly + 5, 5.5, "0 0.5 0.28");
+        d.text(L + 226, ly + 7.3, String(sp.id), 6.5, { bold: true, color: "1", align: "center" });
+        d.text(L + 236, ly, sp.nombre.slice(0, 34), 8, { bold: true });
+        ly += 12;
+      }
+      d.text(L + 226, ly + 4, "En el plano, los espacios en verde son los de esta actividad.", 7, { color: MUTED });
+      y += Math.max(h, 60) + 6;
+    } else if (img && spaces.length > 0) {
+      need(11);
+      d.text(L, y, "DÓNDE: en toda la obra (se hace en todos los espacios).", 8, { bold: true, color: ACCENT });
+      y += 12;
+    }
     list("QUÉ NECESITAS", g.necesitas);
     if (g.materiales?.length) {
       const mats = g.materiales.slice(0, 30).map((m) => `${m.name}`);
@@ -151,7 +217,7 @@ function renderGuidePages(tasks: ScheduleTask[], brand: QuoteBrand, meta: QuoteM
     d.hLine(L, y, R, 0.3);
     y += 8;
   }
-  return d.pages;
+  return { pages: d.pages, images: d.images, imagesPerPage: d.imagesPerPage() };
 }
 
 export function buildSchedulePdf(tasks: ScheduleTask[], budget: APUBudget, brand: QuoteBrand, meta: QuoteMeta, opts: { includeGuide?: boolean } = {}): Uint8Array {
@@ -263,5 +329,6 @@ export function buildSchedulePdf(tasks: ScheduleTask[], budget: APUBudget, brand
   const first = render(1);
   const gantt = first.length > 1 ? render(first.length) : first;
   if (opts.includeGuide === false || !tasks.some((t) => t.howto && t.taskType === "task")) return assembleLetter(gantt);
-  return assembleLetter([...gantt, ...renderGuidePages(tasks, brand, meta, budget, gantt.length + 1)]);
+  const guide = renderGuidePages(tasks, brand, meta, budget, gantt.length + 1);
+  return assembleLetter([...gantt, ...guide.pages], guide.images, [...gantt.map(() => []), ...guide.imagesPerPage]);
 }

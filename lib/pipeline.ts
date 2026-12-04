@@ -250,6 +250,8 @@ export type ScheduleTask = {
   parent?: string;
   /** 📘 guía paso a paso de la actividad (para quien no sabe leer planos) */
   howto?: ActivityGuide | null;
+  /** 📍 ids de los espacios del plano donde se hace ([] o ausente = toda la obra) */
+  espacios?: number[];
 };
 
 const DAY = 86400000;
@@ -327,7 +329,7 @@ const STAGE_MILESTONE: Partial<Record<Stage, string>> = {
 /** Días que la etapa siguiente PUEDE adelantarse (empalme real de cuadrillas). */
 const OVERLAP_DAYS: Partial<Record<Stage, number>> = { cimenta: 2, estructura: 3, mamposteria: 4, instal: 3, acabados: 4 };
 
-type Act = { id: string; name: string; chapter: string; stage: Stage; days: number; rate: number; rateLabel: string; qty: number; unit: string; cost: number; crew: number; materiales?: GuideMaterial[]; deps: Map<string, number>; start: number; end: number; float: number };
+type Act = { id: string; name: string; chapter: string; stage: Stage; days: number; rate: number; rateLabel: string; qty: number; unit: string; cost: number; crew: number; materiales?: GuideMaterial[]; espacios?: number[]; deps: Map<string, number>; start: number; end: number; float: number };
 
 /**
  * Presupuesto → cronograma EJECUTABLE. Una actividad por ítem APU, duración por
@@ -378,6 +380,7 @@ export function budgetToSchedule(budget: APUBudget, startFrom?: Date, opts: Sche
         days: Math.max(1, Math.ceil(it.cantidad / rate)), rate, rateLabel, qty: it.cantidad, unit: it.unidad,
         cost: it.costoDirecto * it.cantidad, deps: new Map(), start: 0, end: 0, float: 0, crew,
         materiales: it.materiales as GuideMaterial[],
+        espacios: it.espacios,
       });
     }
   }
@@ -466,6 +469,7 @@ export function budgetToSchedule(budget: APUBudget, startFrom?: Date, opts: Sche
       floatDays: a.float, critical: a.float <= 0,
       description: `${a.qty} ${a.unit} ÷ ${a.rateLabel} · ${a.days} día(s) · ${fmtCOP(a.cost)}`,
       howto: activityGuide({ name: a.name, qty: a.qty, unit: a.unit, materiales: a.materiales }),
+      espacios: a.espacios,
     });
   }
   const chapterOrder: string[] = [];

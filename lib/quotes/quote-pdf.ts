@@ -77,11 +77,26 @@ function wrap(s: string, maxW: number, size: number, bold = false): string[] {
   });
 }
 
+/** Imagen JPEG embebida: bytes como cadena latin1 (1 carácter = 1 byte). */
+export type PdfImage = { key: string; bytes: string; w: number; h: number };
+
 export class QuoteDoc {
   pages: string[][] = [[]];
+  /** imágenes del documento (una por clave) y cuáles usa cada página */
+  readonly images: PdfImage[] = [];
+  private pageImages: Array<Set<string>> = [new Set()];
   private cur(): string[] { return this.pages[this.pages.length - 1]; }
   private add(s: string) { this.cur().push(s); }
-  newPage() { this.pages.push([]); }
+  newPage() { this.pages.push([]); this.pageImages.push(new Set()); }
+  /** índice (1 based) de una imagen en el documento, registrándola si es nueva */
+  useImage(img: PdfImage): number {
+    let i = this.images.findIndex((x) => x.key === img.key);
+    if (i < 0) { this.images.push(img); i = this.images.length - 1; }
+    this.pageImages[this.pages.length - 1].add(img.key);
+    return i + 1;
+  }
+  /** Qué imágenes usa cada página (claves), para sus recursos. */
+  imagesPerPage(): Array<PdfImage[]> { return this.pageImages.map((keys) => this.images.filter((im) => keys.has(im.key))); }
 
   text(x: number, yTop: number, s: string, size: number, opts: { bold?: boolean; color?: string; align?: "left" | "right" | "center" } = {}) {
     const safe = esc(s);
@@ -100,12 +115,47 @@ export class QuoteDoc {
   rect(x: number, yTop: number, w: number, h: number, fill: string) {
     this.add(`${fill} g ${f(x)} ${f(H - yTop - h)} ${f(w)} ${f(h)} re f`);
   }
+  /** Rectángulo SOLO con borde (marcar un espacio del plano). color RGB 0–1. */
+  strokeRect(x: number, yTop: number, w: number, h: number, rgb: string, widthPt = 1.2) {
+    this.add(`q ${rgb} RG ${f(widthPt)} w ${f(x)} ${f(H - yTop - h)} ${f(w)} ${f(h)} re S Q`);
+  }
+  /** Círculo relleno (la burbuja con el número del espacio). */
+  circle(cx: number, yTopCenter: number, r: number, rgb: string) {
+    const x = cx, y = H - yTopCenter, k = 0.5522847495 * r;
+    this.add(`q ${rgb} rg ${f(x + r)} ${f(y)} m ${f(x + r)} ${f(y + k)} ${f(x + k)} ${f(y + r)} ${f(x)} ${f(y + r)} c ${f(x - k)} ${f(y + r)} ${f(x - r)} ${f(y + k)} ${f(x - r)} ${f(y)} c ${f(x - r)} ${f(y - k)} ${f(x - k)} ${f(y - r)} ${f(x)} ${f(y - r)} c ${f(x + k)} ${f(y - r)} ${f(x + r)} ${f(y - k)} ${f(x + r)} ${f(y)} c f Q`);
+  }
+  /** Imagen JPEG colocada en el rectángulo dado. */
+  image(img: PdfImage, x: number, yTop: number, w: number, h: number) {
+    const n = this.useImage(img);
+    this.add(`q ${f(w)} 0 0 ${f(h)} ${f(x)} ${f(H - yTop - h)} cm /Im${n} Do Q`);
+  }
 }
 
-function assemble(pages: string[][]): string {
+/**
+ * Convierte un data URL JPEG en imagen embebible: bytes latin1 + dimensiones
+ * leídas de la cabecera del JPEG. null si no es un JPEG válido.
+ */
+export function pdfImageFromDataUrl(key: string, dataUrl: string): PdfImage | null {
+  const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl ?? "");
+  if (!m) return null;
+  let bin: string;
+  try { bin = atob(m[1]); } catch { return null; }
+  const bytes: number[] = [];
+  for (let i = 0; i < bin.length; i++) bytes.push(bin.charCodeAt(i));
+  // marcador SOF0/SOF2 (0xFFC0/0xFFC2): altura y ancho
+  for (let i = 2; i < bytes.length - 9; i++) {
+    if (bytes[i] === 0xff && (bytes[i + 1] === 0xc0 || bytes[i + 1] === 0xc2)) {
+      return { key, bytes: bin, w: (bytes[i + 7] << 8) | bytes[i + 8], h: (bytes[i + 5] << 8) | bytes[i + 6] };
+    }
+  }
+  return null;
+}
+
+function assemble(pages: string[][], images: PdfImage[] = [], imagesPerPage: Array<PdfImage[]> = []): string {
   const objs: string[] = [];
   const kids: string[] = [];
   const first = 5;
+  const imageObjId = (img: PdfImage) => first + pages.length * 2 + images.indexOf(img);
   pages.forEach((_, i) => kids.push(`${first + i * 2} 0 R`));
   objs.push("<</Type/Catalog/Pages 2 0 R>>");
   objs.push(`<</Type/Pages/Kids[${kids.join(" ")}]/Count ${pages.length}>>`);
@@ -113,9 +163,14 @@ function assemble(pages: string[][]): string {
   objs.push("<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold/Encoding/WinAnsiEncoding>>");
   pages.forEach((ops, i) => {
     const stream = ops.join("\n");
-    objs.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]/Resources<</Font<</F1 3 0 R/F2 4 0 R>>>>/Contents ${first + i * 2 + 1} 0 R>>`);
+    const used = imagesPerPage[i] ?? [];
+    const xobj = used.length ? `/XObject<<${used.map((im) => `/Im${images.indexOf(im) + 1} ${imageObjId(im)} 0 R`).join("")}>>` : "";
+    objs.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]/Resources<</Font<</F1 3 0 R/F2 4 0 R>>${xobj}>>/Contents ${first + i * 2 + 1} 0 R>>`);
     objs.push(`<</Length ${stream.length}>>\nstream\n${stream}\nendstream`);
   });
+  for (const img of images) {
+    objs.push(`<</Type/XObject/Subtype/Image/Width ${img.w}/Height ${img.h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${img.bytes.length}>>\nstream\n${img.bytes}\nendstream`);
+  }
   let out = "%PDF-1.4\n";
   const offsets: number[] = [];
   objs.forEach((body, i) => {
@@ -264,8 +319,8 @@ export function buildQuotePdf(budget: APUBudget, brand: QuoteBrand, meta: QuoteM
 }
 
 /** PDF Carta multipágina a partir de páginas de operaciones ya dibujadas (lo usan otros documentos: órdenes de compra). */
-export function assembleLetter(pages: string[][]): Uint8Array {
-  const bytes = assemble(pages);
+export function assembleLetter(pages: string[][], images: PdfImage[] = [], imagesPerPage: Array<PdfImage[]> = []): Uint8Array {
+  const bytes = assemble(pages, images, imagesPerPage);
   return Uint8Array.from(bytes, (c) => c.charCodeAt(0) & 0xff);
 }
 

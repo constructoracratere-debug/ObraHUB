@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useRef } from "react";
 import type { APUBudget, APUItem, APULineItem } from "@/lib/budget";
+import { linkPlanToBudget, spacesOf, whereText, type PlanMap } from "@/lib/plan-map";
+import { PlanMapCanvas } from "./plan-map-canvas";
 import { recalcItem, recalcTotals } from "@/lib/budget";
 import { unitCostAlert } from "@/lib/budget-guards";
 import { formatCOP } from "@/lib/prices";
@@ -44,6 +46,8 @@ export function CostosTool({
   const [actualsOpen, setActualsOpen] = useState(false);
   const [inboxOpen, setInboxOpen] = useState(false);
   const [blueprintOpen, setBlueprintOpen] = useState(false);
+  /** 📍 el plano subido: viaja con el presupuesto para decir DÓNDE se hace cada partida */
+  const planoRef = useRef<PlanMap | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(() => {
     if (typeof window === "undefined") return false;
@@ -216,7 +220,7 @@ export function CostosTool({
       if (!res.ok) {
         throw new Error(typeof data.error === "string" ? data.error : "Error al generar");
       }
-      setBudget(data.budget);
+      setBudget(linkPlanToBudget(data.budget, planoRef.current));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error al generar el presupuesto");
     } finally {
@@ -318,9 +322,14 @@ function updateItemValues(ci: number, ii: number, patch: ItemPatch) {
         open={blueprintOpen}
         defaultTrade={TRADE_PRESETS.find((t) => t.id === selectedTrade)?.label}
         onClose={() => setBlueprintOpen(false)}
-        onApplyToBudget={(txt) => setPrompt(txt)}
+        onApplyToBudget={(txt, plano) => {
+          planoRef.current = plano ?? null;
+          setPrompt(txt);
+        }}
       />
       {inboxOpen && <ApprovalInboxModal onClose={() => setInboxOpen(false)} />}
+      {/* 📍 DÓNDE: el plano con los espacios de cada partida, pintados */}
+      {budget?.plano?.espacios?.length ? <WhereCard key={budget.plano.imagen.length + budget.plano.espacios.length} budget={budget} /> : null}
       {actualsOpen && budget && (
         <BudgetActualsModal
           open={actualsOpen}
@@ -963,6 +972,43 @@ function APUCategory({
         ))}
       </div>
       <p className="mt-1 text-[9.5px] text-slate-600">Cantidad = lo que se usa por cada {unitHint}</p>
+    </div>
+  );
+}
+
+/**
+ * 📍 ¿Dónde se hace cada cosa? — el plano del presupuesto con sus espacios numerados.
+ * Se elige una partida y sus espacios quedan pintados de verde; las que son de toda la obra pintan todos.
+ */
+function WhereCard({ budget }: { budget: APUBudget }) {
+  const plano = budget.plano!;
+  const items = budget.capitulos.flatMap((c) => c.items.map((it) => ({ codigo: it.codigo, descripcion: it.descripcion, espacios: it.espacios ?? [] })));
+  const [active, setActive] = useState(0);
+  const it = items[active];
+  if (!it) return null;
+  const on = it.espacios.length > 0 ? it.espacios : plano.espacios.map((e) => e.id);
+  return (
+    <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/[0.05] p-3">
+      <p className="text-xs font-bold text-emerald-200">📍 ¿Dónde se hace cada cosa?</p>
+      <p className="mt-0.5 text-[11px] text-slate-400">Elige una partida: sus espacios quedan en verde en el plano. Así le muestras a cualquiera adónde ir, aunque no sepa leer planos.</p>
+      <div className="mt-2.5 grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+        <PlanMapCanvas imagen={plano.imagen} espacios={plano.espacios} highlight={on} maxHeight={380} />
+        <div className="min-w-0">
+          <p className="text-[11px] font-bold text-white">{it.descripcion}</p>
+          <p className="text-[11px] text-emerald-200">{whereText(it.espacios, plano.espacios)}</p>
+          <p className="mt-0.5 text-[10px] text-slate-500">{spacesOf(it.espacios.length ? it.espacios : plano.espacios.map((e) => e.id), plano.espacios).map((e) => `${e.id} ${e.nombre}`).join(" · ")}</p>
+          <ul className="mt-2 max-h-72 space-y-0.5 overflow-y-auto pr-1">
+            {items.map((x, i) => (
+              <li key={x.codigo}>
+                <button type="button" onClick={() => setActive(i)} className={`flex w-full items-start gap-1.5 rounded px-1.5 py-1 text-left text-[11px] ${i === active ? "bg-emerald-400/20 text-white" : "text-slate-300 hover:bg-white/5"}`}>
+                  <span className="mt-px shrink-0 font-mono text-[9.5px] text-slate-500">{x.codigo}</span>
+                  <span className="min-w-0 truncate">{x.descripcion}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
     </div>
   );
 }

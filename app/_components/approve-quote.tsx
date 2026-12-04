@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { formatCOP } from "@/lib/prices";
 import type { QuoteLinkPayload, QuoteSignature, ScheduleLink } from "@/lib/quotes/link-store";
+import { PlanMapCanvas } from "@/app/_components/plan-map-canvas";
 
 type Loaded = { payload: QuoteLinkPayload; signed?: QuoteSignature };
 
@@ -163,9 +164,21 @@ function ScheduleSection({ schedule }: { schedule: ScheduleLink }) {
                   {t.guide ? (
                     <details className="rounded-lg bg-white/[0.03] px-2 py-1">
                       <summary className="flex cursor-pointer list-none items-baseline justify-between gap-2 text-[11px]">
-                        <span className="min-w-0 text-slate-200">{t.name} <span className="text-[9.5px] font-semibold text-sky-300">· cómo se hace</span></span>
+                        <span className="min-w-0 text-slate-200">{t.name} <span className="text-[9.5px] font-semibold text-sky-300">· {schedule.plano && t.donde ? "dónde y cómo" : "cómo se hace"}</span></span>
                         <span className="shrink-0 font-mono text-[10px] text-sky-200">{dayLabel(t.start)} – {dayLabel(t.end)}</span>
                       </summary>
+                      {schedule.plano && t.donde && (
+                        <div className="mt-2 rounded-lg border border-emerald-400/25 bg-emerald-500/[0.07] p-2">
+                          <p className="text-[11px] font-bold text-emerald-200">📍 DÓNDE: {t.donde}</p>
+                          <p className="mb-1.5 text-[10px] text-slate-400">En el plano, en verde:</p>
+                          <PlanMapCanvas imagen={schedule.plano.imagen} espacios={schedule.plano.espacios} highlight={t.espacios ?? []} maxHeight={260} />
+                          <p className="mt-1.5 text-[10px] leading-snug text-slate-400">
+                            {t.espacios && t.espacios.length > 0
+                              ? `Ve al espacio${t.espacios.length > 1 ? "s" : ""} ${t.espacios.join(", ")}: ${schedule.plano.espacios.filter((e) => t.espacios?.includes(e.id)).map((e) => e.nombre).join(", ")}.`
+                              : "Es de toda la obra: se hace en todos los espacios."}
+                          </p>
+                        </div>
+                      )}
                       <ActivitySteps guide={t.guide} />
                     </details>
                   ) : (

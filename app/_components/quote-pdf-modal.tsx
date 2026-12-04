@@ -105,7 +105,7 @@ export function QuotePdfModal({
     if (!includeSchedule) return null;
     try { return budgetToSchedule(budget, new Date(`${startDate}T12:00:00`), { crews, workSaturdays }); } catch { return null; }
   }, [budget, startDate, includeSchedule, crews, workSaturdays]); // eslint-disable-line react-hooks/exhaustive-deps
-  const schedule = useMemo(() => (tasks ? scheduleSummary(tasks) : null), [tasks]);
+  const schedule = useMemo(() => (tasks ? scheduleSummary(tasks, budget.plano ?? null) : null), [tasks, budget.plano]); // eslint-disable-line react-hooks/exhaustive-deps
   const scheduleNote = schedule
     ? `Cronograma adjunto: ${new Date(`${schedule.start}T12:00:00`).toLocaleDateString("es-CO", { day: "numeric", month: "short", year: "numeric" })} → ${new Date(`${schedule.end}T12:00:00`).toLocaleDateString("es-CO", { day: "numeric", month: "short", year: "numeric" })} (${schedule.days} días, ${schedule.tasks.length} actividades).`
     : undefined;

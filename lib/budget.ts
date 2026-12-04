@@ -26,6 +26,8 @@ export type APUItem = {
   escenarios?: APUEscenario[];
   /** aviso para el usuario: el precio por unidad no se explica, hay que revisarlo */
   alerta?: string;
+  /** 📍 ids de los espacios del plano donde se hace esta partida ([] o ausente = toda la obra) */
+  espacios?: number[];
 };
 
 export type APUEscenario = {
@@ -49,6 +51,8 @@ export type APULineItem = {
 
 export type APUBudget = {
   titulo: string;
+  /** 📍 el plano del que salió el presupuesto, con sus espacios numerados (si se subió uno) */
+  plano?: import("./plan-map").PlanMap | null;
   capitulos: Array<{
     nombre: string;
     items: APUItem[];

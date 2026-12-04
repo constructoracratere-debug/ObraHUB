@@ -29,8 +29,12 @@ export type ScheduleLink = {
   start: string;
   end: string;
   days: number;
+  /** 📍 plano con sus espacios numerados: dice DÓNDE se hace cada actividad */
+  plano?: { imagen: string; espacios: Array<{ id: number; nombre: string; x: number; y: number; w: number; h: number }> };
   tasks: Array<{
     name: string; start: string; end: string; chapter: string;
+    espacios?: number[];
+    donde?: string;
     /** 📘 guía corta de la actividad (para quien la ejecuta sin saber leer planos) */
     guide?: { queEs: string; pasos: string[]; listo: string[]; advertencia?: string };
   }>;
@@ -66,8 +70,13 @@ export function cleanPayload(p: Partial<QuoteLinkPayload>): QuoteLinkPayload {
             start: clip(p.schedule.start, 10),
             end: clip(p.schedule.end, 10),
             days: Math.max(0, Number(p.schedule.days) || 0),
+            ...(p.schedule.plano && typeof p.schedule.plano.imagen === "string" && p.schedule.plano.imagen.startsWith("data:image/jpeg") && p.schedule.plano.imagen.length < 900_000 && Array.isArray(p.schedule.plano.espacios)
+              ? { plano: { imagen: p.schedule.plano.imagen, espacios: p.schedule.plano.espacios.slice(0, 40).map((e) => ({ id: Number(e?.id) || 0, nombre: clip(e?.nombre, 28), x: Number(e?.x) || 0, y: Number(e?.y) || 0, w: Number(e?.w) || 0, h: Number(e?.h) || 0 })) } }
+              : {}),
             tasks: p.schedule.tasks.slice(0, 80).map((t) => ({
               name: clip(t?.name, 120), start: clip(t?.start, 10), end: clip(t?.end, 10), chapter: clip(t?.chapter, 60),
+              ...(Array.isArray(t?.espacios) && t.espacios.length ? { espacios: t.espacios.slice(0, 40).map(Number) } : {}),
+              ...(t?.donde ? { donde: clip(t.donde, 160) } : {}),
               ...(t?.guide && Array.isArray(t.guide.pasos) && t.guide.pasos.length
                 ? { guide: { queEs: clip(t.guide.queEs, 300), pasos: t.guide.pasos.slice(0, 14).map((x: string) => clip(x, 240)), listo: (t.guide.listo ?? []).slice(0, 6).map((x: string) => clip(x, 200)), ...(t.guide.advertencia ? { advertencia: clip(t.guide.advertencia, 240) } : {}) } }
                 : {}),

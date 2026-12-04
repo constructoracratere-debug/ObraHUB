@@ -4,6 +4,8 @@ import { useRef, useState } from "react";
 import type { BlueprintResult } from "@/lib/blueprint/reader";
 import { formatCOP } from "@/lib/prices";
 import { LiveBuildStage } from "./live-build-stage";
+import { PlanMapCanvas } from "./plan-map-canvas";
+import { type PlanMap, type PlanSpace } from "@/lib/plan-map";
 
 const TRADES = [
   "Electricidad (acometidas, cable, puntos, tableros)",
@@ -38,6 +40,22 @@ const fileToDataUrl = (file: File) =>
     reader.readAsDataURL(file);
   });
 
+/** Copia más liviana de una imagen (para guardarla con el presupuesto y verla en el celular). */
+const shrink = (src: string, max: number) =>
+  new Promise<string>((resolve, reject) => {
+    const im = new Image();
+    im.onerror = () => reject(new Error("No se pudo reducir el plano."));
+    im.onload = () => {
+      const sc = Math.min(1, max / Math.max(im.width, im.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(im.width * sc);
+      c.height = Math.round(im.height * sc);
+      c.getContext("2d")?.drawImage(im, 0, 0, c.width, c.height);
+      resolve(c.toDataURL("image/jpeg", 0.72));
+    };
+    im.src = src;
+  });
+
 export function BlueprintReaderModal({
   open,
   onClose,
@@ -47,7 +65,7 @@ export function BlueprintReaderModal({
   open: boolean;
   onClose: () => void;
   defaultTrade?: string;
-  onApplyToBudget: (promptText: string) => void;
+  onApplyToBudget: (promptText: string, plano?: PlanMap | null) => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [images, setImages] = useState<string[]>([]);
@@ -55,6 +73,9 @@ export function BlueprintReaderModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<BlueprintResult | null>(null);
+  /** 📍 espacios del plano, editables por el usuario (la IA los ubica aproximados) */
+  const [spaces, setSpaces] = useState<PlanSpace[]>([]);
+  const [picked, setPicked] = useState<number | null>(null);
 
   if (!open) return null;
 
@@ -84,7 +105,10 @@ export function BlueprintReaderModal({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "No se pudo leer el plano");
-      setResult(data as BlueprintResult);
+      const r = data as BlueprintResult;
+      setResult(r);
+      setSpaces(Array.isArray(r.espacios) ? r.espacios : []);
+      setPicked(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Error inesperado");
     } finally {
@@ -92,8 +116,25 @@ export function BlueprintReaderModal({
     }
   };
 
+  /** El plano que viaja con el presupuesto: una copia liviana de la lámina (900 px) + los espacios ya corregidos. */
+  async function apply() {
+    if (!result) return;
+    let plano: PlanMap | null = null;
+    if (result.laminaPlano != null && spaces.length > 0) {
+      try {
+        plano = { imagen: await shrink(images[result.laminaPlano], 900), espacios: spaces };
+      } catch {
+        plano = { imagen: images[result.laminaPlano], espacios: spaces };
+      }
+    }
+    onApplyToBudget(result.promptParaPresupuesto, plano);
+    onClose();
+  }
+
   const reset = () => {
     setResult(null);
+    setSpaces([]);
+    setPicked(null);
     setImages([]);
     setError(null);
   };
@@ -211,6 +252,67 @@ export function BlueprintReaderModal({
                 Costo directo {formatCOP(p.costoDirecto)} = mano de obra {formatCOP(p.manoDeObra)} + materiales {formatCOP(p.materiales)}. Acabados de primera línea: hasta {formatCOP(p.premium)}.
               </p>
 
+              {/* 📍 DÓNDE: el plano con sus espacios numerados, para corregir con un toque */}
+              {result.laminaPlano != null && images[result.laminaPlano] && (
+                <div className="rounded-xl border border-emerald-400/25 bg-emerald-500/[0.06] p-4">
+                  <p className="text-xs font-bold text-emerald-200">📍 ¿Dónde es cada espacio? (mira que las burbujas estén bien puestas)</p>
+                  <p className="mt-1 text-[11px] text-slate-300">
+                    Toca un espacio para elegirlo, arrástralo para moverlo y estíralo de la esquina. Toca un sitio vacío del plano para agregar uno que falte.
+                    Así el cronograma te dirá <b>en cuál espacio</b> se hace cada actividad.
+                  </p>
+                  <div className="mt-2.5 flex flex-col gap-3 md:flex-row">
+                    <div className="min-w-0 flex-1">
+                      <PlanMapCanvas
+                        imagen={images[result.laminaPlano]}
+                        espacios={spaces}
+                        selectedId={picked}
+                        onSelect={setPicked}
+                        onAdd={(x, y) => {
+                          const s: PlanSpace = { id: Math.max(0, ...spaces.map((e) => e.id)) + 1, nombre: `ESPACIO ${Math.max(0, ...spaces.map((e) => e.id)) + 1}`, x: Math.max(0, Math.min(0.88, x - 0.06)), y: Math.max(0, Math.min(0.88, y - 0.06)), w: 0.12, h: 0.12 };
+                          setSpaces((prev) => [...prev, s]);
+                          setPicked(s.id);
+                        }}
+                        onMove={(id, x, y) => setSpaces((prev) => prev.map((e) => (e.id === id ? { ...e, x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 } : e)))}
+                        onResize={(id, w, h) => setSpaces((prev) => prev.map((e) => (e.id === id ? { ...e, w: Math.round(w * 1000) / 1000, h: Math.round(h * 1000) / 1000 } : e)))}
+                      />
+                    </div>
+                    <div className="w-full shrink-0 space-y-2 md:w-56">
+                      {spaces.length === 0 && <p className="text-[11px] text-amber-300">No ubicamos ningún espacio. Toca el plano donde haya uno para agregarlo.</p>}
+                      {spaces.length > 0 && (
+                        <ul className="max-h-56 space-y-0.5 overflow-y-auto pr-1 text-[11px]">
+                          {spaces.map((s) => (
+                            <li key={s.id}>
+                              <button type="button" onClick={() => setPicked(s.id)} className={`flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left ${picked === s.id ? "bg-amber-400/20 text-white" : "text-slate-300 hover:bg-white/5"}`}>
+                                <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-white bg-slate-700 text-[9px] font-bold">{s.id}</span>
+                                <span className="truncate">{s.nombre}</span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {picked != null && spaces.some((e) => e.id === picked) && (
+                        <div className="space-y-1.5 rounded-lg border border-white/10 bg-white/[0.03] p-2">
+                          <label className="block text-[10px] font-bold uppercase text-slate-400">Nombre del espacio {picked}</label>
+                          <input
+                            value={spaces.find((e) => e.id === picked)?.nombre ?? ""}
+                            onChange={(e) => setSpaces((prev) => prev.map((sp) => (sp.id === picked ? { ...sp, nombre: e.target.value.toUpperCase().slice(0, 28) } : sp)))}
+                            placeholder="Ej.: BAÑO PRINCIPAL"
+                            className="w-full rounded border border-white/10 bg-[#050b14] px-2 py-1 text-[11px] text-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => { setSpaces((prev) => prev.filter((sp) => sp.id !== picked)); setPicked(null); }}
+                            className="w-full rounded bg-rose-500/20 px-2 py-1 text-[10.5px] font-semibold text-rose-200 hover:bg-rose-500/30"
+                          >
+                            Quitar este espacio
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Explicación en palabras simples */}
               <div className="rounded-xl border border-sky-400/25 bg-sky-500/[0.06] p-4">
                 <p className="text-xs font-bold text-sky-200">📖 ¿Qué dice este plano? (en palabras simples)</p>
@@ -250,7 +352,7 @@ export function BlueprintReaderModal({
                     </details>
                   ))}
                 </div>
-                <p className="mt-1 text-[10.5px] text-slate-500">≈ = no está escrito en el plano, se dedujo por rendimiento o escala. "ajustado" = la cantidad la puso ObraHub con el rendimiento estándar porque la lectura no cuadraba con la unidad. Revísalo antes de dárselo al cliente.</p>
+                <p className="mt-1 text-[10.5px] text-slate-500">≈ = no está escrito en el plano, se dedujo por rendimiento o escala. &quot;ajustado&quot; = la cantidad la puso ObraHub con el rendimiento estándar porque la lectura no cuadraba con la unidad. Revísalo antes de dárselo al cliente.</p>
               </div>
 
               {/* Lo que leyó, para que el oficial lo confirme */}
@@ -287,10 +389,7 @@ export function BlueprintReaderModal({
                 <button
                   type="button"
                   disabled={result.conteo.length === 0}
-                  onClick={() => {
-                    onApplyToBudget(result.promptParaPresupuesto);
-                    onClose();
-                  }}
+                  onClick={() => void apply()}
                   className="rounded-lg bg-emerald-500 px-4 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-40"
                 >
                   ⚡ Pasar al Presupuesto APU Completo →
