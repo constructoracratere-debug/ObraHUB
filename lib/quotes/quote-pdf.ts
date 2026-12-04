@@ -25,6 +25,8 @@ export type QuoteMeta = {
   number: string;
   dateLabel: string;
   approvalUrl?: string;
+  /** p.ej. "Cronograma adjunto: 7 dic 2026 → 12 jun 2027 (188 días)" — se imprime y va en el mensaje */
+  scheduleNote?: string;
 };
 
 const W = 612, H = 792; // Carta en puntos
@@ -91,6 +93,9 @@ export class QuoteDoc {
   }
   hLine(x1: number, yTop: number, x2: number, w = 0.6, color = LINE) {
     this.add(`${color} G ${f(w)} w ${f(x1)} ${f(H - yTop)} m ${f(x2)} ${f(H - yTop)} l S`);
+  }
+  vLine(x: number, yTop1: number, yTop2: number, w = 0.4, color = LINE) {
+    this.add(`${color} G ${f(w)} w ${f(x)} ${f(H - yTop1)} m ${f(x)} ${f(H - yTop2)} l S`);
   }
   rect(x: number, yTop: number, w: number, h: number, fill: string) {
     this.add(`${fill} g ${f(x)} ${f(H - yTop - h)} ${f(w)} ${f(h)} re f`);
@@ -234,6 +239,7 @@ export function buildQuotePdf(budget: APUBudget, brand: QuoteBrand, meta: QuoteM
     y += 11;
     for (const ln of wrap(`Forma de pago: ${brand.paymentTerms}`, R - L, 8)) { d.text(L, y, ln, 8); y += 10; }
     for (const ln of wrap(`Validez de la oferta: ${brand.validityDays} días calendario a partir de la fecha de emisión.`, R - L, 8)) { d.text(L, y, ln, 8); y += 10; }
+    if (meta.scheduleNote) { need(12); for (const ln of wrap(meta.scheduleNote, R - L, 8)) { d.text(L, y, ln, 8); y += 10; } }
 
     // Firmas
     need(70);
@@ -279,6 +285,8 @@ export function buildQuoteMessage(budget: APUBudget, brand: QuoteBrand, meta: Qu
     `💰 *TOTAL: ${formatCOP(total)}*`,
     `📅 Validez: ${brand.validityDays} días`,
     `💳 Forma de pago: ${brand.paymentTerms}`,
+    meta.scheduleNote ? `📅 ${meta.scheduleNote}` : "",
+    meta.scheduleNote ? "📎 Te adjunto 2 PDF: la cotización y el cronograma de obra. Si quieres cambiar algo, respondeme con la propuesta." : "",
     meta.approvalUrl ? `✅ Apruébala aquí con tu firma: ${meta.approvalUrl}` : "",
     brand.phone ? `📞 ${brand.phone}` : "",
     `_Generado con ObraHub_`,

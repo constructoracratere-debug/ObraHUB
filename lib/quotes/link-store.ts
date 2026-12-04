@@ -22,6 +22,14 @@ export type QuoteLinkPayload = {
   phone?: string;
   total: number;
   items: QuoteLinkItem[];
+  /** cronograma que se adjuntó con la cotización (si se adjuntó) */
+  schedule?: ScheduleLink;
+};
+export type ScheduleLink = {
+  start: string;
+  end: string;
+  days: number;
+  tasks: Array<{ name: string; start: string; end: string; chapter: string }>;
 };
 export type QuoteSignature = { name: string; idNumber: string; signedAt: string; signature: string };
 
@@ -48,6 +56,16 @@ export function cleanPayload(p: Partial<QuoteLinkPayload>): QuoteLinkPayload {
       unit: clip(it?.unit, 10),
       sub: Math.max(0, Number(it?.sub) || 0),
     })),
+    ...(p.schedule && Array.isArray(p.schedule.tasks) && p.schedule.tasks.length > 0
+      ? {
+          schedule: {
+            start: clip(p.schedule.start, 10),
+            end: clip(p.schedule.end, 10),
+            days: Math.max(0, Number(p.schedule.days) || 0),
+            tasks: p.schedule.tasks.slice(0, 80).map((t) => ({ name: clip(t?.name, 120), start: clip(t?.start, 10), end: clip(t?.end, 10), chapter: clip(t?.chapter, 60) })),
+          },
+        }
+      : {}),
   };
 }
 

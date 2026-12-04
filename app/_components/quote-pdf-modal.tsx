@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { APUBudget } from "@/lib/budget";
 import { buildQuoteMessage, buildQuotePdf, buildWhatsAppUrl, type QuoteMeta } from "@/lib/quotes/quote-pdf";
+import { buildSchedulePdf, scheduleSummary, type ScheduleSummary } from "@/lib/quotes/schedule-pdf";
+import { budgetToSchedule } from "@/lib/pipeline";
 
 export type ContractorBrand = {
   company: string;
@@ -43,7 +45,7 @@ export function loadContractorBrand(): ContractorBrand {
  * enlace solo lleva un código (https://.../approve/k7Qx2mVp9a). El formato
  * anterior metía la cotización en el enlace y WhatsApp lo cortaba.
  */
-export async function createApprovalLink(budget: APUBudget, brand: ContractorBrand, number: string): Promise<string> {
+export async function createApprovalLink(budget: APUBudget, brand: ContractorBrand, number: string, schedule?: ScheduleSummary | null): Promise<string> {
   const res = await fetch("/api/quotes/link", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -54,6 +56,7 @@ export async function createApprovalLink(budget: APUBudget, brand: ContractorBra
       phone: brand.phone,
       total: budget.resumen.total,
       items: budget.capitulos.flatMap((c) => c.items.map((i) => ({ desc: i.descripcion || "", qty: i.cantidad, unit: i.unidad, sub: i.subtotal }))),
+      ...(schedule ? { schedule } : {}),
     }),
   });
   const data = await res.json();
@@ -85,16 +88,47 @@ export function QuotePdfModal({
     number: `COT-${new Date().toISOString().slice(2, 10).replace(/-/g, "")}-${Math.floor(100 + Math.random() * 900)}`,
     dateLabel: new Date().toLocaleDateString("es-CO", { year: "numeric", month: "long", day: "numeric" }),
   }));
+  const [includeSchedule, setIncludeSchedule] = useState(true);
+  // El cronograma sale del mismo presupuesto (sin IA) y arranca el lunes siguiente
+  const [startDate, setStartDate] = useState(() => {
+    const d = new Date(); d.setDate(d.getDate() + (((8 - d.getDay()) % 7) || 7));
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  });
 
   useEffect(() => { setBrand(loadContractorBrand()); }, []);
 
-  // El enlace se crea una sola vez al abrir (con el número de esta cotización)
-  useEffect(() => {
-    createApprovalLink(budget, loadContractorBrand(), meta.number)
-      .then(setApprovalUrl)
-      .catch((e) => setApprovalError(e instanceof Error ? e.message : "No se pudo crear el enlace de firma"));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [budget]);
+  /** Cronograma: una actividad por partida, con fechas, dependencias y ruta crítica. */
+  const tasks = useMemo(() => {
+    if (!includeSchedule) return null;
+    try { return budgetToSchedule(budget, new Date(`${startDate}T12:00:00`)); } catch { return null; }
+  }, [budget, startDate, includeSchedule]); // eslint-disable-line react-hooks/exhaustive-deps
+  const schedule = useMemo(() => (tasks ? scheduleSummary(tasks) : null), [tasks]);
+  const scheduleNote = schedule
+    ? `Cronograma adjunto: ${new Date(`${schedule.start}T12:00:00`).toLocaleDateString("es-CO", { day: "numeric", month: "short", year: "numeric" })} → ${new Date(`${schedule.end}T12:00:00`).toLocaleDateString("es-CO", { day: "numeric", month: "short", year: "numeric" })} (${schedule.days} días, ${schedule.tasks.length} actividades).`
+    : undefined;
+
+  // El enlace corto se crea la primera vez que hace falta y se renueva si cambia el cronograma
+  const linkRef = useRef<{ key: string; url: string; error: string | null } | null>(null);
+  const linkKey = `${schedule?.start}|${schedule?.end}|${schedule?.tasks.length}`;
+  const getApprovalUrl = async (): Promise<string | undefined> => {
+    const cur = linkRef.current;
+    if (cur && cur.key === linkKey && !cur.error) return cur.url;
+    const savedBrand = loadContractorBrand();
+    try {
+      const url = await createApprovalLink(budget, savedBrand, meta.number, schedule);
+      linkRef.current = { key: linkKey, url, error: null };
+      setApprovalUrl(url); setApprovalError(null);
+      return url;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "No se pudo crear el enlace de firma";
+      linkRef.current = { key: linkKey, url: "", error: msg };
+      setApprovalUrl(undefined); setApprovalError(msg);
+      return undefined;
+    }
+  };
+  useEffect(() => { getApprovalUrl(); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [linkKey]);
+  const linkBusy = includeApproval && !approvalUrl && !approvalError;
 
   const updateBrand = (patch: Partial<ContractorBrand>) => {
     setBrand((prev) => {
@@ -104,48 +138,50 @@ export function QuotePdfModal({
     });
   };
 
-  const fullMeta: QuoteMeta = { ...meta, approvalUrl: includeApproval ? approvalUrl : undefined };
+  const fullMeta: QuoteMeta = { ...meta, approvalUrl: includeApproval ? approvalUrl : undefined, scheduleNote };
 
-  const makeFile = () => {
-    const bytes = buildQuotePdf(budget, brand, fullMeta);
-    const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-    return new File([ab], fileName(meta), { type: "application/pdf" });
+  const toFile = (bytes: Uint8Array, name: string) =>
+    new File([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], name, { type: "application/pdf" });
+  const buildFiles = (withSchedule: boolean): File[] => {
+    const files = [toFile(buildQuotePdf(budget, brand, fullMeta), fileName(meta))];
+    if (withSchedule && tasks && schedule) files.push(toFile(buildSchedulePdf(tasks, budget, brand, { ...meta, approvalUrl: fullMeta.approvalUrl }), `Cronograma-${meta.number}.pdf`));
+    return files;
+  };
+  const download = (file: File) => {
+    const url = URL.createObjectURL(file);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = file.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
   };
 
   const sendWhatsApp = async () => {
     setStatus(null);
-    const file = makeFile();
+    if (includeApproval) await getApprovalUrl();
+    const files = buildFiles(!!schedule);
     const message = buildQuoteMessage(budget, brand, fullMeta);
     const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
-    if (typeof nav.canShare === "function" && nav.canShare?.({ files: [file] })) {
+    if (typeof nav.canShare === "function" && nav.canShare?.({ files })) {
       try {
-        await navigator.share({ files: [file], text: message, title: `Cotización ${meta.number}` });
+        await navigator.share({ files, text: message, title: `Cotización ${meta.number}` });
         return; // el usuario eligió WhatsApp (u otra app) en el panel del celular
       } catch (e) {
         if ((e as { name?: string })?.name === "AbortError") return; // canceló
         // si falla el panel, continúa con el respaldo
       }
     }
-    // Respaldo (computador o navegador sin compartir archivos): descarga + WhatsApp con el texto
-    const url = URL.createObjectURL(file);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = fileName(meta);
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    // Respaldo (computador o navegador sin compartir varios archivos): descarga + WhatsApp con el texto
+    for (const f of files) download(f);
     window.open(buildWhatsAppUrl(message, brand.clientPhone), "_blank", "noopener,noreferrer");
-    setStatus("PDF descargado. Adjúntalo en el chat de WhatsApp que se abrió.");
+    setStatus(files.length > 1 ? "Los 2 PDF se descargaron. Adjúntalos en el chat de WhatsApp que se abrió." : "PDF descargado. Adjúntalo en el chat de WhatsApp que se abrió.");
   };
 
-  const downloadPdf = () => {
-    const file = makeFile();
-    const url = URL.createObjectURL(file);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = fileName(meta);
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
-  };
+  const downloadAll = () => { for (const f of buildFiles(!!schedule)) download(f); };
+  const openFile = (file: File) => window.open(URL.createObjectURL(file), "_blank", "noopener,noreferrer");
+
+  const quoteFile = () => buildFiles(false)[0];
+  const scheduleFile = () => (tasks ? buildFiles(true)[1] : null);
 
   const previewUrl = useMemo(() => {
     try {
@@ -191,6 +227,20 @@ export function QuotePdfModal({
               <input type="checkbox" checked={includeApproval} onChange={(e) => setIncludeApproval(e.target.checked)} className="h-4 w-4 accent-emerald-500" />
               Incluir link para que el cliente apruebe con su firma
             </label>
+                        <label className="flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 text-[11px] text-slate-300">
+              <input type="checkbox" checked={includeSchedule} onChange={(e) => setIncludeSchedule(e.target.checked)} className="h-4 w-4 accent-sky-500" />
+              Adjuntar cronograma de obra (PDF con fechas y ruta crítica)
+            </label>
+            {includeSchedule && (
+              <div className="rounded-lg border border-sky-400/20 bg-sky-500/[0.05] px-3 py-2 text-[11px] text-slate-300">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span>Inicio de obra:</span>
+                  <input type="date" value={startDate} onChange={(e) => e.target.value && setStartDate(e.target.value)} className="rounded border border-white/10 bg-[#050b14] px-2 py-1 text-xs text-white" />
+                </div>
+                {schedule && <p className="mt-1 text-sky-200">{scheduleNote} El cliente lo ve en su enlace y puede proponer cambios.</p>}
+                {!schedule && <p className="mt-1 text-amber-300">Este presupuesto no genera actividades de cronograma (revisa las partidas).</p>}
+              </div>
+            )}
             {includeApproval && approvalError && <p className="text-[10.5px] text-rose-300">No se pudo crear el enlace de firma ({approvalError}). El PDF saldrá sin enlace.</p>}
             {includeApproval && !approvalError && !approvalUrl && <p className="text-[10.5px] text-slate-500">Creando el enlace de firma…</p>}
             {!brand.company.trim() && <p className="text-[10.5px] text-slate-500">Escribe tu nombre o empresa para habilitar el envío.</p>}
@@ -215,18 +265,18 @@ export function QuotePdfModal({
             onClick={sendWhatsApp}
             className="w-full rounded-xl bg-emerald-500 py-3 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-40"
           >
-            📲 Enviar por WhatsApp (PDF + mensaje)
+            📲 Enviar por WhatsApp ({schedule ? "cotización + cronograma" : "PDF"} + mensaje)
           </button>
           <div className="mt-1.5 grid grid-cols-2 gap-2 md:hidden">
-            <button type="button" disabled={!previewUrl} onClick={() => window.open(previewUrl ?? "", "_blank", "noopener,noreferrer")} className="rounded-xl bg-white/10 py-2.5 text-xs font-semibold text-white hover:bg-white/20 disabled:opacity-40">
+            <button type="button" disabled={linkBusy} onClick={() => openFile(quoteFile())} className="rounded-xl bg-white/10 py-2.5 text-xs font-semibold text-white hover:bg-white/20 disabled:opacity-40">
               👁️ Ver PDF
             </button>
-            <button type="button" onClick={downloadPdf} className="rounded-xl bg-white/10 py-2.5 text-xs font-semibold text-white hover:bg-white/20">
-              ⬇️ Descargar PDF
+            <button type="button" disabled={linkBusy} onClick={() => { const f = scheduleFile(); if (f) openFile(f); }} className="rounded-xl bg-white/10 py-2.5 text-xs font-semibold text-white hover:bg-white/20 disabled:opacity-40">
+              👁️ Ver cronograma
             </button>
           </div>
-          <button type="button" onClick={downloadPdf} className="mt-1.5 hidden w-full rounded-xl bg-white/10 py-2.5 text-xs font-semibold text-white hover:bg-white/20 md:block">
-            ⬇️ Solo descargar PDF
+          <button type="button" disabled={linkBusy} onClick={downloadAll} className="mt-1.5 hidden w-full rounded-xl bg-white/10 py-2.5 text-xs font-semibold text-white hover:bg-white/20 disabled:opacity-40 md:block">
+            ⬇️ {schedule ? "Descargar los 2 PDF" : "Solo descargar PDF"}
           </button>
           {status && <p className="mt-1.5 text-[11px] text-sky-300">{status}</p>}
         </div>

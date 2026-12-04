@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { formatCOP } from "@/lib/prices";
-import type { QuoteLinkPayload, QuoteSignature } from "@/lib/quotes/link-store";
+import type { QuoteLinkPayload, QuoteSignature, ScheduleLink } from "@/lib/quotes/link-store";
 
 type Loaded = { payload: QuoteLinkPayload; signed?: QuoteSignature };
 
@@ -101,7 +101,7 @@ function SignaturePad({ onChange }: { onChange: (png: string | null) => void }) 
         <canvas ref={canvas} className="h-full w-full cursor-crosshair"
           onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={up} onPointerCancel={up} />
       </div>
-      <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500">
+      <div className="mt-1.5 flex items-center justify-between gap-3 text-[11px] text-slate-500">
         <span className="min-w-0">Firma con el dedo o el mouse dentro del recuadro</span>
         <button type="button" onClick={clear} className="shrink-0 whitespace-nowrap font-semibold text-slate-600 underline hover:text-slate-900">Borrar</button>
       </div>
@@ -127,6 +127,87 @@ function QuoteTable({ payload }: { payload: QuoteLinkPayload }) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+const dayLabel = (iso: string) => {
+  const d = new Date(`${iso}T12:00:00`);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("es-CO", { day: "numeric", month: "short" });
+};
+
+/** Cronograma adjunto: cuándo empieza, cuándo termina y qué se hace cada semana. */
+function ScheduleSection({ schedule }: { schedule: ScheduleLink }) {
+  const chapters = [...new Set(schedule.tasks.map((t) => t.chapter || "Actividades"))];
+  return (
+    <details className="mt-4 rounded-xl border border-sky-400/20 bg-sky-500/[0.05] p-3">
+      <summary className="cursor-pointer list-none text-xs font-bold text-sky-200">📅 Cronograma de obra</summary>
+      <div className="mt-2 grid grid-cols-3 gap-2 text-center">
+        {[
+          ["Inicio", dayLabel(schedule.start)],
+          ["Terminación", dayLabel(schedule.end)],
+          ["Duración", `${schedule.days} días`],
+        ].map(([k, v]) => (
+          <div key={k} className="rounded-lg bg-white/5 px-1 py-2">
+            <p className="text-[10px] uppercase text-slate-400">{k}</p>
+            <p className="text-xs font-bold text-white">{v}</p>
+          </div>
+        ))}
+      </div>
+      <div className="mt-3 space-y-2">
+        {chapters.map((ch) => (
+          <div key={ch}>
+            <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{ch}</p>
+            <ul className="mt-0.5 space-y-0.5">
+              {schedule.tasks.filter((t) => (t.chapter || "Actividades") === ch).map((t, i) => (
+                <li key={i} className="flex items-baseline justify-between gap-2 text-[11px]">
+                  <span className="min-w-0 text-slate-200">{t.name}</span>
+                  <span className="shrink-0 font-mono text-[10px] text-sky-200">{dayLabel(t.start)} – {dayLabel(t.end)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+      <p className="mt-2 text-[10px] text-slate-500">Fechas en días calendario. Pueden cambiar por clima o por cambios en el alcance; si eso pasa, te avisamos antes.</p>
+    </details>
+  );
+}
+
+/** El cliente escribe qué quiere cambiar y se lo manda al contratista por WhatsApp. */
+function ProposeChanges({ payload }: { payload: QuoteLinkPayload }) {
+  const [text, setText] = useState("");
+  const [copied, setCopied] = useState(false);
+  const digits = (payload.phone ?? "").replace(/\D/g, "").replace(/^0+/, "");
+  const message = `Hola ${payload.brand}, revisé la cotización ${payload.number} (${payload.title}) y quiero proponerte cambios:\n\n${text.trim()}`;
+  const send = () => {
+    if (!text.trim()) return;
+    if (digits) {
+      window.open(`https://wa.me/${digits.length === 10 ? `57${digits}` : digits}?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
+      return;
+    }
+    navigator.clipboard?.writeText(message);
+    setCopied(true);
+  };
+  return (
+    <details className="mt-3 rounded-xl border border-amber-400/25 bg-amber-500/[0.05] p-3">
+      <summary className="cursor-pointer list-none text-xs font-bold text-amber-200">✏️ Quiero proponer cambios</summary>
+      <p className="mt-1.5 text-[11px] text-slate-300">Cuéntale qué cambiarías (una actividad, un material, una fecha, la forma de pago…). Le llega por WhatsApp.</p>
+      <textarea
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        rows={3}
+        placeholder="Ej.: quitar el enchape del patio y cambiar la pintura a lavable…"
+        className="mt-2 w-full resize-y rounded-lg border border-white/10 bg-[#060b16] px-3 py-2 text-xs text-white"
+      />
+      <button
+        type="button"
+        disabled={!text.trim()}
+        onClick={send}
+        className="mt-2 w-full rounded-xl bg-amber-400 py-2.5 text-xs font-bold text-slate-950 hover:bg-amber-300 disabled:opacity-40"
+      >
+        {digits ? "📲 Enviar mi propuesta por WhatsApp" : copied ? "✔ Propuesta copiada: pégasela a tu contratista" : "Copiar mi propuesta"}
+      </button>
+    </details>
   );
 }
 
@@ -210,6 +291,8 @@ export function ApproveQuote({ linkId, loaded, error, onRetry }: { linkId: strin
 
         <QuoteTable payload={p} />
 
+        {p.schedule && <ScheduleSection schedule={p.schedule} />}
+
         {s ? (
           <div className="mt-6 rounded-xl border border-emerald-400/40 bg-emerald-500/10 p-4">
             <p className="text-center text-sm font-bold text-emerald-200">✅ Cotización aprobada y firmada</p>
@@ -258,6 +341,8 @@ export function ApproveQuote({ linkId, loaded, error, onRetry }: { linkId: strin
             </p>
           </div>
         )}
+
+        {!s && <ProposeChanges payload={p} />}
 
         <p className="mt-4 text-center text-[10px] text-slate-600">Aprobación digital · ObraHub</p>
       </div>
