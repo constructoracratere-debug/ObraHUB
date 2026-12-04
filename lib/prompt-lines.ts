@@ -18,7 +18,6 @@ export function appendLine(prompt: string, line: string): string {
 export function removeLine(prompt: string, line: string): string {
   const l = line.trim();
   const kept = prompt.split("\n").filter((p) => p.trim() !== l);
-  while (kept.length && !kept[0].trim()) kept.shift();
-  while (kept.length && !kept[kept.length - 1].trim()) kept.pop();
-  return kept.join("\n");
+  // sin renglones vacíos seguidos ni al principio ni al final
+  return kept.filter((p, i) => p.trim() || (i > 0 && kept[i - 1].trim() && i < kept.length - 1)).join("\n");
 }
