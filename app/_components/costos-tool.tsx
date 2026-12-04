@@ -9,6 +9,7 @@ import { SiteMeasureModal, type MeasuredEntry } from "./site-measure-modal";
 import { RemodelStudioModal } from "./remodel-studio-modal";
 import { PurchaseOrderModal } from "./purchase-order-modal";
 import { BudgetActualsModal } from "./budget-actuals-modal";
+import { ApprovalInboxModal } from "./approval-inbox-modal";
 import { BlueprintReaderModal } from "./blueprint-reader-modal";
 import { LiveBuildStage } from "./live-build-stage";
 import { QuotePdfModal } from "./quote-pdf-modal";
@@ -40,6 +41,7 @@ export function CostosTool({
   const [remodelOpen, setRemodelOpen] = useState(false);
   const [poOpen, setPoOpen] = useState(false);
   const [actualsOpen, setActualsOpen] = useState(false);
+  const [inboxOpen, setInboxOpen] = useState(false);
   const [blueprintOpen, setBlueprintOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(() => {
@@ -317,6 +319,7 @@ function updateItemValues(ci: number, ii: number, patch: ItemPatch) {
         onClose={() => setBlueprintOpen(false)}
         onApplyToBudget={(txt) => setPrompt(txt)}
       />
+      {inboxOpen && <ApprovalInboxModal onClose={() => setInboxOpen(false)} />}
       {actualsOpen && budget && (
         <BudgetActualsModal
           open={actualsOpen}
@@ -523,6 +526,7 @@ function updateItemValues(ci: number, ii: number, patch: ItemPatch) {
                         setSavedId(null);
                       }, true],
                       ["📦 Órdenes de Compra a proveedores", () => setPoOpen(true), true],
+                      ["✍️ Firmas recibidas", () => setInboxOpen(true), true],
                       ["📊 Presupuesto vs. Ejecutado", () => setActualsOpen(true), true],
                       ["📗 Exportar Excel", handleExportExcel, true],
                     ] as Array<[string, () => void, boolean]>).filter(([, , ok]) => ok).map(([label, fn]) => (

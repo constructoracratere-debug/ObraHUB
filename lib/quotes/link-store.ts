@@ -63,17 +63,47 @@ function newId(): string {
   return s;
 }
 
-export async function saveQuoteLink(payload: QuoteLinkPayload): Promise<string> {
+type Row = {
+  id: string; owner_id?: string; number: string; title: string; brand: string; phone?: string | null; total: number;
+  items: unknown; signed_name?: string | null; signed_id_number?: string | null; signed_at?: string | null; signature?: string | null; created_at?: string;
+};
+
+/** ¿Ya existe la tabla quote_approvals? (si no, se usa el respaldo en archivos). */
+let tableState: Promise<boolean> | null = null;
+async function hasTable(): Promise<boolean> {
+  if (!tableState) {
+    tableState = Promise.resolve(admin().from("quote_approvals").select("id").limit(1)).then((r) => !r.error || r.error.code !== "42P01", () => false);
+    // se vuelve a intentar en la siguiente llamada si falló por red
+    setTimeout(() => { tableState = null; }, 60_000);
+  }
+  return (await tableState) ?? false;
+}
+
+export async function saveQuoteLink(payload: QuoteLinkPayload, ownerId?: string): Promise<string> {
   const id = newId();
   const db = admin();
+  if (await hasTable()) {
+    const { error } = await db.from("quote_approvals").insert({ id, owner_id: ownerId ?? null, ...payload, items: JSON.parse(JSON.stringify(payload.items)) } as never);
+    if (!error) return id;
+    if (ownerId) throw new Error(`No se pudo guardar el enlace: ${error.message}`);
+  }
   const { error } = await db.storage.from(BUCKET).upload(`${DIR}/${id}.json`, JSON.stringify({ payload }), { contentType: "application/json" });
   if (error) throw new Error(`No se pudo guardar el enlace: ${error.message}`);
   return id;
 }
 
+const fromRow = (r: Row): { payload: QuoteLinkPayload; signed?: QuoteSignature } => ({
+  payload: cleanPayload({ number: r.number, title: r.title, brand: r.brand, phone: r.phone ?? undefined, total: r.total, items: Array.isArray(r.items) ? r.items : [] }),
+  signed: r.signed_at && r.signed_name ? { name: r.signed_name, idNumber: r.signed_id_number ?? "", signedAt: r.signed_at, signature: r.signature ?? "" } : undefined,
+});
+
 export async function getQuoteLink(id: string): Promise<{ payload: QuoteLinkPayload; signed?: QuoteSignature } | null> {
   if (!isValidLinkId(id)) return null;
   const db = admin();
+  if (await hasTable()) {
+    const { data } = await db.from("quote_approvals").select("*").eq("id", id).maybeSingle<Row>();
+    if (data) return fromRow(data);
+  }
   const { data, error } = await db.storage.from(BUCKET).download(`${DIR}/${id}.json`);
   if (error || !data) return null;
   try {
@@ -85,7 +115,7 @@ export async function getQuoteLink(id: string): Promise<{ payload: QuoteLinkPayl
   }
 }
 
-/** Guarda la firma del cliente sobre la cotización. */
+/** Guarda la firma del cliente sobre la cotización (en la tabla si existe; si no, en el archivo). */
 export async function signQuoteLink(id: string, sig: Omit<QuoteSignature, "signedAt">): Promise<QuoteSignature | null> {
   if (!isValidLinkId(id)) return null;
   const cur = await getQuoteLink(id);
@@ -98,7 +128,25 @@ export async function signQuoteLink(id: string, sig: Omit<QuoteSignature, "signe
   };
   if (!signed.name || !signed.idNumber || !signed.signature) return null;
   const db = admin();
+  if (await hasTable()) {
+    const { data, error } = await db.from("quote_approvals").update({ signed_name: signed.name, signed_id_number: signed.idNumber, signed_at: signed.signedAt, signature: signed.signature }).eq("id", id).select("id");
+    if (error) throw new Error(`No se pudo guardar la firma: ${error.message}`);
+    if (data && data.length > 0) return signed;
+  }
   const { error } = await db.storage.from(BUCKET).upload(`${DIR}/${id}.json`, JSON.stringify({ payload: cur.payload, signed }), { contentType: "application/json", upsert: true });
   if (error) throw new Error(`No se pudo guardar la firma: ${error.message}`);
   return signed;
+}
+
+export type ApprovalSummary = { id: string; number: string; title: string; total: number; createdAt: string; signed?: QuoteSignature };
+
+/** Cotizaciones de un contratista, las firmadas primero. Solo funciona con la tabla. */
+export async function listApprovals(ownerId: string): Promise<ApprovalSummary[] | null> {
+  if (!(await hasTable())) return null;
+  const { data, error } = await admin().from("quote_approvals").select("id, number, title, total, created_at, signed_name, signed_id_number, signed_at, signature").eq("owner_id", ownerId).order("created_at", { ascending: false }).limit(200);
+  if (error) return null;
+  return ((data ?? []) as Row[]).map((r) => ({
+    id: r.id, number: r.number, title: r.title, total: Number(r.total) || 0, createdAt: r.created_at ?? "",
+    signed: r.signed_at && r.signed_name ? { name: r.signed_name, idNumber: r.signed_id_number ?? "", signedAt: r.signed_at, signature: r.signature ?? "" } : undefined,
+  }));
 }
