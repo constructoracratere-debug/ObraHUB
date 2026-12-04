@@ -62,7 +62,7 @@ check("toda capa usada está declarada", [...used].every((l) => tableLayers.incl
 check(`capas de disciplina A-/S-/I- (${tableLayers.length})`, ["A-MUROS", "A-POCHE", "A-COTAS", "A-EJES", "A-PUERTAS", "A-VENTANAS", "S-COLUMNAS", "S-VIGAS", "I-ELECTRICO", "I-HIDRAULICO"].every((l) => tableLayers.includes(l)));
 check("unidades en METROS (INSUNITS 6)", /\$INSUNITS\n70\n6/.test(dxf));
 const walls = n(/0\nLWPOLYLINE\n100\nAcDbEntity\n8\nA-MUROS\n/g), hatchWalls = n(/0\nHATCH\n100\nAcDbEntity\n8\nA-POCHE\n/g);
-check(`cada segmento de muro = polilínea cerrada + achurado (${walls} muros)`, walls > 20 && walls === hatchWalls);
+check(`cada segmento de muro = polilínea cerrada + achurado (${walls} muros, ${hatchWalls} achurados contando zapatas y columnas)`, walls > 20 && hatchWalls >= walls);
 check("sin líneas sueltas en la capa de muros", n(/0\nLINE\n100\nAcDbEntity\n8\nA-MUROS\n/g) === 0);
 const dims = n(/0\nDIMENSION\n100\nAcDbEntity\n8\nA-COTAS\n/g), blocks = n(/0\nBLOCK\n8\n0\n100\nAcDbBlockBegin\n2\n\*D\d+\n/g);
 check(`cotas DIMENSION reales, cada una con su bloque (${dims})`, dims > 30 && dims === blocks && n(/AcDbRotatedDimension/g) === dims);

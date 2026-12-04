@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "verify": "tsc --noEmit && next build && node scripts/test-pipeline.mjs && node scripts/verify-ifc-z.mjs && node scripts/repro-3d.mjs && node scripts/check-rebar.mjs && node scripts/test-cad-dxf.mjs && npx tsx scripts/test-activity-guide.mts && npx tsx scripts/test-plan-map.mts && npx tsx scripts/test-prompt-lines.mts && npx tsx scripts/test-design-mep.mts && node scripts/test-design-dxf.mjs",
+    "verify": "tsc --noEmit && next build && node scripts/test-pipeline.mjs && node scripts/verify-ifc-z.mjs && node scripts/repro-3d.mjs && node scripts/check-rebar.mjs && node scripts/test-cad-dxf.mjs && npx tsx scripts/test-activity-guide.mts && npx tsx scripts/test-plan-map.mts && npx tsx scripts/test-prompt-lines.mts && npx tsx scripts/test-design-mep.mts && npx tsx scripts/test-openings-fit.mts && node scripts/test-design-dxf.mjs",
     "prepare": "cp scripts/git-pre-push .git/hooks/pre-push 2>/dev/null || true",
     "scrape:prices": "node scripts/scrape-prices.mjs"
   },

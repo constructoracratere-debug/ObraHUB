@@ -29,6 +29,7 @@ export type RoomType =
 export type WallSide = "norte" | "sur" | "este" | "oeste";
 
 /** Skill de diseño activa — declara el alcance normativo y de producto. */
+import { fitWindows } from "./openings-fit";
 export type DesignSkill = 1 | 2;
 // Skill 1: CASAS 1-2 PISOS · Título E (E.3 confinada + E.4 bahareque)
 // Skill 2: VIVIENDA VIS 5-20 PISOS · Título C (pórticos RC) o F (acero)
@@ -675,7 +676,7 @@ export function sanitizeFloorPlan(raw: unknown): FloorPlan {
     if (finalD > maxRY + 0.5 && maxRY >= 3) finalD = Math.round(maxRY * 100) / 100;
   }
 
-  return {
+  const plan: FloorPlan = {
     version: 2,
     skill,
     name: str(o.name, "Proyecto sin nombre", 80),
@@ -695,6 +696,11 @@ export function sanitizeFloorPlan(raw: unknown): FloorPlan {
     finishes,
     designReport,
   };
+  // 🪟🚪 puertas y ventanas fuera de columnas, puertas y divisiones (lib/design/openings-fit.ts)
+  const fitted = fitWindows(plan);
+  plan.windows = fitted.windows;
+  plan.doors = fitted.doors;
+  return plan;
 }
 
 /** Área interior de un espacio (m²). */

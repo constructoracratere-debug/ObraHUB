@@ -53,7 +53,7 @@ type Lt = "CONTINUOUS" | "DASHED" | "CENTER";
 const FAC = { c: 7, lt: "CONTINUOUS" as Lt, lw: 25 };
 const SPEC: Record<string, { c: number; lt: Lt; lw: number }> = {
   "A-MUROS": { c: 7, lt: "CONTINUOUS", lw: 50 },
-  "A-POCHE": { c: 251, lt: "CONTINUOUS", lw: 13 }, // 251 = gris (en AutoCAD los grises son 250–255)
+  "A-POCHE": { c: 9, lt: "CONTINUOUS", lw: 13 }, // gris medio: se ve sobre fondo claro u oscuro (250–255 son casi negros)
   "A-PUERTAS": { c: 6, lt: "CONTINUOUS", lw: 25 },
   "A-VENTANAS": { c: 5, lt: "CONTINUOUS", lw: 25 },
   "A-MOBILIARIO": { c: 9, lt: "CONTINUOUS", lw: 18 },
@@ -64,7 +64,7 @@ const SPEC: Record<string, { c: number; lt: Lt; lw: number }> = {
   "A-CORTE": { c: 7, lt: "CONTINUOUS", lw: 25 },
   "A-FACHADA": { c: 7, lt: "CONTINUOUS", lw: 25 },
   "S-COLUMNAS": { c: 8, lt: "CONTINUOUS", lw: 50 },
-  "S-COLUMNAS-RELLENO": { c: 251, lt: "CONTINUOUS", lw: 13 },
+  "S-COLUMNAS-RELLENO": { c: 9, lt: "CONTINUOUS", lw: 13 },
   "A-FACHADA-SUR": FAC, "A-FACHADA-NORTE": FAC, "A-FACHADA-ESTE": FAC, "A-FACHADA-OESTE": FAC,
   "S-VIGAS": { c: 8, lt: "DASHED", lw: 25 },
   "S-LOSAS": { c: 8, lt: "CONTINUOUS", lw: 35 },
@@ -250,29 +250,39 @@ const sortUniq = (arr: number[]) => [...new Set(arr.map((v) => Math.round(v * 10
 function drawSheet(d: CadBuilder, code: string, title: string, prims: Prim[], ox: number, topY: number): { w: number; h: number } {
   const b = primsBounds(prims);
   if (!isFinite(b.maxX) || !prims.length) return { w: 0, h: 0 };
-  const X = (t: number) => ox + (t - b.minX), Y = (t: number) => topY - (b.maxY - t);
+  // Cada lámina se compuso para papel con su propia escala, y a escala real
+  // quedan tamaños disparatados (el índice medía 10×46 m y los despieces 2 m:
+  // el texto era ilegible al ver la lámina). Se lleva a un tamaño comparable y
+  // el rótulo declara la representación — los textos y cotas no cambian.
+  const dim = Math.max(b.maxX - b.minX, b.maxY - b.minY);
+  const k = dim > 26 ? 26 / dim : dim < 10 ? 10 / dim : 1;
+  const X = (t: number) => ox + (t - b.minX) * k, Y = (t: number) => topY - (b.maxY - t) * k;
+  const K = (v: number) => v * k;
   for (const p of prims) {
     // Regla del archivo: en A-MUROS solo muros CORTADOS (polilínea cerrada +
     // poché). Las líneas de muro que traen las láminas (cortes, detalles,
     // acabados) son trazo de corte y van en A-CORTE.
     const layer = p.l === "MUROS" && p.t !== "F" ? "A-CORTE" : cadLayerName(p.l);
     if (p.t === "L") d.line(layer, X(p.x1), Y(p.y1), X(p.x2), Y(p.y2), { dash: p.dash, lw: p.thin ? 13 : undefined });
-    else if (p.t === "T") d.text(layer, X(p.x), Y(p.y), p.h, p.s, { r: p.r });
-    else if (p.t === "C") d.circle(layer, X(p.x), Y(p.y), p.r);
+    else if (p.t === "T") d.text(layer, X(p.x), Y(p.y), Math.max(K(p.h), 0.16), p.s, { r: p.r });
+    else if (p.t === "C") d.circle(layer, X(p.x), Y(p.y), K(p.r));
     else if (p.t === "H") d.rect(layer, X(p.x), Y(p.y + p.h), X(p.x + p.w), Y(p.y));
     else {
       const x0 = X(p.x), x1 = X(p.x + p.w), yTop = Y(p.y + p.h), yBot = Y(p.y);
-      // poché de muro en corte = contorno + achurado gris; los rellenos de tabla/marca van en negro
-      if (p.l === "MUROS") { d.rect("A-MUROS", x0, yBot, x1, yTop); d.hatch("A-POCHE", x0, yBot, x1, yTop); }
+      // lo cortado (muro, columna, zapata) = contorno + achurado gris; nunca un bloque negro
+      const poche = p.l === "MUROS" || p.l === "CORTE" || Math.min(p.w, p.h) >= 0.15;
+      if (poche) { d.rect(layer === "A-CORTE" ? "A-CORTE" : layer, x0, yBot, x1, yTop); d.hatch("A-POCHE", x0, yBot, x1, yTop); }
       else d.solid(layer, x0, yBot, x1, yTop);
     }
   }
-  const w = b.maxX - b.minX, h = b.maxY - b.minY, m = 0.8; // aire del marco
-  d.rect("A-ROTULO", ox - m, topY - h - m, ox + w + m, topY + m + 0.9);
+  const w = (b.maxX - b.minX) * k, h = (b.maxY - b.minY) * k, m = 0.8; // aire del marco
+  d.rect("A-ROTULO", ox - m, topY - h - m, ox + w + m, topY + m + 1.6);
   // el rótulo se corta para no pisar a la lámina vecina
   const short = title.length > 44 ? title.slice(0, 43).replace(/\s+\S*$/, "") + "…" : title;
-  d.text("A-ROTULO", ox - m + 0.3, topY + m + 0.1, 0.45, `LÁMINA ${code} · ${short}`);
-  return { w: w + 2 * m, h: h + 2 * m + 0.9 };
+  d.text("A-ROTULO", ox - m + 0.3, topY + m + 0.75, 0.5, `LÁMINA ${code} · ${short}`);
+  // la geometría puede ir ampliada o reducida para que se lea: se declara en el rótulo
+  if (Math.abs(k - 1) > 0.01) d.text("A-ROTULO", ox - m + 0.3, topY + m + 0.1, 0.4, k > 1 ? `REPRES. ${k.toFixed(1)}:1 — dibujo ampliado, medir por las cotas` : `REPRES. 1:${(1 / k).toFixed(1)} — dibujo reducido, medir por las cotas`);
+  return { w: w + 2 * m, h: h + 2 * m + 1.6 };
 }
 
 /** PLANTA ARQUITECTÓNICA de un nivel, en metros, con su origen en (ox, oy). */
