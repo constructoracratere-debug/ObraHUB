@@ -7,27 +7,30 @@ import { activityGuide } from "@/lib/schedule/howto";
  * quien ejecuta la obra y no sabe leer planos. Sale de la misma base que el
  * PDF del cronograma y el enlace del cliente (lib/schedule/howto.ts).
  */
+function Section({ title, items, color, numbered }: { title: string; items: string[]; color: string; numbered?: boolean }) {
+  if (items.length === 0) return null;
+  return (
+    <div>
+      <p className={`mb-1 text-[10px] font-bold uppercase tracking-wide ${color}`}>{title}</p>
+      <ol className="space-y-1">
+        {items.map((it, i) => (
+          <li key={i} className="flex gap-2 text-[11.5px] leading-snug text-slate-300">
+            {numbered ? (
+              <span className="mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-sky-500/20 text-[9px] font-bold text-sky-300">{i + 1}</span>
+            ) : (
+              <span className={`shrink-0 ${color}`}>–</span>
+            )}
+            <span>{it}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 export function ActivityGuidePanel({ name, qty, unit }: { name: string; qty?: number; unit?: string }) {
   const g = activityGuide({ name, qty, unit });
   if (!g) return null;
-  const Section = ({ title, items, color, numbered }: { title: string; items: string[]; color: string; numbered?: boolean }) =>
-    items.length > 0 ? (
-      <div>
-        <p className={`mb-1 text-[10px] font-bold uppercase tracking-wide ${color}`}>{title}</p>
-        <ol className="space-y-1">
-          {items.map((it, i) => (
-            <li key={i} className="flex gap-2 text-[11.5px] leading-snug text-slate-300">
-              {numbered ? (
-                <span className="mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-sky-500/20 text-[9px] font-bold text-sky-300">{i + 1}</span>
-              ) : (
-                <span className={`shrink-0 ${color}`}>–</span>
-              )}
-              <span>{it}</span>
-            </li>
-          ))}
-        </ol>
-      </div>
-    ) : null;
 
   return (
     <details className="mt-3 rounded-xl border border-sky-500/25 bg-sky-500/[0.06] p-3" open>
