@@ -15,6 +15,7 @@
  */
 
 import type { FloorPlan, Room, WallSide } from "./schema";
+import { flatRoofDrainage } from "./roof-drain";
 import { findCundinamarcaMunicipio, wgs84ToMagnaOrigenNacional } from "../geo/cundinamarca";
 import { furnishRoom, labelSpot, escalera } from "./symbols";
 
@@ -1304,7 +1305,7 @@ export function roofPlanPrimitives(plan: FloorPlan): Prim[] {
   // Sistemas con cubierta LIVIANA CERCHADA a dos aguas (Título E): la norma
   // manda cubierta inclinada sobre cadenas — losa plana sólo en pórticos.
   const CERCHADA = ["mamposteria_confinada", "bahareque_encamisado", "madera", "guadua", "tierra", "acero_liviano"].includes(plan.structure?.system ?? "");
-  if (CERCHADA) {
+  if (CERCHADA && plan.roofType !== "terraza_plana") {
     const alero = 0.40, pitch = 30;
     out.push({ t: "H", l: "MOBILIARIO", x: -alero, y: -alero, w: W + 2 * alero, h: D + 2 * alero }); // alero
     out.push({ t: "H", l: "MUROS", x: 0, y: 0, w: W, h: D });
@@ -1365,6 +1366,37 @@ export function roofPlanPrimitives(plan: FloorPlan): Prim[] {
   out.push({ t: "L", l: "COTAS", x1: -0.77, y1: -0.07, x2: -0.63, y2: 0.07 });
   out.push({ t: "L", l: "COTAS", x1: -0.77, y1: D - 0.07, x2: -0.63, y2: D + 0.07 });
   out.push({ t: "T", l: "COTAS", x: -1.17, y: D / 2, h: 0.18, s: fmt(D), r: 90 });
+  // ── LOSA PLANA (terraza plana o sistema no cerchado): pendientes + sumideros
+  // + rellas + bajantes. Una losa plana sin desagüe se encharca y filtra.
+  const flat = flatRoofDrainage(W, D);
+  const parapet = plan.roofType === "terraza_plana" ? 0.15 : 0;
+  if (parapet) out.push({ t: "H", l: L, x: 0, y: 0, w: W, h: D });
+  out.push({ t: "H", l: "MOBILIARIO", x: parapet, y: parapet, w: W - 2 * parapet, h: D - 2 * parapet });
+  for (const dr of flat) {
+    // sumidero + bajante pegada al muro
+    out.push({ t: "C", l: L, x: dr.x, y: dr.y, r: 0.14 });
+    out.push({ t: "H", l: L, x: dr.bajante.x - 0.09, y: dr.bajante.y - 0.09, w: 0.18, h: 0.18 });
+    const ry = dr.rella.side === "sur" ? -0.32 : D + 0.32;
+    out.push({ t: "H", l: L, x: dr.x - 0.11, y: dr.rella.y - 0.06, w: 0.22, h: 0.12 });
+    out.push({ t: "T", l: L, x: dr.x + (flat.length > 1 && dr.rella.side === "sur" ? 0.28 : -1.25), y: ry + (dr.rella.side === "sur" ? 0.16 : -0.05), h: 0.15, s: "RELLA 20×10 · CANALETA" });
+    for (const sl of dr.slopes) {
+      // flecha de pendiente: del punto alto al sumidero, con "2%" en el origen
+      const dx = sl.x2 - sl.x1, dy = sl.y2 - sl.y1, Ln = Math.hypot(dx, dy) || 1;
+      const ux = dx / Ln, uy = dy / Ln;
+      out.push({ t: "L", l: L, x1: sl.x1, y1: sl.y1, x2: sl.x2, y2: sl.y2, thin: true });
+      out.push({ t: "L", l: L, x1: sl.x2 - ux * 0.16 - uy * 0.08, y1: sl.y2 - uy * 0.16 + ux * 0.08, x2: sl.x2, y2: sl.y2 });
+      out.push({ t: "L", l: L, x1: sl.x2 - ux * 0.16 + uy * 0.08, y1: sl.y2 - uy * 0.16 - ux * 0.08, x2: sl.x2, y2: sl.y2 });
+      out.push({ t: "T", l: L, x: sl.x1 - 0.22, y: sl.y1 + 0.3, h: 0.16, s: "2%" });
+    }
+    out.push({ t: "T", l: L, x: dr.x + 0.2, y: dr.y + (dr.rella.side === "sur" ? 0.28 : -0.16), h: 0.14, s: 'SUMIDERO Ø4" · BJP Ø4"' });
+  }
+  // divisorias de aguas (línea por donde el agua se parte entre sumideros)
+  if (flat.length > 1) {
+    for (const xs of [W / 2]) out.push({ t: "L", l: "MOBILIARIO", x1: xs, y1: 0, x2: xs, y2: D, thin: true, dash: true });
+    out.push({ t: "T", l: L, x: W / 2 + 0.12, y: D * 0.62, h: 0.14, s: "DIVISORIA DE AGUAS" });
+  }
+  out.push({ t: "T", l: L, x: 0, y: D + 0.85, h: 0.17, s: `LOSA e=12 cm · IMPERMEABILIZADA · PENDIENTE MÍN. 2% A SUMIDERO · ${flat.length} SUMIDERO(S) · ${flat.length} BAJANTE(S) Ø4" A RED PLUVIAL` });
+  out.push({ t: "T", l: L, x: 0, y: D + 0.55, h: 0.17, s: plan.roofType === "terraza_plana" ? "ANTEPECHO h=0.95 m · RELLA DE REBALSE 20×10 CON CANALETA EN CADA SUMIDERO" : "RELLA DE REBALSE 20×10 CON CANALETA EN CADA SUMIDERO · LÁMINA DE AGUAS" });
   out.push({ t: "T", l: L, x: 0, y: D + 1.2, h: 0.26, s: "PLANTA DE CUBIERTAS" });
   return out;
 }

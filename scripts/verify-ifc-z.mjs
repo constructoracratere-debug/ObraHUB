@@ -4,10 +4,27 @@
 import { execSync } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
-execSync("npx tsc lib/design/ifc.ts lib/design/schema.ts lib/design/materials.ts lib/design/materials3d.ts lib/design/symbols.ts lib/design/views.ts lib/design/validate.ts lib/design/knowledge.ts lib/design/geometry.ts lib/design/plumbing.ts lib/design/electrical.ts --outDir .tmp-ifc --module commonjs --target es2020 --skipLibCheck --esModuleInterop", { stdio: "inherit" });
+import { rmSync, mkdirSync, readdirSync, statSync } from "node:fs";
+// Se compila SIEMPRE limpio y se lee el archivo recién generado, buscándolo
+// donde haya quedado. (Regresión: al añadir un import fuera de lib/design el
+// compilador pasó a emitir en .tmp-ifc/design/ y este verificador siguió
+// leyendo el .js plano de días atrás — daba ✓ sobre un modelo viejo.)
+const OUT = path.join(process.cwd(), ".tmp-ifc");
+rmSync(OUT, { recursive: true, force: true });
+mkdirSync(OUT, { recursive: true });
+const findCompiled = (name) => {
+  const walk = (dir) => readdirSync(dir).flatMap((f) => { const fp = path.join(dir, f); return statSync(fp).isDirectory() ? walk(fp) : f === name ? [fp] : []; });
+  const hit = walk(OUT)[0];
+  if (!hit) throw new Error(`no se compiló ${name}`);
+  const age = Date.now() - statSync(hit).mtimeMs;
+  if (age > 120_000) throw new Error(`${name} no es fresco (${Math.round(age / 1000)} s)`);
+  return hit;
+};
+execSync("npx tsc lib/design/ifc.ts lib/design/schema.ts lib/design/materials.ts lib/design/materials3d.ts lib/design/symbols.ts lib/design/views.ts lib/design/validate.ts lib/design/knowledge.ts lib/design/geometry.ts lib/design/plumbing.ts lib/design/electrical.ts lib/design/roof-drain.ts --outDir .tmp-ifc --module commonjs --target es2020 --skipLibCheck --esModuleInterop", { stdio: "inherit" });
 const req = createRequire(import.meta.url);
-const { planToIfc } = req(path.join(process.cwd(), ".tmp-ifc", "ifc.js"));
-const { sanitizeFloorPlan } = req(path.join(process.cwd(), ".tmp-ifc", "schema.js"));
+const { planToIfc } = req(findCompiled("ifc.js"));
+const { sanitizeFloorPlan } = req(findCompiled("schema.js"));
+const compiled = (name) => req(findCompiled(name));
 
 const fft = 3.0;
 const plan = sanitizeFloorPlan({
@@ -40,6 +57,9 @@ const plan = sanitizeFloorPlan({
     { kind: "iluminacion", room: "Sala", x: 2.0, y: 1.5, level: 0 },
     { kind: "interruptor", room: "Alcoba", x: 0.4, y: 2.8, level: 0 },
     { kind: "tomacorriente", room: "Sala", x: 1.0, y: 0.4, level: 0 },
+    // un punto en el PISO 2: su canalización debe quedar en el piso 2 (antes
+    // quedaba por encima del techo: la red ya traía la altura y se le sumaba otra vez)
+    { kind: "iluminacion", room: "Bano", x: 5.5, y: 1.5, level: 1 },
   ] },
   hydro: { points: [
     { kind: "sanitario", room: "Bano", x: 5.9, y: 1.2, level: 1 },
@@ -127,6 +147,42 @@ const cols = rows.filter((r) => r.type === "COLUMN");
 check(`columnas base z-mundo 0, 3 o pedestal -1.2 — got [${[...new Set(cols.map((r) => r.world))].sort()}]`, cols.length > 0 && cols.every((r) => /Pedestal/.test(r.name) ? Math.abs(r.world + 1.2) < 0.01 : [0, 3].some((z) => Math.abs(r.world - z) < 0.01)));
 const furn = rows.filter((r) => r.type === "FURNISHINGELEMENT");
 check(`mobiliario z-mundo 0 o 3 — got [${[...new Set(furn.map((r) => r.world))].sort()}]`, furn.length > 0 && furn.every((r) => [0, 3].some((z) => Math.abs(r.world - z) < 0.01)));
+// ── INSTALACIONES a la altura de su piso: todo tubo, cable, conduit, tablero
+// y acople debe quedar entre el registro enterrado y la ventilación sobre la
+// losa. (Regresión: en casas de dos pisos las redes del piso 2 se dibujaban
+// por encima del techo.) Cada sólido: eje de extrusión + profundidad.
+{
+  const mep = [];
+  for (const [id, e] of ent) {
+    if (!/IFC(PIPESEGMENT|CABLESEGMENT|PIPEFITTING|JUNCTIONBOX|FASTENER|ELECTRICDISTRIBUTIONBOARD|PROTECTIVEDEVICE)/.test(e.type)) continue;
+    const refs = refsOf(id);
+    const pz = placeZ(refs[1]);
+    const rep = ent.get(refs[2] ?? "");
+    for (const i of refsOf(refs[2] ?? "")) {
+      if (ent.get(i)?.type !== "IFCSHAPEREPRESENTATION") continue;
+      for (const j of refsOf(i)) {
+        const sol = ent.get(j);
+        if (sol?.type !== "IFCEXTRUDEDAREASOLID") continue;
+        const sx = refsOf(j);
+        const p = pts.get(refsOf(sx[1])[0]) ?? [0, 0, 0];
+        // la extrusión es local (0,0,1): la dirección REAL es el eje de la
+        // colocación del sólido (Axis), que cada tubo trae rotado
+        const ax = refsOf(sx[1]);
+        const dir = numsOf(ax[1]);
+        const depth = numsOf(j).at(-1) ?? 0;
+        mep.push({ type: e.type, name: ([...e.args.matchAll(/'([^']*)'/g)][1] ?? [, "?"])[1], z0: pz + p[2], z1: pz + p[2] + (dir[2] ?? 1) * depth });
+      }
+    }
+  }
+  const lo = -1.0, hi = plan.levels * fft + 0.8;
+  const out_ = mep.filter((m) => m.z0 < lo || m.z0 > hi || m.z1 < lo || m.z1 > hi);
+  const l2 = mep.filter((m) => /Conduit|fase/.test(m.name));
+  check(`instalaciones a la altura de su piso: ${mep.length} sólidos entre ${lo} y ${hi} m (0 por encima del techo) — got ${out_.length}`, mep.length > 10 && out_.length === 0);
+  for (const o of out_.slice(0, 4)) check(`  ✗ ${o.type} ${o.name}: z ${o.z0.toFixed(2)}→${o.z1.toFixed(2)}`, false);
+  // y en concreto: el conduit del piso 2 corre por el TECHO DEL PISO 2 (≈ 2.85+3), no más arriba
+  const l2cond = mep.filter((m) => /Conduit/.test(m.name) && m.z0 > fft);
+  check(`conduit del piso 2 bajo su propia losa (z ≤ ${fft * 2}) — max ${l2cond.length ? Math.max(...l2cond.map((m) => Math.max(m.z0, m.z1))).toFixed(2) : "sin conduit"}`, l2cond.length > 0 && l2cond.every((m) => Math.max(m.z0, m.z1) <= fft * 2));
+}
 const foot = rows.filter((r) => r.type === "FOOTING");
 check(`zapatas z-mundo=-1.5 (Df NSR-10 E.3.3)`, foot.length > 0 && foot.every((r) => Math.abs(r.world + 1.5) < 0.01));
 
@@ -203,7 +259,7 @@ check("MEP con clases reales (SanitaryTerminal/LightFixture/DistributionBoard) y
   && ![...ifc.matchAll(/IFCBUILDINGELEMENTPROXY\('[^']+',#\d+,'([^']*)'/g)].some((m) => !/Excavaci/i.test(m[1])));
 
 // ── Review #12: codec GUID exacto + unicidad GLOBAL + aridad OPENING ────────
-const { ifcGuidCompress, ifcGuidDecompress } = req(path.join(process.cwd(), ".tmp-ifc", "ifc.js"));
+const { ifcGuidCompress, ifcGuidDecompress } = compiled("ifc.js");
 check("codec GUID buildingSMART: round-trip exacto (compress∘decompress = id)",
   guids.every((g) => ifcGuidCompress(ifcGuidDecompress(g)) === g) && ifcGuidDecompress(ifcGuidCompress("2ac13b9d4f0c8a7b1e2d3f4a5b6c7d8e")).length === 32);
 check("GUIDs ÚNICOS ENTRE PROYECTOS (scope = identidad persistente del plan)", (() => {
@@ -278,7 +334,7 @@ if (process.env.SKIP_IFCOPENSHELL !== "1") {
       check(`red hidrosanitaria REAL en IFC: ${nPipes} tubos (IFCPIPESEGMENT) + ${nFittings} acoples (IFCPIPEFITTING)`, nPipes > 0 && nFittings > 0);
       // Verificador RAS determinístico sobre la red generada.
       {
-        const { buildPlumbingNetwork, checkRas } = req(path.join(process.cwd(), ".tmp-ifc", "plumbing.js"));
+        const { buildPlumbingNetwork, checkRas } = compiled("plumbing.js");
         const net = buildPlumbingNetwork(mepPlan, 0);
         const findings = checkRas(net, mepPlan.hydro.points);
         const bad = findings.filter((x) => !x.ok);
@@ -294,7 +350,7 @@ if (process.env.SKIP_IFCOPENSHELL !== "1") {
       const nFast = (mepIfc.match(/IFCFASTENER\(/g) ?? []).length;
       check(`red eléctrica REAL en IFC: ${nCables} conductores + ${nConduit} conduit + ${nBoards} tablero + ${nProt} protecciones (${nRcd} diferencial) + ${nFast} tacos`, nCables > 0 && nConduit > 0 && nBoards === 1 && nProt >= 2 && nRcd === 1 && nFast > 0);
       {
-        const { buildElectricalNetwork, checkRetie } = req(path.join(process.cwd(), ".tmp-ifc", "electrical.js"));
+        const { buildElectricalNetwork, checkRetie } = compiled("electrical.js");
         const enet = buildElectricalNetwork(mepPlan, 0);
         const findings = checkRetie(enet, mepPlan.electrical.points.filter((p) => p.level === 0));
         const bad = findings.filter((x) => !x.ok);

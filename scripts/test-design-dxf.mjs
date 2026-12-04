@@ -260,7 +260,7 @@ const dxfI = (() => {
 })();
 check("paquete I: I-01 + I-02 en archivo propio", dxfI.includes("I-01 / ") && dxfI.includes("I-02 / "));
 check("paquete I: circuitos dibujados (C1) + cuadro de cargas RETIE con diferenciales 30 mA", dxfI.includes("\n1\nC1\n") && dxfI.includes("CUADRO DE CARGAS") && dxfI.includes("30 mA") && dxfI.includes("Res. 40117"));
-check("paquete I: redes RAS — pendiente 1.5% + ventilación Ø2\" + acometida con contador", dxfI.includes("1.5%") && dxfI.includes('Ø2" VENT') && dxfI.includes("ACUEDUCTO") && dxfI.includes("DOTACIÓN"));
+check("paquete I: redes RAS — núcleos con bajante + colector con pendiente + ventilación + acometida con contador", dxfI.includes('BJ 3"') && dxfI.includes('PEND. 2%') && dxfI.includes('VENT Ø2"') && dxfI.includes("ACUEDUCTO") && dxfI.includes("DOTACIÓN"));
 check("paquete I: capas eléctrico/hidro con DASHED (ACS/ventilación discontinuas)", dxfI.includes("8\nI-HIDRAULICO\n6\nDASHED"));
 check("paquete A PURO: sin cuadro de cargas ni redes (viven en I)", !dxf.includes("CUADRO DE CARGAS") && !dxf.includes("1.5%"));
 check("paquete I solo nace con MEP (sin puntos → null)", (() => {
@@ -289,13 +289,14 @@ check("LIBRERÍA ESTRUCTURAL 3D × sistema: F con perfil I + pletinas + pernos y
     && /Pletina nudo/.test(mad)
     // MAMPOSTERÍA CONFINADA: paquete COMPLETO de acero
     && /Ø3\/8" Vert Col/.test(mam)              // columnas: 4 barras vert
-    && /Fleje Ø1\/4" N Col/.test(mam)            // columnas: flejes individuales
+    && /Fleje Ø1\/4" Col/.test(mam)             // columnas: flejes individuales
     && /Ø3\/8" Cadena/.test(mam)                 // cadenas: 4 barras long
     && /Fleje Cad/.test(mam)                     // cadenas: flejes @0.20
     && /Malla Zap Ø3\/8"/.test(mam)              // zapatas: malla ambos sentidos
     && /Ø1\/2" Pedestal/.test(mam)               // zapatas: 4Ø1/2" pedestal
     && /Ø3\/8" Dintel/.test(mam)                 // dinteles: 2Ø3/8" sobre vanos
-    && /Gancho 135°/.test(mam)                   // amarres 135° NSR-10
+    && /Fleje [^']* G[12]/.test(mam)         // flejes: ganchos a 135° NSR-10
+    && /Gancho 90°/.test(mam)                    // ganchos 90° columna → cadena
     && /Mortero de nivelación/.test(mam)         // mortero bajo zapatas
     && /Impermeabilización/.test(mam);           // impermeab. contrapiso
 })());

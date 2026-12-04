@@ -318,7 +318,9 @@ export function sheetContents(plan: FloorPlan, opts: { urbanization?: MiniUrbani
   const CERCHADA = ["mamposteria_confinada", "bahareque_encamisado", "madera", "guadua", "tierra", "acero_liviano"].includes(plan.structure?.system ?? "");
   sheets.push({
     code: "A-05",
-    title: CERCHADA ? "CUBIERTA INCLINADA — DOS AGUAS · CERCHADA" : "PLANTA DE CUBIERTAS — PLACA MACIZA",
+    title: CERCHADA && plan.roofType !== "terraza_plana"
+      ? "CUBIERTA INCLINADA — DOS AGUAS · CERCHADA"
+      : plan.roofType === "terraza_plana" ? "TERRAZA PLANA — PENDIENTES · SUMIDEROS · BAJANTES" : "PLANTA DE CUBIERTAS — LOSA PLANA · DRENAJES",
     prims: roofPlanPrimitives(plan),
   });
   // A-06 — ACABADOS por nivel: MISMO muro del plano general (bandas con

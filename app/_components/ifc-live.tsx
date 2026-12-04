@@ -1326,8 +1326,10 @@ export function IfcLive({
     const fft = plan.floorToFloor || 2.8;
 
     const addSeg = (a: [number, number, number], b: [number, number, number], zOff: number, r: number, mat: THREE.Material) => {
-      const p1 = new THREE.Vector3(a[0], zOff + a[2], -a[1]);
-      const p2 = new THREE.Vector3(b[0], zOff + b[2], -b[1]);
+      // la red ya trae la altura ABSOLUTA (piso 2 empieza en floorToFloor):
+      // sumarle zOff otra vez la lanzaba por encima del techo
+      const p1 = new THREE.Vector3(a[0], a[2], -a[1]);
+      const p2 = new THREE.Vector3(b[0], b[2], -b[1]);
       const dir = p2.clone().sub(p1);
       const len = dir.length();
       if (len < 0.01) return;
@@ -1351,7 +1353,7 @@ export function IfcLive({
         }
         for (const ft of net.fittings) {
           const sp = new THREE.Mesh(new THREE.SphereGeometry(Math.max(0.045, ft.dia * 0.9), 8, 8), mFit);
-          sp.position.set(ft.at[0], zOff + ft.at[2], -ft.at[1]);
+          sp.position.set(ft.at[0], ft.at[2], -ft.at[1]);
           g.add(sp);
         }
         // Equipos sanitarios y de cocina reconocibles en cerámica blanca (sanitario, lavamanos, ducha, lavaplatos, lavadero)
@@ -1400,7 +1402,7 @@ export function IfcLive({
         const zOff = lvl * fft;
         // Tablero de distribución
         const pb = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.52, 0.16), mPanel);
-        pb.position.set(net.panel.at[0], zOff + net.panel.at[2], -net.panel.at[1]);
+        pb.position.set(net.panel.at[0], net.panel.at[2], -net.panel.at[1]);
         g.add(pb);
         // Electrodo + conductor de polo a tierra (verde)
         addSeg(net.ground.electrode, net.ground.conductorTo, zOff, 0.026, mGnd);

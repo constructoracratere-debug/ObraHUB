@@ -24,6 +24,7 @@
 import type { FloorPlan, ElectricalPoint } from "./schema";
 import type { Prim } from "./views";
 import { plantaPrimitives, mepSymbols, mepLegendPrimitives, primsBounds } from "./views";
+import { HYDRAULIC_MAIN, wetClusters } from "./plumbing";
 
 /** Traslada primitivas (la composición de la lámina I trabaja en metros). */
 const shift = (prims: Prim[], dx: number, dy: number): Prim[] =>
@@ -267,31 +268,72 @@ const DH_OF: Record<string, string> = {
 export function hydroSheetPrimitives(plan: FloorPlan, level = 0): Prim[] {
   const out: Prim[] = mepBase(plan, level);
   const aparatos = (plan.hydro?.points ?? []).filter((p) => p.level === level);
-  const { width: W, depth: D } = plan.outline;
-  // MONTANTE MOJADA: centroide del grupo húmedo (redondeado a 5 cm) —
-  // RAS: áreas húmedas AGRUPADAS, un solo bajante.
-  const mx = aparatos.length
-    ? Math.round((aparatos.reduce((a, p) => a + p.x, 0) / aparatos.length) * 20) / 20 : W / 2;
-  const my = aparatos.length
-    ? Math.round((aparatos.reduce((a, p) => a + p.y, 0) / aparatos.length) * 20) / 20 : D / 2;
+  const first = level === 0;
+  // encima de la bajante hay un cuarto del piso de arriba → VAA; si no, ventila a la losa
+  const coveredAt = (x: number, y: number) => plan.rooms.some((r) => r.level === level + 1 && x >= r.x - 0.05 && x <= r.x + r.width + 0.05 && y >= r.y - 0.05 && y <= r.y + r.depth + 0.05);
+  const lvlName = first ? "PB" : `N${level + 1}`;
+  // Punto fijo fuera de la casa (esquina suroeste): la misma montante y el
+  // mismo registro para TODOS los pisos (lib/design/plumbing.ts HYDRAULIC_MAIN).
+  const [feedX, feedY] = HYDRAULIC_MAIN.feed;
+  const [drainX, drainY] = HYDRAULIC_MAIN.drain;
+  const label = (x: number, y: number, t: string, h = 0.14) => out.push({ t: "T", l: H, x, y, h, s: t });
+  const node = (x: number, y: number, r = 0.12) => {
+    out.push({ t: "C", l: H, x, y, r });
+    out.push({ t: "C", l: H, x, y, r: r * 0.45 });
+  };
 
-  // ACOMETIDA (lado oeste, a la altura del grupo húmedo) + CONTADOR en caja:
-  // la red pública llega y SE MARCA (RAS título A/B).
-  const ay = Math.min(Math.max(my, 0.6), D - 0.6);
-  out.push({ t: "H", l: H, x: -1.15, y: ay - 0.2, w: 0.4, h: 0.4 });
-  out.push({ t: "T", l: TX, x: -1.45, y: ay + 0.34, h: 0.19, s: 'Ø3/4" ACUEDUCTO' });
-  out.push({ t: "T", l: TX, x: -1.45, y: ay + 0.1, h: 0.19, s: "+ CONTADOR" });
-  routeL(out, H, -0.75, ay, mx, my);
-
-  // Por CADA aparato: derivación de AGUA FRÍA (montante → aparato) y su
-  // DESAGÜE (aparato → montante, desfasado −0.12 para leerse como red
-  // paralela — jamás una sola línea haciendo de las dos).
-  for (const p of aparatos) {
-    if (p.kind === "calentador") continue;
-    routeL(out, H, mx, my, p.x, p.y);
-    routeL(out, H, p.x, p.y - 0.12, mx, my - 0.12);
+  // ── ACOMETIDA + CONTADOR y REGISTRO: solo en el primer piso ──────────────
+  if (first && aparatos.length) {
+    out.push({ t: "H", l: H, x: feedX - 1.15, y: feedY - 0.2, w: 0.4, h: 0.4 });
+    out.push({ t: "T", l: TX, x: feedX - 1.45, y: feedY + 0.55, h: 0.19, s: 'Ø3/4" ACUEDUCTO' });
+    out.push({ t: "T", l: TX, x: feedX - 1.45, y: feedY + 0.33, h: 0.19, s: "+ CONTADOR" });
+    routeL(out, H, feedX - 0.75, feedY, feedX, feedY);
+    out.push({ t: "H", l: H, x: drainX - 0.32, y: drainY - 0.32, w: 0.64, h: 0.64 });
+    out.push({ t: "T", l: TX, x: drainX - 1.05, y: drainY - 0.72, h: 0.19, s: "C.I. Ø 0.70" });
   }
-  if (aparatos.length) out.push({ t: "T", l: H, x: mx + 0.12, y: my + 0.14, h: 0.14, s: 'Ø3/4"' });
+
+  for (const cl of wetClusters(aparatos)) {
+    const sx = cl.x, sy = cl.y;
+    const toRoof = level === Math.max(1, plan.levels) - 1 || !coveredAt(sx, sy);
+    // ── NÚCLEO HÚMEDO: su bajante (BJ) y, al lado, su montante de agua ───────
+    node(sx, sy);
+    label(sx + 0.18, sy + 0.06, `BJ 3" · ${cl.id}`);
+    node(sx + 0.25, sy + 0.25, 0.1);
+    label(sx + 0.38, sy + 0.31, 'AGUA Ø1/2"', 0.12);
+    const mx = sx + 0.25, my = sy + 0.25;
+
+    // alimentación: montante general → montante del núcleo
+    routeL(out, H, feedX, feedY, feedX, my);
+    routeL(out, H, feedX, my, mx, my);
+    // ventilación: sube por la bajante (punto discontinuo con su rótulo)
+    out.push({ t: "C", l: H, x: sx, y: sy, r: 0.2 });
+    label(sx - 0.62, sy - 0.26, toRoof ? 'VENT Ø2" +0.30' : "V.A.A.", 0.12);
+
+    // ── Por cada aparato: agua (montante → aparato) y desagüe (aparato → bajante)
+    for (const p of cl.points) {
+      routeL(out, H, mx, my, mx, p.y);
+      routeL(out, H, mx, p.y, p.x, p.y);
+      // el desagüe va desfasado −0.12 para leerse como red paralela al agua
+      routeL(out, H, p.x, p.y - 0.12, sx, p.y - 0.12);
+      routeL(out, H, sx, p.y - 0.12, sx, sy - 0.12);
+    }
+
+    // ── COLECTOR Ø4": de la bajante al eje del registro, con pendiente 2 %.
+    // Va bajo la losa: se dibuja discontinuo (tubería oculta)
+    routeL(out, H, sx, sy - 0.12, drainX, sy - 0.12, true);
+    routeL(out, H, drainX, sy - 0.12, drainX, drainY - 0.12, true);
+    const tickY = (sy + drainY) / 2;
+    out.push({ t: "L", l: H, x1: drainX - 0.16, y1: tickY, x2: drainX + 0.16, y2: tickY + 0.08, thin: true });
+    label(drainX + 0.22, tickY + 0.1, 'Ø4" PEND. 2%', 0.13);
+  }
+
+  // montante general y bajante principal (punto común de todos los pisos)
+  if (aparatos.length) {
+    node(feedX, feedY, 0.1);
+    label(feedX - 0.05, feedY + (first ? -0.55 : 0.5), first ? 'MONTANTE Ø3/4"' : "BAJA DE PB", 0.12);
+    node(drainX, drainY, 0.1);
+    label(drainX - 0.4, drainY + (first ? 0.42 : -0.5), first ? 'BAJANTE Ø4"' : "BAJA A C.I. DE PB", 0.12);
+  }
 
   // AGUA CALIENTE SANITARIA (ACS aislada — discontinua): calentador →
   // ducha/lavamanos/lavaplatos. Sin calentador declarado no se dibuja.
@@ -304,18 +346,6 @@ export function hydroSheetPrimitives(plan: FloorPlan, level = 0): Prim[] {
       }
     }
   }
-
-  // BAJANTE → CAJA DE INSPECCIÓN al frente (sur) con pendiente 1.5% y
-  // flecha de sentido (RAS título C); VENTILACIÓN primaria Ø 2" sube por
-  // el mismo montante hasta 30 cm sobre cubierta (trazo discontinuo).
-  out.push({ t: "L", l: H, x1: mx, y1: my - 0.12, x2: mx, y2: -1.05, thin: true });
-  out.push({ t: "H", l: H, x: mx - 0.2, y: -1.3, w: 0.4, h: 0.4 });
-  out.push({ t: "T", l: TX, x: mx - 0.32, y: -1.52, h: 0.19, s: "C.I. Ø 0.70" });
-  const tickY = Math.max(0.5, my * 0.4);
-  out.push({ t: "L", l: H, x1: mx - 0.16, y1: tickY, x2: mx + 0.16, y2: tickY - 0.08, thin: true });
-  out.push({ t: "T", l: TX, x: mx + 0.22, y: tickY - 0.08, h: 0.19, s: "1.5%" });
-  out.push({ t: "L", l: H, x1: mx, y1: my, x2: mx, y2: D + 0.45, thin: true, dash: true });
-  out.push({ t: "T", l: TX, x: mx + 0.12, y: D + 0.5, h: 0.19, s: 'Ø2" VENT. +0.30' });
 
   out.push(...mepSymbolPrims(plan, level, "H"));
 
@@ -337,13 +367,12 @@ export function hydroSheetPrimitives(plan: FloorPlan, level = 0): Prim[] {
   const hh = tabla(out, 0, y, "CUADRO DE APARATOS — DOTACIÓN RAS 2017 (Res. 0330)",
     ["APARATO", "CANT", "AC", "DESAGÜE", "L/DÍA"], rows, [2.5, 0.6, 1.0, 1.0, 0.55]);
   y -= hh + 0.35;
-  notas(out, 0, y, "NOTAS HIDROSANITARIAS (RAS 2017 — Res. 0330 · NTC 1500)",
-    [
-      '1. ACOMETIDA Ø3/4" + CONTADOR · TANQUE ≥ 50% (RAS TÍT. B)',
-      '2. DESAGÜES CON SIFÓN · PEND. 1.5% A C.I. · VENT. Ø2"',
-      "3. TRAMPA DE GRASAS EN COCINA · C.I. Ø 0.70 CADA 15 M",
-      "4. ACS AISLADA · PRUEBA ESTANQUEIDAD 1.5× PRESIÓN TRABAJO",
-      "5. DISEÑO Y PRUEBAS: INGENIERO SANITARIO MATRICULADO",
-    ]);
+  notas(out, 0, y, `NOTAS HIDROSANITARIAS ${lvlName} (RAS 2017 — Res. 0330 · NTC 1500)`, [
+    '1. UNA SOLA ACOMETIDA Ø3/4" + CONTADOR Y UN SOLO REGISTRO POR VIVIENDA (PB)',
+    '2. LOS APARATOS CERCANOS COMPARTEN BAJANTE (BJ 3\") · DESAGÜES CON SIFÓN, PEND. 2%',
+    '3. VENTILACIÓN Ø2" A +0.30 SOBRE LA LOSA · BAJO UN CUARTO: VÁLVULA DE ADMISIÓN DE AIRE (V.A.A.)',
+    '4. COLECTOR Ø4" · PEND. 2% A C.I. · C.I. Ø 0.70 · TRAMPA DE GRASAS EN COCINA',
+    "5. DISEÑO Y PRUEBAS: INGENIERO SANITARIO MATRICULADO",
+  ]);
   return out;
 }

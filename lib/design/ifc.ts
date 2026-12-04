@@ -21,6 +21,7 @@ import { structureOf, chainPerimeter } from "./geometry";
 import { FDN_BEAM_MIN } from "./nsr10-check";
 import { buildPlumbingNetwork, type Pipe, type Fitting } from "./plumbing";
 import { buildElectricalNetwork, AWG_MM } from "./electrical";
+import { flatRoofDrainage } from "./roof-drain";
 
 type Line = string;
 
@@ -480,10 +481,10 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
     const placa = (x: number, y: number, z: number, w: number, d: number, h: number, name: string, matName = MATERIALS.acero) =>
       part(solidBox(x, y, z, w, d, h, "x"), "IFCPLATE", name, matName, "$,.SHEET.");
     const perno = (x: number, y: number, z: number, dir: "z" | "x" | "y", len: number, name: string, r = 0.008) =>
-      part(member(profileC(`PB${r}`, r * 2), x, y, z, dir, len, `PB:${name}`), "IFCMECHANICALFASTENER", name, MATERIALS.acero, `$,${f(r * 2)},${f(len)},${/Anclaje/.test(name) ? ".ANCHORBOLT." : ".BOLT."}`);
+      part(member(profileC(`PB${r}`, r * 2), x, y, z, dir, len, `PB:${name}`), "IFCMECHANICALFASTENER", name, MATERIALS.acero, `$,$,${f(r * 2)},${f(len)},${/Anclaje/.test(name) ? ".ANCHORBOLT." : ".BOLT."}`);
     const rebar = (x: number, y: number, z: number, dir: "z" | "x" | "y", len: number, name: string, r = 0.008) =>
-      part(member(profileC(`RB${r}`, r * 2), x, y, z, dir, len, `RB:${name}`), "IFCREINFORCINGBAR", name, MATERIALS.acero, // IFCREINFORCINGBAR: BarLength, NominalDiameter, BarSurfaceColor, BarRole
-      `${f(len)},${f(r * 2)},$,.MAIN.,$`);
+      part(member(profileC(`RB${r}`, r * 2), x, y, z, dir, len, `RB:${name}`), "IFCREINFORCINGBAR", name, MATERIALS.acero, // IFCREINFORCINGBAR (IFC4): Tag, SteelGrade, NominalDiameter, CrossSectionArea, BarLength, PredefinedType, BarSurface
+      `$,$,${f(r * 2)},$,${f(len)},.MAIN.,$`);
 
   const DB = 0.0048, DS = 0.0032, DT = 0.0064; // radio: Ø3/8" barra, Ø1/4" fleje, Ø1/2" pedestal
   const LAP = 0.45; // traslapo ≥ 40·db (NSR-10 C.7.4): 0,38 m para Ø3/8"
@@ -492,7 +493,7 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
   /** Barra recta entre dos puntos cualesquiera: ganchos y tramos inclinados. */
   const bar3 = (x1: number, y1: number, z1: number, x2: number, y2: number, z2: number, name: string, r = DB) => {
     const L = Math.hypot(x2 - x1, y2 - y1, z2 - z1);
-    part(memberDiag(profileC(`RB${r}`, r * 2), x1, y1, z1, x2, y2, z2, `R3:${name}`), "IFCREINFORCINGBAR", name, MATERIALS.acero, `${f(L)},${f(r * 2)},$,.MAIN.,$`);
+    part(memberDiag(profileC(`RB${r}`, r * 2), x1, y1, z1, x2, y2, z2, `R3:${name}`), "IFCREINFORCINGBAR", name, MATERIALS.acero, `$,$,${f(r * 2)},$,${f(L)},.MAIN.,$`);
   };
   /** Alambre recocido #18 entre dos barras traslapadas. */
   const tie = (x1: number, y1: number, z1: number, x2: number, y2: number, z2: number, name: string) =>
@@ -873,7 +874,7 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
             : member(profileC(`DAL${dalN}`, 0.0064), w.x1, w.y1, z, "y", len, `DALy:${dalN}`);
           // IfcReinforcingBar (IFC4, 10 atributos): …,$,SteelGrade,NominalDiameter,$,BarLength,PredefinedType,$
           // Antes faltaba SteelGrade y el diámetro caía en su lugar → 24 errores de schema.
-          part(dal, "IFCREINFORCINGBAR", `DAL Ø1/4" N${lvl + 1} @${DAL_H}m — NSR-10 E.3.2`, dalMatName, `${f(len)},${f(0.0127)},$,.MAIN.,$`); // BarLength, NominalDiameter, BarSurfaceColor, BarRole
+          part(dal, "IFCREINFORCINGBAR", `DAL Ø1/4" N${lvl + 1} @${DAL_H}m — NSR-10 E.3.2`, dalMatName, `$,$,${f(0.0127)},$,${f(len)},.MAIN.,$`); // IFC4: SteelGrade, NominalDiameter, CrossSectionArea, BarLength, PredefinedType, BarSurface
           dalN++;
         }
       }
@@ -1167,6 +1168,42 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
     styled(slabSolid, isFlatTerrace ? MATERIALS.concreto : lvl === levels - 1 ? roofMatOf(system) : slabT === 0.1 ? "Losa ligera steel deck" : MATERIALS.losa);
     const slabPrd = shapeRep(slabSolid, `SL${z0}`);
     const slabPl = ent(`SLPL:${z0}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
+    // 🌧️ Drenaje de la losa del último nivel: una losa plana sin desagüe se
+    // encharca y filtra. Sumidero + bajante Ø4" hasta la red pluvial por cada
+    // área de drenaje, y rella de rebalse en el antepecho — la MISMA geometría
+    // que dibuja la lámina A-05 (lib/design/roof-drain.ts). La pendiente del 2 %
+    // va en el cafiso bajo la impermeabilización: la losa estructural queda plana.
+    if (lvl === levels - 1) {
+      const matPluv = material("Tubería PVC sanitario");
+      const matReb = material("Acero estructural A36");
+      flatRoofDrainage(W, D).forEach((dr, k) => {
+        // sumidero: rejilla a ras de la losa
+        const sum = solidBox(dr.x, dr.y, fft + slabT - 0.03, 0.26, 0.26, 0.07, "x");
+        styled(sum, "Metal electrodoméstico");
+        const sumP = id();
+        lines.push(`#${sumP}= IFCPIPEFITTING('${guid(`RDS${k}${lvl}`)}',#${owner},'Sumidero de cubierta Ø4" — pendiente 2% hacia aquí',$,$,#${slabPl},#${shapeRep(sum, `RDS${k}${z0}`)},$,.USERDEFINED.,'SUMIDERO');`);
+        relAssoc(sumP, matPluv, `RDSM${k}${lvl}`);
+        products.push(sumP);
+        // bajante pluvial Ø4": baja pegada al muro desde la losa hasta la red en el suelo
+        const drop = fft + slabT + z0 + 0.40;
+        const baj = solidBox(dr.bajante.x, dr.bajante.y, -z0 - 0.40, 0.10, 0.10, drop, "x");
+        styled(baj, "Tubería PVC sanitario");
+        const bajP = id();
+        lines.push(`#${bajP}= IFCPIPESEGMENT('${guid(`RDB${k}${lvl}`)}',#${owner},'Bajante aguas lluvias Ø4" — a red pluvial en el suelo',$,$,#${slabPl},#${shapeRep(baj, `RDB${k}${z0}`)},$,.USERDEFINED.,'PVC');`);
+        relAssoc(bajP, matPluv, `RDBM${k}${lvl}`);
+        products.push(bajP);
+        if (isFlatTerrace) {
+          // rella de rebalse 20×10 atravesando el antepecho, sobre el sumidero
+          const ry = dr.rella.side === "sur" ? -vol + 0.08 : D + vol - 0.08;
+          const rel = solidBox(dr.x, ry, fft + slabT + 0.08, 0.20, 0.20, 0.10, "x");
+          styled(rel, "Acero estructural A36");
+          const relP = id();
+          lines.push(`#${relP}= IFCPIPEFITTING('${guid(`RDR${k}${lvl}`)}',#${owner},'Rella de rebalse 20×10 cm — rebalse si el sumidero se tapa',$,$,#${slabPl},#${shapeRep(rel, `RDR${k}${z0}`)},$,.USERDEFINED.,'RELLA');`);
+          relAssoc(relP, matReb, `RDRM${k}${lvl}`);
+          products.push(relP);
+        }
+      });
+    }
     if (isFlatTerrace) {
       // Baranda modernista en vidrio templado (h=1.00m) en fachada frontal + antepechos perimetrales en terraza plana
       const tRail = solidBox(W / 2, -vol + 0.05, fft + slabT, W + 2 * vol - 0.1, 0.04, 1.0, "x");
@@ -1207,7 +1244,7 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
             const bar = solidBox(bx + dx, 0.25, 0.09, 0.016, balD + 1.50, 0.016, "x");
             styled(bar, MATERIALS.acero);
             const barId = id();
-            lines.push(`#${barId}= IFCREINFORCINGBAR('${guid(`BRF${side}${dx}${lvl}`)}',#${owner},'Acero negativo voladizo Ø1/2" L=${f(balD + 1.5)}m (NSR-10)',$,$,#${slabPl},#${shapeRep(bar, `BRF${side}${dx}${z0}`)},${f(balD + 1.5)},0.0128,$,.MAIN.,$);`);
+            lines.push(`#${barId}= IFCREINFORCINGBAR('${guid(`BRF${side}${dx}${lvl}`)}',#${owner},'Acero negativo voladizo Ø1/2" L=${f(balD + 1.5)}m (NSR-10)',$,$,#${slabPl},#${shapeRep(bar, `BRF${side}${dx}${z0}`)},'$',0.0128,$,${f(balD + 1.5)},.MAIN.,$);`);
             products.push(barId);
           }
         }
@@ -1293,9 +1330,9 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
         const [a2x, a2y] = pt(landStart);
         const [b1x, b1y] = pt(landStart + landingLen);
         const [b2x, b2y] = pt(runLen - cover);
-        part(memberDiag(profileC(`STB1${lvl}`, 0.0127), a1x, a1y, 0.06, a2x, a2y, midZ - 0.06, `STBL1:${lvl}:${sr.name}:${k}`), "IFCREINFORCINGBAR", `Ø1/2" Escalera T1 ${k + 1} N${lvl + 1}`, MATERIALS.acero, `${f(Math.hypot(landStart, midZ))},${f(0.0127)},$,.MAIN.,$`);
+        part(memberDiag(profileC(`STB1${lvl}`, 0.0127), a1x, a1y, 0.06, a2x, a2y, midZ - 0.06, `STBL1:${lvl}:${sr.name}:${k}`), "IFCREINFORCINGBAR", `Ø1/2" Escalera T1 ${k + 1} N${lvl + 1}`, MATERIALS.acero, `$,$,${f(0.0127)},$,${f(Math.hypot(landStart, midZ))},.MAIN.,$`);
         rebar(a2x, a2y, midZ - 0.06, alongY ? "y" : "x", landingLen, `Ø1/2" Descanso long ${k + 1} N${lvl + 1}`, 0.0064);
-        part(memberDiag(profileC(`STB2${lvl}`, 0.0127), b1x, b1y, midZ - 0.06, b2x, b2y, fft - 0.08, `STBL2:${lvl}:${sr.name}:${k}`), "IFCREINFORCINGBAR", `Ø1/2" Escalera T2 ${k + 1} N${lvl + 1}`, MATERIALS.acero, `${f(Math.hypot(runLen - landStart - landingLen, fft - midZ))},${f(0.0127)},$,.MAIN.,$`);
+        part(memberDiag(profileC(`STB2${lvl}`, 0.0127), b1x, b1y, midZ - 0.06, b2x, b2y, fft - 0.08, `STBL2:${lvl}:${sr.name}:${k}`), "IFCREINFORCINGBAR", `Ø1/2" Escalera T2 ${k + 1} N${lvl + 1}`, MATERIALS.acero, `$,$,${f(0.0127)},$,${f(Math.hypot(runLen - landStart - landingLen, fft - midZ))},.MAIN.,$`);
       }
       // Acero transversal en descanso
       for (let d = 0.15; d < landingLen - 0.1; d += 0.20) {
@@ -1525,6 +1562,10 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
     // determinístico (lib/design/plumbing.ts) y aquí sólo se emite a IFC con
     // clases MEP reales: IFCPIPESEGMENT (tubo) · IFCPIPEFITTING (acople) ·
     // IFCPIPEFITTING .USERDEFINED 'REGISTRO' (caja de inspección RAS Título J).
+    // Las redes traen z ABSOLUTO desde el NPT, pero los productos se cuelgan
+    // de la colocación del piso (que ya sube z0): sin restarle z0, en las
+    // casas de dos pisos quedaban por encima del techo.
+    const rel = (p: [number, number, number]): [number, number, number] => [p[0], p[1], p[2] - z0];
     const net = buildPlumbingNetwork(plan, lvl);
     if (net.stats.pipes > 0) {
       const matPresion = material("Tubería PVC presión");
@@ -1532,7 +1573,7 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
       const matAcp = material("Acople PVC");
       const pipeProfile = (dia: number) => profileC(`TUB${Math.round(dia * 1000)}`, dia);
       const emitPipe = (q: Pipe) => {
-        const [x1, y1, z1] = q.from, [x2, y2, z2] = q.to;
+        const [x1, y1, z1] = rel(q.from), [x2, y2, z2] = rel(q.to);
         const solid = memberDiag(pipeProfile(q.dia), x1, y1, z1, x2, y2, z2, `TUB:${q.id}:${lvl}`);
         styled(solid, q.kind === "alimentacion" ? "Tubería PVC presión" : "Tubería PVC sanitario");
         const prd = shapeRep(solid, `TUBR:${q.id}:${lvl}`);
@@ -1548,16 +1589,18 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
         products.push(prod);
       };
       const emitFitting = (ft: Fitting) => {
-        const [x, y, z] = ft.at;
+        const [x, y, z] = rel(ft.at);
         const s = Math.max(ft.dia * 1.6, 0.03);
         const solid = ft.kind === "registro"
-          ? solidBox(x, y, z - 0.25, 0.45, 0.45, 0.50, "x")   // caja de inspección 45×45×50
-          : solidBox(x, y, z - s / 2, s, s, s, "x");            // cuerpo del acople
+          ? solidBox(x, y, z - 0.20, 0.70, 0.70, 0.60, "x")   // caja de inspección Ø0.70 (RAS Título J)
+          : ft.kind === "vaa"
+            ? solidBox(x, y, z - 0.08, 0.10, 0.10, 0.16, "x")   // válvula de admisión de aire, bajo techo
+            : solidBox(x, y, z - s / 2, s, s, s, "x");          // cuerpo del acople
         styled(solid, ft.kind === "registro" ? MATERIALS.concreto : "Acople PVC");
         const prd = shapeRep(solid, `FIT:${ft.id}:${lvl}`);
         const pl = ent(`FITPL:${ft.id}:${lvl}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
         const prod = id();
-        const nm: Record<string, string> = { codo90: "Codo 90°", tee: "Tee", collar: "Collar de derivación", sifon: "Sifón", registro: "Registro de inspección", acometida: "Acometida domiciliaria" };
+        const nm: Record<string, string> = { codo90: "Codo 90°", tee: "Tee", collar: "Collar de derivación", sifon: "Sifón", registro: "Registro de inspección", acometida: "Acometida domiciliaria", vaa: "Válvula de admisión de aire (VAA)" };
         lines.push(`#${prod}= IFCPIPEFITTING('${guid(`FIT${ft.id}${lvl}`)}',#${owner},'${esc(`${nm[ft.kind]} Ø${Math.round(ft.dia * 1000)}mm ${ft.source === "RAS" ? "(RAS)" : ""}`)}',$,$,#${pl},#${prd},$,.USERDEFINED.,'${ft.kind.toUpperCase()}');`);
         relAssoc(prod, ft.kind === "registro" ? material(MATERIALS.concreto) : matAcp, `FITM${ft.id}${lvl}`);
         products.push(prod);
@@ -1592,7 +1635,7 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
         products.push(prod);
       };
       // 1) Tablero de distribución (centro de carga) con interruptor general bipolar
-      const [px, py, pz] = enet.panel.at;
+      const [px, py, pz] = rel(enet.panel.at);
       const board = solidBox(px, py, pz, 0.45, 0.12, 0.60, "x");
       styled(board, "Tablero eléctrico");
       const bPrd = shapeRep(board, `ELBD:${lvl}`);
@@ -1623,18 +1666,18 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
       products.push(rp);
       // 3) Conduit (canalización empotrada por techo) — IfcPipeSegment ObjectType CONDUIT
       for (const cd of enet.conduits) {
-        const [x1, y1, z1] = cd.from, [x2, y2, z2] = cd.to;
+        const [x1, y1, z1] = rel(cd.from), [x2, y2, z2] = rel(cd.to);
         emitSeg(segment(x1, y1, z1, x2, y2, z2, cd.dia, `ECD:${cd.id}:${lvl}`), `Conduit Ø${Math.round(cd.dia * 1000)}mm — ${cd.circuit}`, "IFCPIPESEGMENT", ".USERDEFINED.", matCond2, "CONDUIT", `ECD:${cd.id}:${lvl}`, "Tubería conduit PVC");
       }
       // 4) Conductores: fase + neutro + tierra (IfcCableSegment) por tramo
       for (const cb of enet.cables) {
-        const [x1, y1, z1] = cb.from, [x2, y2, z2] = cb.to;
+        const [x1, y1, z1] = rel(cb.from), [x2, y2, z2] = rel(cb.to);
         const dia = AWG_MM[cb.awg] ?? 0.002;
         emitSeg(segment(x1, y1, z1, x2, y2, z2, dia / 1000, `ECB:${cb.id}:${lvl}`), `${cb.conductor} AWG ${cb.awg} — ${cb.circuit}`, "IFCCABLESEGMENT", ".CORESEGMENT.", matCond, cb.conductor.toUpperCase(), `ECB:${cb.id}:${lvl}`, cb.color);
       }
       // 5) Tacos y cajas (IfcFastener / IfcJunctionBox)
       for (const mt of enet.mounts) {
-        const [x, y, z] = mt.at;
+        const [x, y, z] = rel(mt.at);
         if (mt.kind === "caja") {
           const s = solidBox(x, y, z, 0.10, 0.10, 0.06, "x");
           styled(s, "Tubo MEP hidráulico");
