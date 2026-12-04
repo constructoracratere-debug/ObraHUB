@@ -80,6 +80,13 @@ check("las líneas de eje no atraviesan el edificio", (() => {
   });
 })());
 check("estructuras por nivel: 2 plantas, columnas y cadenas", n(/\nPLANTA NIVEL 1\n/) === 1 && n(/\nPLANTA NIVEL 2\n/) === 1 && n(/8\nS-COLUMNAS-RELLENO\n/g) >= 10 && n(/8\nS-VIGAS\n/g) >= 8);
+// ── EL PAQUETE COMPLETO: cada lámina del set va como dibujo rotulado ──────
+const lamina = (code) => n(new RegExp(`\n1\nLÁMINA ${code.replace(".", "\.")} · `));
+check("paquete completo: índice, cuadro de vanos, cubierta, acabados y detalles", ["A-00", "A-03", "A-05", "A-06", "A-06.2", "A-07"].every((c) => lamina(c) === 1));
+check("paquete estructural completo: memoria, cimentación, estructura por nivel, corte, detalles y DESPIECES", ["S-00", "S-01", "S-02", "S-02.2", "S-03", "S-04", "S-05"].every((c) => lamina(c) === 1));
+check("instalaciones: I-01 eléctrica e I-02 hidrosanitaria", ["I-01", "I-02"].every((c) => lamina(c) === 1));
+check("los despieces traen su capa S-DESPIECE con contenido", used.has("S-DESPIECE") && used.has("S-CIMENTACION") && used.has("S-ACERO-LONG"));
+check("cada lámina rotulada lleva su marco", n(/0\nLWPOLYLINE\n100\nAcDbEntity\n8\nA-ROTULO\n/g) === n(/\n1\nLÁMINA /g));
 check(`tamaño razonable (${(dxf.length / 1024).toFixed(0)} KB)`, dxf.length < 1_500_000);
 console
 console.log(`\n${pass} ✓ · ${fail} ✗`);

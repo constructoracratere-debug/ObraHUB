@@ -11,6 +11,12 @@
  *   · columnas y cadenas de amarre en capas S-*, instalaciones en capas I-*
  * y SOLO capas con contenido (ninguna capa vacía).
  *
+ * Y además EL PAQUETE COMPLETO: debajo de plantas y cortes va cada lámina del
+ * set como dibujo rotulado ("LÁMINA S-05 · …") — índice, cuadro de puertas y
+ * ventanas, cubierta, acabados, detalles, memoria estructural, cimentación,
+ * estructura por nivel, corte estructural, detalles y DESPIECES de vigas,
+ * columnas y zapatas, e instalaciones — todo editable, nada solo en papel.
+ *
  * Las láminas de papel (formato 700×500 con rótulo) siguen en dxf.ts:
  * `planToDxfSheets` es la descarga "por lámina"; este archivo es "por capas".
  *
@@ -19,10 +25,28 @@
 
 import type { FloorPlan } from "./schema";
 import { structureOf, chainPerimeter } from "./geometry";
-import { plantaPrimitives, sectionPrimitives, facadePrimitives, mepSymbols, primsBounds, type Prim } from "./views";
+import { plantaPrimitives, sectionPrimitives, facadePrimitives, mepSymbols, openingSchedulePrimitives, primsBounds, type Prim } from "./views";
+import { sheetContents } from "./sheets";
 
 const f = (n: number) => (Math.round(n * 1000) / 1000).toFixed(3);
 const f2 = (n: number) => (Math.round(n * 100) / 100).toFixed(2);
+
+/**
+ * Nombre de capa CAD por disciplina — ÚNICO punto de mapeo (lo usan el
+ * archivo por capas y las láminas de papel). Capas GLOBALES por categoría,
+ * SIN sufijo de nivel: apagar A-MUROS apaga todo muro de todos los niveles.
+ */
+export function cadLayerName(l: string): string {
+  const m = l.match(/^ESTRUCTURA-(COLUMNAS|VIGAS|LOSAS|CIMENTACION)$/);
+  if (m) return "S-" + m[1];
+  if (/^S-(ACERO-LONG|ACERO-ESTRIBOS|ACERO-TRASLAPO|DESPIECE)$/.test(l)) return l;
+  if (/^FACHADA/.test(l)) return "A-FACHADA";
+  if (/^(MUROS|CORTE|PUERTAS|VENTANAS|MOBILIARIO|SANITARIOS|TEXTOS|COTAS|EJES|ROTULO|ROTULO-TXT|ACABADOS)$/.test(l)) return "A-" + l;
+  if (/^ESTRUCTURA/.test(l)) return "S-ELEMENTOS";
+  if (/^ELECTRICO/.test(l)) return "I-ELECTRICO";
+  if (/^HIDRO/.test(l)) return "I-HIDRAULICO";
+  return l;
+}
 
 /** Capa → color ACAD, tipo de línea, grosor (centésimas de mm). */
 type Lt = "CONTINUOUS" | "DASHED" | "CENTER";
@@ -43,6 +67,14 @@ const SPEC: Record<string, { c: number; lt: Lt; lw: number }> = {
   "S-COLUMNAS-RELLENO": { c: 251, lt: "CONTINUOUS", lw: 13 },
   "A-FACHADA-SUR": FAC, "A-FACHADA-NORTE": FAC, "A-FACHADA-ESTE": FAC, "A-FACHADA-OESTE": FAC,
   "S-VIGAS": { c: 8, lt: "DASHED", lw: 25 },
+  "S-LOSAS": { c: 8, lt: "CONTINUOUS", lw: 35 },
+  "S-CIMENTACION": { c: 8, lt: "CONTINUOUS", lw: 50 },
+  "S-ELEMENTOS": { c: 8, lt: "CONTINUOUS", lw: 35 },
+  "S-ACERO-LONG": { c: 1, lt: "CONTINUOUS", lw: 50 },
+  "S-ACERO-ESTRIBOS": { c: 4, lt: "CONTINUOUS", lw: 18 },
+  "S-ACERO-TRASLAPO": { c: 2, lt: "DASHED", lw: 25 },
+  "S-DESPIECE": { c: 7, lt: "CONTINUOUS", lw: 18 },
+  "A-ROTULO": { c: 7, lt: "CONTINUOUS", lw: 35 },
   "I-ELECTRICO": { c: 2, lt: "DASHED", lw: 18 },
   "I-HIDRAULICO": { c: 4, lt: "DASHED", lw: 18 },
 };
@@ -51,7 +83,7 @@ const SPEC: Record<string, { c: number; lt: Lt; lw: number }> = {
 const DIM = { txt: 0.15, tick: 0.06, exo: 0.05, exe: 0.08, gap: 0.05, minTxt: 0.45 };
 const BUBBLE_R = 0.25;
 
-const safeText = (v: string) => v.replace(/[\n\r]/g, " ").replace(/[^\x20-\x7EáéíóúñÁÉÍÓÚÑüÜ°²×–—Øø½¼¾]/g, "");
+const safeText = (v: string) => v.replace(/[\n\r]/g, " ").replace(/[^\x20-\x7EáéíóúñÁÉÍÓÚÑüÜ°²×–—Øø½¼¾·…]/g, "");
 
 class CadBuilder {
   private entities: string[] = [];
@@ -210,6 +242,39 @@ function drawPrims(d: CadBuilder, prims: Prim[], X: (v: number) => number, Y: (v
 
 const sortUniq = (arr: number[]) => [...new Set(arr.map((v) => Math.round(v * 100) / 100))].sort((a, b) => a - b);
 
+/**
+ * Una lámina del paquete como dibujo suelto en el espacio modelo (metros 1:1):
+ * sus primitivas en las capas de disciplina, con marco y rótulo "código · título".
+ * Devuelve el ancho y alto ocupados.
+ */
+function drawSheet(d: CadBuilder, code: string, title: string, prims: Prim[], ox: number, topY: number): { w: number; h: number } {
+  const b = primsBounds(prims);
+  if (!isFinite(b.maxX) || !prims.length) return { w: 0, h: 0 };
+  const X = (t: number) => ox + (t - b.minX), Y = (t: number) => topY - (b.maxY - t);
+  for (const p of prims) {
+    // Regla del archivo: en A-MUROS solo muros CORTADOS (polilínea cerrada +
+    // poché). Las líneas de muro que traen las láminas (cortes, detalles,
+    // acabados) son trazo de corte y van en A-CORTE.
+    const layer = p.l === "MUROS" && p.t !== "F" ? "A-CORTE" : cadLayerName(p.l);
+    if (p.t === "L") d.line(layer, X(p.x1), Y(p.y1), X(p.x2), Y(p.y2), { dash: p.dash, lw: p.thin ? 13 : undefined });
+    else if (p.t === "T") d.text(layer, X(p.x), Y(p.y), p.h, p.s, { r: p.r });
+    else if (p.t === "C") d.circle(layer, X(p.x), Y(p.y), p.r);
+    else if (p.t === "H") d.rect(layer, X(p.x), Y(p.y + p.h), X(p.x + p.w), Y(p.y));
+    else {
+      const x0 = X(p.x), x1 = X(p.x + p.w), yTop = Y(p.y + p.h), yBot = Y(p.y);
+      // poché de muro en corte = contorno + achurado gris; los rellenos de tabla/marca van en negro
+      if (p.l === "MUROS") { d.rect("A-MUROS", x0, yBot, x1, yTop); d.hatch("A-POCHE", x0, yBot, x1, yTop); }
+      else d.solid(layer, x0, yBot, x1, yTop);
+    }
+  }
+  const w = b.maxX - b.minX, h = b.maxY - b.minY, m = 0.8; // aire del marco
+  d.rect("A-ROTULO", ox - m, topY - h - m, ox + w + m, topY + m + 0.9);
+  // el rótulo se corta para no pisar a la lámina vecina
+  const short = title.length > 44 ? title.slice(0, 43).replace(/\s+\S*$/, "") + "…" : title;
+  d.text("A-ROTULO", ox - m + 0.3, topY + m + 0.1, 0.45, `LÁMINA ${code} · ${short}`);
+  return { w: w + 2 * m, h: h + 2 * m + 0.9 };
+}
+
 /** PLANTA ARQUITECTÓNICA de un nivel, en metros, con su origen en (ox, oy). */
 function drawPlan(d: CadBuilder, plan: FloorPlan, level: number, ox: number, oy: number) {
   const { width: W, depth: D } = plan.outline;
@@ -320,5 +385,30 @@ export function planToDxfCad(plan: FloorPlan): string {
     cx += (b.maxX - b.minX) + 5;
   }
   d.text("A-TEXTOS", 0, rowY + 1.2, 0.5, plan.name.toUpperCase());
+
+  // ── EL PAQUETE COMPLETO: todas las láminas que NO son planta/corte/fachada
+  // (esas ya van arriba) como dibujos rotulados, en filas debajo. Índice,
+  // cuadro de puertas y ventanas, cubierta, acabados, detalles, memoria
+  // estructural, cimentación, estructura por nivel, corte estructural,
+  // detalles y DESPIECES, e instalaciones I-01/I-02.
+  const drawn = sheetContents(plan).filter((s) => !/^A-01(\.\d+)?$/.test(s.code) && !/^A-0[23]$/.test(s.code));
+  const items: Array<{ code: string; title: string; prims: Prim[] }> = [
+    ...drawn.map((s) => ({ code: s.code, title: s.title, prims: s.prims })),
+    { code: "A-03", title: "CUADRO DE PUERTAS Y VENTANAS", prims: openingSchedulePrimitives(plan) },
+  ].filter((it) => it.prims.length > 0);
+  // se lee en orden de código: A-00, A-03, A-05… luego S-*, luego I-*
+  items.sort((a, b) => a.code.localeCompare(b.code, "es"));
+  const rowMax = Math.max(nLevels * (W + gap), 60); // ancho útil de fila
+  const gapS = 7;
+  let sx = 0, sy = rowY - 16, rowH = 0; // sy = borde SUPERIOR de la fila de láminas
+  d.text("A-TEXTOS", 0, sy + 3.2, 0.5, "PAQUETE COMPLETO · LÁMINAS DEL SET");
+  for (const it of items) {
+    const b = primsBounds(it.prims);
+    const w = b.maxX - b.minX + 1.6;
+    if (sx > 0 && sx + w > rowMax) { sx = 0; sy -= rowH + gapS; rowH = 0; }
+    const { w: dw, h: dh } = drawSheet(d, it.code, it.title, it.prims, sx, sy);
+    sx += dw + gapS;
+    rowH = Math.max(rowH, dh);
+  }
   return d.build();
 }

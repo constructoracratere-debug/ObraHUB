@@ -23,7 +23,7 @@ import type { FloorPlan } from "./schema";
 import { plotMm } from "./knowledge";
 import { sheetContents, type Sheet } from "./sheets";
 import { emitSheet } from "./plot";
-import { planToDxfCad } from "./cad-dxf";
+import { planToDxfCad, cadLayerName } from "./cad-dxf";
 import { ELEC_SYMBOLS, HYDRO_SYMBOLS } from "./views";
 
 // Símbolos MEP: fuente única en views.ts (plano y leyenda comparten tabla).
@@ -65,15 +65,7 @@ class DxfBuilder {
    *  los niveles — así se controla el dibujo en CAD. Estructura separada
    *  por tipo (S-COLUMNAS/VIGAS/LOSAS/CIMENTACION). */
   private static cad(l: string): string {
-    const m = l.match(/^ESTRUCTURA-(COLUMNAS|VIGAS|LOSAS|CIMENTACION)$/);
-    if (m) return "S-" + m[1];
-    if (/^S-(ACERO-LONG|ACERO-ESTRIBOS|ACERO-TRASLAPO|DESPIECE)$/.test(l)) return l;
-    if (/^FACHADA/.test(l)) return "A-FACHADA";
-    if (/^(MUROS|CORTE|PUERTAS|VENTANAS|MOBILIARIO|SANITARIOS|TEXTOS|COTAS|EJES|ROTULO|ROTULO-TXT|ACABADOS)$/.test(l)) return "A-" + l;
-    if (/^ESTRUCTURA/.test(l)) return "S-ELEMENTOS";
-    if (/^ELECTRICO/.test(l)) return "I-ELECTRICO";
-    if (/^HIDRO/.test(l)) return "I-HIDRAULICO";
-    return l;
+    return cadLayerName(l); // mapeo único, compartido con el modelo por capas
   }
 
   private layerOf(raw: string): string {
