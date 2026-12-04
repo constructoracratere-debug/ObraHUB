@@ -256,20 +256,41 @@ const DAY = 86400000;
 const pad = (n: number) => String(n).padStart(2, "0");
 const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const addDays = (d: Date, n: number) => new Date(d.getTime() + n * DAY);
-const isSunday = (d: Date) => d.getDay() === 0;
-/** Avanza n días LABORABLES (salta domingos; sábados laborables en obra CO). */
-const addWorkdays = (d: Date, n: number) => {
+/** Opciones del cronograma: cuántas cuadrillas en paralelo y si se trabaja el sábado. */
+export type ScheduleOptions = { crews?: number; workSaturdays?: boolean };
+let restDay = (d: Date) => d.getDay() === 0;
+/** Avanza n días LABORABLES (salta domingos, y sábados si no se trabajan). */
+const addWorkdays = (d: Date, n: number): Date => {
   let r = new Date(d);
-  for (let i = 0; i < Math.max(0, n); i++) { r = addDays(r, 1); while (isSunday(r)) r = addDays(r, 1); }
+  for (let i = 0; i < Math.max(0, n); i++) { r = addDays(r, 1); while (restDay(r)) r = addDays(r, 1); }
   return r;
 };
 /** Fin (inclusive) de una actividad que arranca en start y dura days laborables. */
 const endOfWork = (start: Date, days: number) => addWorkdays(start, Math.max(1, Math.ceil(days)) - 1);
 
-const rateOf = (desc: string): [number, string] => {
-  const hit = ITEM_RATE.find(([re]) => re.test(desc));
-  return hit ? [hit[1], hit[2]] : [10, "10 und/día (genérico)"];
-};
+const DAY_UNIT: Array<[RegExp, number]> = [[/semana/i, 5], [/d[ií]a|jornal/i, 1], [/hora/i, 1 / 8]];
+const dayFactor = (unit: string) => DAY_UNIT.find(([re]) => re.test(unit ?? ""))?.[1] ?? 0;
+
+/**
+ * Duración de un ítem sacada de SU PROPIO APU (dimensión 5 → 4): la mano de obra
+ * ya trae cuántos días-hombre cuesta cada unidad (qty = 1 ÷ rendimiento). Una
+ * cuadrilla es la composición de ese ítem con el oficio más escaso = 1 persona
+ * (pintor 0,033 + ayudante 0,033 día/m² → cuadrilla de 2); los días de esa
+ * cuadrilla son cantidad × coeficiente del oficio más escaso. Los equipos
+ * alquilados por día también acotan (no se funde más rápido que la mezcladora).
+ * Devuelve null si el APU no trae mano de obra usable.
+ */
+const fmtDays = (d: number) => `${(Math.round(d * 100) / 100).toLocaleString("es-CO")} día${Math.abs(d - 1) > 0.01 ? "s" : ""}`;
+function daysFromApu(item: APUItem): { days: number; crew: number; basis: string } | null {
+  const labor = (item.manoObra ?? [])
+    .map((ln) => ({ ln, c: (Number(ln.qty) || 0) * dayFactor(ln.unit) }))
+    .filter((x) => x.c > 0 && x.c <= 3);
+  if (labor.length === 0) return null;
+  const scarcest = labor.reduce((m, x) => Math.min(m, x.c), Infinity);
+  const crew = Math.round(labor.reduce((s, x) => s + x.c / scarcest, 0) || 1);
+  const equip = Math.max(0, ...(item.equipos ?? []).map((ln) => (Number(ln.qty) || 0) * dayFactor(ln.unit)));
+  return { days: (item.cantidad || 0) * Math.max(scarcest, equip), crew: Math.max(1, crew), basis: "del presupuesto" };
+}
 
 /** Etapa constructiva de un ítem (para dependencias e hitos). */
 type Stage = "prelim" | "excava" | "cimenta" | "placa" | "estructura" | "mamposteria" | "cubierta" | "instal" | "carpinteria" | "acabados" | "entrega";
@@ -303,14 +324,16 @@ const STAGE_MILESTONE: Partial<Record<Stage, string>> = {
 /** Días que la etapa siguiente PUEDE adelantarse (empalme real de cuadrillas). */
 const OVERLAP_DAYS: Partial<Record<Stage, number>> = { cimenta: 2, estructura: 3, mamposteria: 4, instal: 3, acabados: 4 };
 
-type Act = { id: string; name: string; chapter: string; stage: Stage; days: number; rate: number; rateLabel: string; qty: number; unit: string; cost: number; deps: Map<string, number>; start: number; end: number; float: number };
+type Act = { id: string; name: string; chapter: string; stage: Stage; days: number; rate: number; rateLabel: string; qty: number; unit: string; cost: number; crew: number; deps: Map<string, number>; start: number; end: number; float: number };
 
 /**
  * Presupuesto → cronograma EJECUTABLE. Una actividad por ítem APU, duración por
  * rendimiento, dependencias constructivas (no lineales) y CPM hacia adelante y
  * hacia atrás para calcular holgura y ruta crítica reales. Determinista.
  */
-export function budgetToSchedule(budget: APUBudget, startFrom?: Date): ScheduleTask[] {
+export function budgetToSchedule(budget: APUBudget, startFrom?: Date, opts: ScheduleOptions = {}): ScheduleTask[] {
+  restDay = opts.workSaturdays ? () => false : (d) => d.getDay() === 0;
+  const crews = Math.max(1, Math.min(6, Math.round(opts.crews ?? 1)));
   const start = startFrom ?? (() => {
     const d = new Date();
     const noon = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12, 0, 0);
@@ -323,7 +346,20 @@ export function budgetToSchedule(budget: APUBudget, startFrom?: Date): ScheduleT
   const totalDirect = budget.capitulos.reduce((s, c) => s + c.items.reduce((x, i) => x + i.costoDirecto * i.cantidad, 0), 0);
   for (const ch of budget.capitulos) {
     for (const it of ch.items) {
-      const [rate, rateLabel] = rateOf(it.descripcion);
+      const table = ITEM_RATE.find(([re]) => re.test(it.descripcion));
+      let rate = table ? table[1] : 10;
+      let rateLabel = table ? table[2] : "10 und/día (genérico)";
+      let crew = 1;
+      const own = table?.[1] !== Infinity ? daysFromApu(it) : null;
+      if (own && own.days > 0) {
+        // El APU manda. La tabla de rendimientos queda solo de respaldo: una
+        // regla por palabras clave ("puerta" en "closet con 3 puertas") no puede
+        // pisar lo que el presupuesto cobra. Lo disparado se corrige en el APU.
+        rate = it.cantidad / own.days;
+        rateLabel = `según el presupuesto: ${fmtDays(own.days)} con cuadrilla de ${own.crew}`;
+        crew = own.crew;
+      }
+      if (crews > 1 && Number.isFinite(rate)) { rate *= crews; rateLabel += ` · ${crews} cuadrillas en paralelo`; }
       if (!Number.isFinite(rate)) {
         // "incluido en…": no tiene barra propia, pero su costo y peso SÍ cuentan.
         // Se absorbe en la primera actividad de la misma etapa y capítulo.
@@ -337,7 +373,7 @@ export function budgetToSchedule(budget: APUBudget, startFrom?: Date): ScheduleT
       acts.push({
         id: it.codigo, name: it.descripcion, chapter: ch.nombre, stage: stageOf(it.descripcion),
         days: Math.max(1, Math.ceil(it.cantidad / rate)), rate, rateLabel, qty: it.cantidad, unit: it.unidad,
-        cost: it.costoDirecto * it.cantidad, deps: new Map(), start: 0, end: 0, float: 0,
+        cost: it.costoDirecto * it.cantidad, deps: new Map(), start: 0, end: 0, float: 0, crew,
       });
     }
   }

@@ -89,6 +89,8 @@ export function QuotePdfModal({
     dateLabel: new Date().toLocaleDateString("es-CO", { year: "numeric", month: "long", day: "numeric" }),
   }));
   const [includeSchedule, setIncludeSchedule] = useState(true);
+  const [crews, setCrews] = useState(1);
+  const [workSaturdays, setWorkSaturdays] = useState(false);
   // El cronograma sale del mismo presupuesto (sin IA) y arranca el lunes siguiente
   const [startDate, setStartDate] = useState(() => {
     const d = new Date(); d.setDate(d.getDate() + (((8 - d.getDay()) % 7) || 7));
@@ -100,8 +102,8 @@ export function QuotePdfModal({
   /** Cronograma: una actividad por partida, con fechas, dependencias y ruta crítica. */
   const tasks = useMemo(() => {
     if (!includeSchedule) return null;
-    try { return budgetToSchedule(budget, new Date(`${startDate}T12:00:00`)); } catch { return null; }
-  }, [budget, startDate, includeSchedule]); // eslint-disable-line react-hooks/exhaustive-deps
+    try { return budgetToSchedule(budget, new Date(`${startDate}T12:00:00`), { crews, workSaturdays }); } catch { return null; }
+  }, [budget, startDate, includeSchedule, crews, workSaturdays]); // eslint-disable-line react-hooks/exhaustive-deps
   const schedule = useMemo(() => (tasks ? scheduleSummary(tasks) : null), [tasks]);
   const scheduleNote = schedule
     ? `Cronograma adjunto: ${new Date(`${schedule.start}T12:00:00`).toLocaleDateString("es-CO", { day: "numeric", month: "short", year: "numeric" })} → ${new Date(`${schedule.end}T12:00:00`).toLocaleDateString("es-CO", { day: "numeric", month: "short", year: "numeric" })} (${schedule.days} días, ${schedule.tasks.length} actividades).`
@@ -236,7 +238,16 @@ export function QuotePdfModal({
                 <div className="flex flex-wrap items-center gap-2">
                   <span>Inicio de obra:</span>
                   <input type="date" value={startDate} onChange={(e) => e.target.value && setStartDate(e.target.value)} className="rounded border border-white/10 bg-[#050b14] px-2 py-1 text-xs text-white" />
+                  <span>Cuadrillas en paralelo:</span>
+                  <select value={crews} onChange={(e) => setCrews(Number(e.target.value))} className="rounded border border-white/10 bg-[#050b14] px-2 py-1 text-xs text-white">
+                    {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}{n === 1 ? " (yo solo / mi cuadrilla)" : ""}</option>)}
+                  </select>
+                  <label className="flex cursor-pointer items-center gap-1.5">
+                    <input type="checkbox" checked={workSaturdays} onChange={(e) => setWorkSaturdays(e.target.checked)} className="h-3.5 w-3.5 accent-sky-500" />
+                    Trabajo los sábados
+                  </label>
                 </div>
+                <p className="mt-1 text-slate-400">Los días de cada partida salen de los jornales de tu presupuesto: si cobras 1,67 días de pintor, el cronograma dice 2.</p>
                 {schedule && <p className="mt-1 text-sky-200">{scheduleNote} El cliente lo ve en su enlace y puede proponer cambios.</p>}
                 {!schedule && <p className="mt-1 text-amber-300">Este presupuesto no genera actividades de cronograma (revisa las partidas).</p>}
               </div>
