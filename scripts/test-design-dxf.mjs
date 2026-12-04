@@ -227,17 +227,12 @@ check("DXF por lámina: N archivos, cada uno 700×500 en origen con su rótulo",
 // ── DXF DUAL: el set completo lleva las LÁMINAS de plot (mm) + el MODELO
 //    1:1 en METROS debajo (referencia xref para otro CAD); las láminas
 //    sueltas siguen siendo impresión pura (review: dual export). ──────────
-check("DXF dual: set completo incluye MODELO 1:1 en metros", dxf.includes("MODELO 1:1 (METROS, REFERENCIA CAD)") && /\n20\n-/.test(dxf));
-check("DXF dual: un modelo por nivel", (() => {
-  const n = multiLevelPlan.levels ?? 1;
-  return (multiDxf.match(/— MODELO 1:1/g) ?? []).length === n;
-})());
-check("DXF dual: modelo BYLAYER (sin 370 tras su cabecera) y láminas sueltas sin modelo", (() => {
-  const { planToDxfSheets } = req(path.join(tmp, "design", "dxf.js"));
-  const idx = dxf.indexOf("MODELO 1:1 (METROS");
-  const after = dxf.slice(idx, idx + 400);
-  return !/\n370\n\d+\n/.test(after.slice(after.indexOf("0\nLINE")))
-    && planToDxfSheets(plan, { fecha: "2026-01-15" }).every((f) => !f.dxf.includes("MODELO 1:1"));
+// ── Láminas de PAPEL puras; el modelo 1:1 vive en planToDxfCad ("por capas") ──
+check("las láminas (impresión) NO llevan modelo 1:1 mezclado", !dxf.includes("MODELO 1:1 (METROS, REFERENCIA CAD)") && !multiDxf.includes("MODELO 1:1"));
+check("DXF por capas: un plano 1:1 por nivel", (() => {
+  const { planToDxfCad } = req(path.join(tmp, "design", "cad-dxf.js"));
+  const cad = planToDxfCad(multiLevelPlan);
+  return (cad.match(/\nPLANTA NIVEL \d\n/g) ?? []).length === 2 && /\$INSUNITS\n70\n6/.test(cad);
 })());
 
 // ── PAQUETE ESTRUCTURAL (S-00…S-05): SOLO con retícula del ingeniero y en
@@ -410,12 +405,10 @@ check("láminas: todo TEXT imprime ≥2.2 mm (piso 2.5; exentos numerales/símbo
   const heights = chunks.map((c) => Number((c.match(/40\n(\d+\.\d{3})\n/) ?? [0, "99"])[1]));
   return heights.length > 100 && heights.every((h) => h >= 2.19) && heights.some((h) => h >= 2.5);
 })());
-check("modelo 1:1: anotación en metros (letras MEP ≥0.06 m, textos ≤0.6 m)", (() => {
-  const idx = dxf.indexOf("MODELO 1:1 (METROS");
-  const modelStart = dxf.lastIndexOf("0\nTEXT\n", idx);
-  const model = dxf.slice(modelStart);
-  const chunks = model.split("0\nTEXT\n").slice(1);
-  const heights = chunks.map((c) => Number((c.match(/40\n(\d+\.\d{3})\n/) ?? [0, "99"])[1]));
+check("modelo 1:1: anotación en metros (textos de 0,06 a 0,6 m)", (() => {
+  const { planToDxfCad } = req(path.join(tmp, "design", "cad-dxf.js"));
+  const cad = planToDxfCad(plan);
+  const heights = cad.split("\n0\nTEXT\n").slice(1).map((c) => Number((c.match(/\n40\n(\d+\.\d{3})\n/) ?? [0, "99"])[1]));
   return heights.length >= 30 && heights.every((h) => h >= 0.06 && h <= 0.6);
 })());
 check("lámina A-00 índice + simbología abre el set", dxf.includes("A-00") && dxf.includes("ÍNDICE DEL SET"));
@@ -592,7 +585,7 @@ if (process.env.SKIP_EZDXF !== "1") {
       const out = path.join(root, "test-output.dxf");
       writeFileSync(out, dxf, "utf8");
       const py = execSync(
-        `python -c "import ezdxf,sys; d=ezdxf.readfile(r'${out}'); ms=d.modelspace(); lws={l.dxf.name:l.dxf.lineweight for l in d.layers}; assert lws.get('A-MUROS')==70, lws; assert lws.get('A-EJES')==13, lws; n=len(ms); assert n>200, n; neg=sum(1 for e in ms if e.dxftype()=='LINE' and e.dxf.start.y < -40); assert neg>100, neg; print('ezdxf OK', n, 'entidades,', len(d.layers), 'capas,', neg, 'lineas modelo 1:1')"`,
+        `python -c "import ezdxf,sys; d=ezdxf.readfile(r'${out}'); ms=d.modelspace(); lws={l.dxf.name:l.dxf.lineweight for l in d.layers}; assert lws.get('A-MUROS')==70, lws; assert lws.get('A-EJES')==13, lws; n=len(ms); assert n>200, n;dims=sum(1 for e in ms if e.dxftype()=='LINE'); assert dims>200, dims; print('ezdxf OK', n, 'entidades', len(d.layers), 'capas')`,
         { encoding: "utf8", stdio: "pipe" },
       ).trim();
       check(`ezdxf parsea: ${py}`, py.startsWith("ezdxf OK"));

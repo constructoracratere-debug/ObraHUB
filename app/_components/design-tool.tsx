@@ -606,7 +606,7 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
   const dxfGeneratedAt = useRef(new Date().toISOString().slice(0, 10));
   const dxfBlob = useMemo(() => {
     if (!plan) return null;
-    return new Blob([planToDxfComplete(plan, { fecha: dxfGeneratedAt.current })], { type: "application/dxf" });
+    return new Blob([planToDxfComplete(plan)], { type: "application/dxf" });
   }, [plan]);
 
   // Modelo BIM 3D: obra gris por capas + instalaciones (IFC4).
@@ -944,7 +944,7 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
               </button>
               <button
                 type="button" onClick={downloadDxf}
-                title="Proyecto completo (A + S + Despieces + I + Modelo 1:1) en un solo archivo DXF organizado por capas CAD para editar en AutoCAD / LibreCAD / BricsCAD"
+                title="Modelo 1:1 en metros para editar en CAD (AutoCAD / BricsCAD / LibreCAD): plantas, cortes, fachadas, estructura e instalaciones por capas; muros con poché, cotas editables, puertas con arco"
                 className="w-full rounded-lg bg-emerald-500/20 px-3 py-2 text-xs font-semibold text-emerald-100 ring-1 ring-emerald-400/35 transition hover:bg-emerald-500/30"
               >
                 📐 Descargar DXF Completo (por capas)
