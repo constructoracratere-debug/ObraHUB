@@ -13,7 +13,7 @@ export type ScheduleSummary = {
   start: string; // ISO yyyy-mm-dd
   end: string;
   days: number;
-  tasks: Array<{ name: string; start: string; end: string; chapter: string }>;
+  tasks: Array<{ name: string; start: string; end: string; chapter: string; guide?: { queEs: string; pasos: string[]; listo: string[]; advertencia?: string } }>;
 };
 
 const INK = "0.08", MUTED = "0.42", LINE = "0.82", ACCENT = "0.02 0.45 0.32";
@@ -38,6 +38,18 @@ const wrap = (s: string, maxChars: number): string[] => {
   return out.slice(0, 2);
 };
 
+/** Enlace del cliente: la versión corta de la guía (qué es, pasos, cómo saber que quedó bien). */
+export function guideForLink(t: ScheduleTask): ScheduleSummary["tasks"][number]["guide"] {
+  const g = t.howto;
+  if (!g) return undefined;
+  return {
+    queEs: g.queEs.slice(0, 300),
+    pasos: g.pasos.map((p) => p.slice(0, 240)),
+    listo: g.listo.map((p) => p.slice(0, 200)),
+    ...(g.advertencia ? { advertencia: g.advertencia.slice(0, 240) } : {}),
+  };
+}
+
 /** Resumen del cronograma para guardarlo con el enlace del cliente. */
 export function scheduleSummary(tasks: ScheduleTask[]): ScheduleSummary | null {
   const acts = tasks.filter((t) => t.taskType !== "summary" && t.startDate && t.endDate);
@@ -46,11 +58,103 @@ export function scheduleSummary(tasks: ScheduleTask[]): ScheduleSummary | null {
   const end = acts.reduce((m, t) => (at(t.endDate) > m ? at(t.endDate) : m), at(acts[0].startDate));
   return {
     start: iso(start), end: iso(end), days: Math.round((end.getTime() - start.getTime()) / DAY) + 1,
-    tasks: acts.slice(0, 80).map((t) => ({ name: t.name, start: t.startDate.slice(0, 10), end: t.endDate.slice(0, 10), chapter: t.chapter ?? "" })),
+    tasks: acts.slice(0, 80).map((t) => ({ name: t.name, start: t.startDate.slice(0, 10), end: t.endDate.slice(0, 10), chapter: t.chapter ?? "", guide: guideForLink(t) })),
   };
 }
 
-export function buildSchedulePdf(tasks: ScheduleTask[], budget: APUBudget, brand: QuoteBrand, meta: QuoteMeta): Uint8Array {
+const wrapAll = (s: string, maxChars: number): string[] => {
+  const out: string[] = [];
+  let cur = "";
+  for (const w of s.split(/\s+/).filter(Boolean)) {
+    if ((cur + " " + w).trim().length > maxChars && cur) { out.push(cur); cur = w; } else cur = (cur + " " + w).trim();
+  }
+  if (cur) out.push(cur);
+  return out;
+};
+
+/**
+ * 📘 Guía paso a paso: una sección por actividad, en palabras simples para
+ * quien ejecuta la obra sin saber leer planos. Devuelve las páginas extra.
+ */
+function renderGuidePages(tasks: ScheduleTask[], brand: QuoteBrand, meta: QuoteMeta, budget: APUBudget, firstPage: number): string[][] {
+  const d = new QuoteDoc();
+  let page = firstPage;
+  let y = 46;
+  const header = (first: boolean) => {
+    d.rect(L, 32, R - L, 5, ACCENT);
+    y = 54;
+    d.text(L, y, "GUÍA PASO A PASO DE LA OBRA", 15, { bold: true });
+    d.text(R, y, meta.number, 8.5, { bold: true, align: "right" });
+    y += 14;
+    d.text(L, y, [brand.company, brand.phone ? `Tel/WhatsApp: ${brand.phone}` : ""].filter(Boolean).join(" · "), 8, { color: MUTED });
+    y += 11;
+    d.text(L, y, budget.titulo.slice(0, 110), 9.5, { bold: true });
+    y += 13;
+    if (first) {
+      for (const ln of wrapAll("Cada actividad trae su propio tutorial: qué es, qué necesita, cómo se hace paso a paso y cómo saber que quedó bien. Dónde se hace cada cosa la señala siempre el maestro o el ingeniero sobre el plano o en la obra.", 118)) {
+        d.text(L, y, ln, 8.5);
+        y += 11;
+      }
+      y += 4;
+    }
+    d.text(R, 792 - 26, `Página ${page}`, 7.5, { color: MUTED, align: "right" });
+    d.text(L, 792 - 26, "Generado con ObraHub · guía de ejecución", 7, { color: MUTED });
+  };
+  const need = (h: number) => { if (y + h > BOTTOM) { d.newPage(); page++; header(false); } };
+  /** Lista con viñeta o número; cada párrafo puede ocupar varios renglones. */
+  const list = (title: string, items: string[], numbered = false, right?: (i: number) => string) => {
+    if (!items.length) return;
+    need(13);
+    d.text(L, y, title, 8, { bold: true, color: ACCENT });
+    y += 11;
+    items.forEach((it, i) => {
+      const lines = wrapAll(it, numbered ? 108 : 110);
+      for (const ln of lines) {
+        need(10);
+        d.text(L + 14, y, ln, 7.6);
+        y += 9.5;
+      }
+      d.text(L, y - 9.5 * lines.length, numbered ? `${i + 1}.` : "-", 7.6, { bold: numbered });
+      if (right) d.text(R, y - 9.5, right(i), 7.6, { align: "right", bold: true });
+    });
+    y += 3;
+  };
+  header(true);
+  for (const t of tasks) {
+    if (t.taskType !== "task" || !t.howto) continue;
+    const g = t.howto;
+    need(70);
+    d.rect(L, y, R - L, 20, "0.93");
+    d.text(L + 6, y + 8, t.name.slice(0, 95), 10.5, { bold: true });
+    d.text(L + 6, y + 16, `${short(at(t.startDate))} al ${short(at(t.endDate))} · ${g.oficio}${t.critical ? " · ruta crítica (no se puede retrasar)" : ""}`, 7.2, { color: MUTED });
+    y += 25;
+    for (const ln of wrapAll(g.queEs, 118)) { need(10); d.text(L, y, ln, 8.4); y += 10.5; }
+    y += 2;
+    list("QUÉ NECESITAS", g.necesitas);
+    if (g.materiales?.length) {
+      const mats = g.materiales.slice(0, 30).map((m) => `${m.name}`);
+      const qty = g.materiales.slice(0, 30).map((m) => `${m.qty.toLocaleString("es-CO", { maximumFractionDigits: 2 })} ${m.unit}`.slice(0, 42));
+      list("QUÉ COMPRAR (lo que calculó el presupuesto para esta actividad)", mats, false, (i) => qty[i]);
+    }
+    list("PASO A PASO", g.pasos, true);
+    list("CÓMO SABER QUE QUEDÓ BIEN", g.listo);
+    list("ERRORES QUE NO DEBES COMETER", g.errores);
+    list("RECOMENDACIONES", g.consejos);
+    if (g.advertencia) {
+      const lines = wrapAll(`IMPORTANTE: ${g.advertencia}`, 112);
+      need(12 + 10 * lines.length);
+      d.rect(L, y, R - L, 6 + 10 * lines.length, "0.985 0.93 0.80");
+      for (const ln of lines) { d.text(L + 6, y + 8, ln, 7.8, { bold: true }); y += 10; }
+      y += 6;
+    }
+    y += 6;
+    d.hLine(L, y, R, 0.3);
+    y += 8;
+  }
+  return d.pages;
+}
+
+export function buildSchedulePdf(tasks: ScheduleTask[], budget: APUBudget, brand: QuoteBrand, meta: QuoteMeta, opts: { includeGuide?: boolean } = {}): Uint8Array {
   const sum = scheduleSummary(tasks);
   const start = sum ? at(sum.start) : new Date();
   const end = sum ? at(sum.end) : start;
@@ -157,5 +261,7 @@ export function buildSchedulePdf(tasks: ScheduleTask[], budget: APUBudget, brand
     return d.pages;
   };
   const first = render(1);
-  return assembleLetter(first.length > 1 ? render(first.length) : first);
+  const gantt = first.length > 1 ? render(first.length) : first;
+  if (opts.includeGuide === false || !tasks.some((t) => t.howto && t.taskType === "task")) return assembleLetter(gantt);
+  return assembleLetter([...gantt, ...renderGuidePages(tasks, brand, meta, budget, gantt.length + 1)]);
 }

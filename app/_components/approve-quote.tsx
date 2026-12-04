@@ -159,9 +159,21 @@ function ScheduleSection({ schedule }: { schedule: ScheduleLink }) {
             <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{ch}</p>
             <ul className="mt-0.5 space-y-0.5">
               {schedule.tasks.filter((t) => (t.chapter || "Actividades") === ch).map((t, i) => (
-                <li key={i} className="flex items-baseline justify-between gap-2 text-[11px]">
-                  <span className="min-w-0 text-slate-200">{t.name}</span>
-                  <span className="shrink-0 font-mono text-[10px] text-sky-200">{dayLabel(t.start)} – {dayLabel(t.end)}</span>
+                <li key={i}>
+                  {t.guide ? (
+                    <details className="rounded-lg bg-white/[0.03] px-2 py-1">
+                      <summary className="flex cursor-pointer list-none items-baseline justify-between gap-2 text-[11px]">
+                        <span className="min-w-0 text-slate-200">{t.name} <span className="text-[9.5px] font-semibold text-sky-300">· cómo se hace</span></span>
+                        <span className="shrink-0 font-mono text-[10px] text-sky-200">{dayLabel(t.start)} – {dayLabel(t.end)}</span>
+                      </summary>
+                      <ActivitySteps guide={t.guide} />
+                    </details>
+                  ) : (
+                    <div className="flex items-baseline justify-between gap-2 px-2 py-1 text-[11px]">
+                      <span className="min-w-0 text-slate-200">{t.name}</span>
+                      <span className="shrink-0 font-mono text-[10px] text-sky-200">{dayLabel(t.start)} – {dayLabel(t.end)}</span>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
@@ -170,6 +182,35 @@ function ScheduleSection({ schedule }: { schedule: ScheduleLink }) {
       </div>
       <p className="mt-2 text-[10px] text-slate-500">Fechas en días calendario. Pueden cambiar por clima o por cambios en el alcance; si eso pasa, te avisamos antes.</p>
     </details>
+  );
+}
+
+type LinkGuide = NonNullable<ScheduleLink["tasks"][number]["guide"]>;
+
+/** 📘 «Cómo se hace» una actividad, en palabras simples (para quien no lee planos). */
+function ActivitySteps({ guide }: { guide: LinkGuide }) {
+  return (
+    <div className="mt-2 space-y-2 border-t border-white/[0.06] pt-2">
+      <p className="text-[11px] leading-snug text-slate-300">{guide.queEs}</p>
+      <ol className="space-y-1">
+        {guide.pasos.map((p, i) => (
+          <li key={i} className="flex gap-2 text-[11px] leading-snug text-slate-300">
+            <span className="mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-sky-500/20 text-[9px] font-bold text-sky-300">{i + 1}</span>
+            <span>{p}</span>
+          </li>
+        ))}
+      </ol>
+      {guide.listo?.length > 0 && (
+        <div>
+          <p className="text-[9.5px] font-bold uppercase tracking-wide text-emerald-300">Cómo saber que quedó bien</p>
+          <ul className="mt-0.5 space-y-0.5">
+            {guide.listo.map((l, i) => <li key={i} className="text-[11px] leading-snug text-slate-300">✓ {l}</li>)}
+          </ul>
+        </div>
+      )}
+      {guide.advertencia && <p className="rounded-lg bg-amber-500/10 px-2 py-1.5 text-[10.5px] leading-snug text-amber-200">⚠️ {guide.advertencia}</p>}
+      <p className="text-[9.5px] text-slate-500">Dónde se hace cada cosa la señala el contratista o el maestro en la obra. Si algo no cuadra con estas fechas, escríbenos.</p>
+    </div>
   );
 }
 

@@ -91,6 +91,7 @@ export function QuotePdfModal({
   const [includeSchedule, setIncludeSchedule] = useState(true);
   const [crews, setCrews] = useState(1);
   const [workSaturdays, setWorkSaturdays] = useState(false);
+  const [includeGuide, setIncludeGuide] = useState(true);
   // El cronograma sale del mismo presupuesto (sin IA) y arranca el lunes siguiente
   const [startDate, setStartDate] = useState(() => {
     const d = new Date(); d.setDate(d.getDate() + (((8 - d.getDay()) % 7) || 7));
@@ -146,7 +147,7 @@ export function QuotePdfModal({
     new File([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], name, { type: "application/pdf" });
   const buildFiles = (withSchedule: boolean): File[] => {
     const files = [toFile(buildQuotePdf(budget, brand, fullMeta), fileName(meta))];
-    if (withSchedule && tasks && schedule) files.push(toFile(buildSchedulePdf(tasks, budget, brand, { ...meta, approvalUrl: fullMeta.approvalUrl }), `Cronograma-${meta.number}.pdf`));
+    if (withSchedule && tasks && schedule) files.push(toFile(buildSchedulePdf(tasks, budget, brand, { ...meta, approvalUrl: fullMeta.approvalUrl }, { includeGuide }), `Cronograma-${meta.number}.pdf`));
     return files;
   };
   const download = (file: File) => {
@@ -247,6 +248,10 @@ export function QuotePdfModal({
                     Trabajo los sábados
                   </label>
                 </div>
+                <label className="mt-2 flex cursor-pointer items-start gap-2 text-[11px] text-slate-300">
+                  <input type="checkbox" checked={includeGuide} onChange={(e) => setIncludeGuide(e.target.checked)} className="mt-0.5 h-3.5 w-3.5 accent-sky-500" />
+                  <span>Incluir la <b className="font-semibold text-sky-200">guía paso a paso</b> en el PDF del cronograma: cada actividad con qué es, qué comprar, cómo se hace, cómo saber que quedó bien y errores a evitar (para quien no sabe leer planos).</span>
+                </label>
                 <p className="mt-1 text-slate-400">Los días de cada partida salen de los jornales de tu presupuesto: si cobras 1,67 días de pintor, el cronograma dice 2.</p>
                 {schedule && <p className="mt-1 text-sky-200">{scheduleNote} El cliente lo ve en su enlace y puede proponer cambios.</p>}
                 {!schedule && <p className="mt-1 text-amber-300">Este presupuesto no genera actividades de cronograma (revisa las partidas).</p>}

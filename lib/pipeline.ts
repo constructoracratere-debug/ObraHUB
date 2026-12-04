@@ -16,6 +16,7 @@ import { takeoff, type TakeoffLine } from "./passport/takeoff";
 import { calcularAiuIva } from "./prices/aiu-iva";
 import { priceOf as _priceOf, type PriceLine } from "./passport/price-table";
 import type { APUBudget, APUItem, APULineItem } from "./budget";
+import { activityGuide, type ActivityGuide, type GuideMaterial } from "./schedule/howto";
 
 const r0 = (n: number) => Math.round(n);
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -247,6 +248,8 @@ export type ScheduleTask = {
   critical?: boolean;
   /** id del capítulo agrupador */
   parent?: string;
+  /** 📘 guía paso a paso de la actividad (para quien no sabe leer planos) */
+  howto?: ActivityGuide | null;
 };
 
 const DAY = 86400000;
@@ -324,7 +327,7 @@ const STAGE_MILESTONE: Partial<Record<Stage, string>> = {
 /** Días que la etapa siguiente PUEDE adelantarse (empalme real de cuadrillas). */
 const OVERLAP_DAYS: Partial<Record<Stage, number>> = { cimenta: 2, estructura: 3, mamposteria: 4, instal: 3, acabados: 4 };
 
-type Act = { id: string; name: string; chapter: string; stage: Stage; days: number; rate: number; rateLabel: string; qty: number; unit: string; cost: number; crew: number; deps: Map<string, number>; start: number; end: number; float: number };
+type Act = { id: string; name: string; chapter: string; stage: Stage; days: number; rate: number; rateLabel: string; qty: number; unit: string; cost: number; crew: number; materiales?: GuideMaterial[]; deps: Map<string, number>; start: number; end: number; float: number };
 
 /**
  * Presupuesto → cronograma EJECUTABLE. Una actividad por ítem APU, duración por
@@ -374,6 +377,7 @@ export function budgetToSchedule(budget: APUBudget, startFrom?: Date, opts: Sche
         id: it.codigo, name: it.descripcion, chapter: ch.nombre, stage: stageOf(it.descripcion),
         days: Math.max(1, Math.ceil(it.cantidad / rate)), rate, rateLabel, qty: it.cantidad, unit: it.unidad,
         cost: it.costoDirecto * it.cantidad, deps: new Map(), start: 0, end: 0, float: 0, crew,
+        materiales: it.materiales as GuideMaterial[],
       });
     }
   }
@@ -461,6 +465,7 @@ export function budgetToSchedule(budget: APUBudget, startFrom?: Date, opts: Sche
       costDirect: a.cost, weightPct: totalDirect > 0 ? (a.cost / totalDirect) * 100 : 0,
       floatDays: a.float, critical: a.float <= 0,
       description: `${a.qty} ${a.unit} ÷ ${a.rateLabel} · ${a.days} día(s) · ${fmtCOP(a.cost)}`,
+      howto: activityGuide({ name: a.name, qty: a.qty, unit: a.unit, materiales: a.materiales }),
     });
   }
   const chapterOrder: string[] = [];

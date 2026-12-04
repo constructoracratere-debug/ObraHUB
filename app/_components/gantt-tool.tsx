@@ -17,6 +17,7 @@ import { GanttChart } from "@/app/_components/gantt-chart";
 import type { GanttTask } from "@/app/_components/gantt-chart";
 import type { ProjectTask } from "@/lib/gantt-tasks";
 import { unpackTaskDescription } from "@/lib/gantt-tasks";
+import { ActivityGuidePanel } from "@/app/_components/activity-guide";
 import type { ImportedBudget } from "@/lib/excel-import";
 import type { ScheduleTask } from "@/lib/schedule";
 import type { DailyReport } from "@/lib/daily-reports";
@@ -1042,6 +1043,7 @@ export function GanttTool({
                   />
                 </div>
               </div>
+              {selectedTask.type === "task" && <ActivityGuidePanel name={selectedTask.text} />}
               {selectedTask.type !== "summary" && (
                 <button
                   type="button"
