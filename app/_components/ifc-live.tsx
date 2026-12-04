@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { unitTransform, placeUnitPoint } from "@/lib/design/urban-place";
 import * as THREE from "three";
 import { IfcAPI, IFCCOLUMN, IFCBEAM, IFCSLAB, IFCFOOTING, IFCWALLSTANDARDCASE, IFCWINDOW, IFCDOOR, IFCFURNISHINGELEMENT, IFCPLATE, IFCMEMBER, IFCDISCRETEACCESSORY, IFCBUILDINGELEMENTPART, IFCMECHANICALFASTENER, IFCREINFORCINGBAR, IFCCOVERING, IFCFLOWTERMINAL, IFCFLOWSEGMENT, IFCDISTRIBUTIONELEMENT, IFCSTAIRFLIGHT } from "web-ifc";
 import type { FloorPlan } from "@/lib/design/schema";
@@ -975,7 +976,7 @@ export function IfcLive({
     // Base + caseta en concreto + ventanal panorámico dentro de portGroup (rota 1:1 con porteria.rotDeg)
     const portGroup = new THREE.Group();
     portGroup.position.set(px, 0, pz);
-    portGroup.rotation.y = -((porteria.rotDeg ?? 0) * Math.PI) / 180;
+    portGroup.rotation.y = ((porteria.rotDeg ?? 0) * Math.PI) / 180; // mismo sentido que U-01
     const portBody = new THREE.Mesh(new THREE.BoxGeometry(porteria.w, 2.9, porteria.d), pConcMat);
     portBody.position.set(0, 1.45, 0);
     const portGlass = new THREE.Mesh(new THREE.BoxGeometry(porteria.w + 0.08, 1.45, porteria.d * 0.72), pGlassMat);
@@ -1106,20 +1107,15 @@ export function IfcLive({
       // Luminarias LED discretas en CADA vivienda (entrada principal + bolardo solar en patio)
       const sconceGeo = new THREE.BoxGeometry(0.28, 0.07, 0.08);
       for (const u of units) {
-        const rad = -(u.rotDeg * Math.PI) / 180;
-        const cosR = Math.cos(rad), sinR = Math.sin(rad);
-        const cx = u.x + u.w / 2, cz = -(u.y + u.d / 2);
-        // Aplique LED cálido en entrada principal
-        const frontX = cx + sinR * (u.d / 2 + 0.08);
-        const frontZ = cz + cosR * (u.d / 2 + 0.08);
+        // la entrada de la casa es su muro SUR y el patio el NORTE (como en la lámina)
+        const front = placeUnitPoint(u, u.w / 2, -0.08); // 8 cm al sur del muro de entrada
         const sconce = new THREE.Mesh(sconceGeo, warmLedMat);
-        sconce.position.set(frontX, 2.35, frontZ);
-        sconce.rotation.y = rad;
+        sconce.position.set(front.x, 2.35, -front.y);
+        sconce.rotation.y = unitTransform(u).rotY;
         urbanGroup.add(sconce);
-        // Bolardo LED solar en el patio posterior
-        const backX = cx - sinR * (u.d / 2 + 1.1);
-        const backZ = cz - cosR * (u.d / 2 + 1.1);
-        addBollard(backX, backZ);
+        // Bolardo LED solar en patio posterior
+        const back = placeUnitPoint(u, u.w / 2, u.d + 1.1);
+        addBollard(back.x, -back.y);
       }
 
       // Bancas de parque en madera alrededor del Kiosko en Guadua
@@ -1274,9 +1270,12 @@ export function IfcLive({
     root.visible = true;
     root.updateMatrixWorld(true);
     const unitMatrices: THREE.Matrix4[] = units.map((u) => {
+      // la MISMA transformación que la lámina U-01 (lib/design/urban-place.ts);
+      // el visor usa z = −y. Con el giro al revés, la urbanización se ve a espejo.
+      const t = unitTransform(u);
       const pivot = new THREE.Object3D();
-      pivot.position.set(u.x + u.w / 2, 0, -(u.y + u.d / 2));
-      pivot.rotation.y = -(u.rotDeg * Math.PI) / 180;
+      pivot.position.set(t.cx, 0, -t.cy);
+      pivot.rotation.y = t.rotY;
       pivot.updateMatrix();
       const offset = new THREE.Matrix4().makeTranslation(-u.w / 2, 0, u.d / 2);
       return pivot.matrix.clone().multiply(offset);

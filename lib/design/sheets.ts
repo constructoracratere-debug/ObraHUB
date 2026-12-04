@@ -10,6 +10,7 @@
  * fitSheetScale). La escala NUNCA se deforma: se compone para ella.
  */
 import type { FloorPlan } from "../design/schema";
+import { placeUnitPoint, unitTransform } from "./urban-place";
 import type { MiniUrbanizacion } from "./mass-housing";
 import {
   sectionPrimitives, facadePrimitives, plantaPrimitives, acabadosPrimitives,
@@ -184,13 +185,12 @@ export function urbanImplantationPrimitives(urb: MiniUrbanizacion, plan: FloorPl
 
   // 6. Viviendas implantadas (rotadas exactamente según u.rotDeg)
   for (const u of units) {
-    const cx = u.x + u.w / 2;
-    const cy = u.y + u.d / 2;
-    const rad = ((u.rotDeg ?? 0) * Math.PI) / 180;
-    const cos = Math.cos(rad), sin = Math.sin(rad);
-    const rotPt = (lx: number, ly: number): [number, number] => [cx + lx * cos - ly * sin, cy + lx * sin + ly * cos];
-    const hw = u.w / 2, hd = u.d / 2;
-    const pts = [rotPt(-hw, -hd), rotPt(hw, -hd), rotPt(hw, hd), rotPt(-hw, hd)];
+    // misma transformación que el visor 3D (lib/design/urban-place.ts)
+    const { cx, cy } = unitTransform(u);
+    const pts = [[0, 0], [u.w, 0], [u.w, u.d], [0, u.d]].map(([lx, ly]) => {
+      const q = placeUnitPoint(u, lx, ly);
+      return [q.x, q.y] as [number, number];
+    });
     for (let i = 0; i < 4; i++) {
       const a = pts[i], b = pts[(i + 1) % 4];
       out.push({ t: "L", l: "MUROS", x1: a[0], y1: a[1], x2: b[0], y2: b[1] });
