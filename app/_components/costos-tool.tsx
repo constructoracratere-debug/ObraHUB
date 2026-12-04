@@ -16,6 +16,7 @@ import { ApuLiveStage } from "./apu-live-stage";
 import { BlueprintReaderModal } from "./blueprint-reader-modal";
 import { LiveBuildStage } from "./live-build-stage";
 import { QuotePdfModal } from "./quote-pdf-modal";
+import { appendLine, hasLine, removeLine } from "@/lib/prompt-lines";
 
 const TRADE_PRESETS: Array<{ id: string; label: string; sample: string }> = [
   { id: "pintura", label: "🎨 Pintura", sample: "Estuco plástico, lijado y 2 manos de pintura vinílica tipo 1 en muros interiores y cielorraso, incluyendo protección de pisos y andamios." },
@@ -54,6 +55,8 @@ export function CostosTool({
     return !localStorage.getItem("obrahub-onboarding-done");
   });
   const [selectedTrade, setSelectedTrade] = useState("");
+  /** oficios ya sumados al prompt (cada uno es un renglón) */
+  const [pickedTrades, setPickedTrades] = useState<string[]>([]);
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef<any>(null);
 
@@ -382,20 +385,46 @@ function updateItemValues(ci: number, ii: number, patch: ItemPatch) {
             Paso 1 · Tipo de trabajo
           </label>
           <select
-            value={selectedTrade}
+            value=""
             onChange={(e) => {
               const id = e.target.value;
+              if (!id) return;
               setSelectedTrade(id);
               const found = TRADE_PRESETS.find((t) => t.id === id);
-              if (found) setPrompt((p) => (p.trim() ? `${p.trim()}\n${found.sample}` : found.sample));
+              if (!found) return;
+              setPrompt((p) => appendLine(p, found.sample));
+              setPickedTrades((cur) => (cur.includes(id) ? cur : [...cur, id]));
             }}
             className="w-full rounded-lg border border-white/10 bg-[#0b1324] px-2.5 py-2 text-xs text-white focus:border-emerald-400/50 focus:outline-none"
           >
-            <option value="">Selecciona oficio o especialidad…</option>
+            <option value="">{pickedTrades.length ? "＋ Sumar otro oficio…" : "Selecciona oficio o especialidad…"}</option>
             {TRADE_PRESETS.map((t) => (
               <option key={t.id} value={t.id}>{t.label}</option>
             ))}
           </select>
+          {pickedTrades.length > 0 && (
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {pickedTrades.map((id) => {
+                const t = TRADE_PRESETS.find((x) => x.id === id);
+                if (!t) return null;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    title="Quitar este oficio del pedido"
+                    onClick={() => {
+                      setPrompt((p) => removeLine(p, t.sample));
+                      setPickedTrades((cur) => cur.filter((x) => x !== id));
+                      if (selectedTrade === id) setSelectedTrade("");
+                    }}
+                    className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-200 ring-1 ring-emerald-400/30 transition hover:bg-rose-500/20 hover:text-rose-200"
+                  >
+                    {t.label} ✕
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
         <div className="flex flex-col justify-end">
           <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-violet-300">
