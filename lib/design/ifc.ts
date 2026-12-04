@@ -482,7 +482,36 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
     const perno = (x: number, y: number, z: number, dir: "z" | "x" | "y", len: number, name: string, r = 0.008) =>
       part(member(profileC(`PB${r}`, r * 2), x, y, z, dir, len, `PB:${name}`), "IFCMECHANICALFASTENER", name, MATERIALS.acero, `$,${f(r * 2)},${f(len)},${/Anclaje/.test(name) ? ".ANCHORBOLT." : ".BOLT."}`);
     const rebar = (x: number, y: number, z: number, dir: "z" | "x" | "y", len: number, name: string, r = 0.008) =>
-      part(member(profileC(`RB${r}`, r * 2), x, y, z, dir, len, `RB:${name}`), "IFCREINFORCINGBAR", name, MATERIALS.acero, `$,'A615-G60',${f(r * 2)},$,${f(len)},.MAIN.,$`);
+      part(member(profileC(`RB${r}`, r * 2), x, y, z, dir, len, `RB:${name}`), "IFCREINFORCINGBAR", name, MATERIALS.acero, // IFCREINFORCINGBAR: BarLength, NominalDiameter, BarSurfaceColor, BarRole
+      `${f(len)},${f(r * 2)},$,.MAIN.,$`);
+
+  const DB = 0.0048, DS = 0.0032, DT = 0.0064; // radio: Ø3/8" barra, Ø1/4" fleje, Ø1/2" pedestal
+  const LAP = 0.45; // traslapo ≥ 40·db (NSR-10 C.7.4): 0,38 m para Ø3/8"
+  const C4 = [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const; // esquinas (signos)
+
+  /** Barra recta entre dos puntos cualesquiera: ganchos y tramos inclinados. */
+  const bar3 = (x1: number, y1: number, z1: number, x2: number, y2: number, z2: number, name: string, r = DB) => {
+    const L = Math.hypot(x2 - x1, y2 - y1, z2 - z1);
+    part(memberDiag(profileC(`RB${r}`, r * 2), x1, y1, z1, x2, y2, z2, `R3:${name}`), "IFCREINFORCINGBAR", name, MATERIALS.acero, `${f(L)},${f(r * 2)},$,.MAIN.,$`);
+  };
+  /** Alambre recocido #18 entre dos barras traslapadas. */
+  const tie = (x1: number, y1: number, z1: number, x2: number, y2: number, z2: number, name: string) =>
+    bar3(x1, y1, z1, x2, y2, z2, `Alambre #18 amarre ${name}`, 0.0011);
+  type Map3 = (u: number, v: number, w: number) => [number, number, number];
+  /**
+   * Estribo CERRADO con dos ganchos a 135°: 4 lados + 2 ganchos diagonales en
+   * una esquina (NSR-10 C.7.5). u,v = plano del fleje; w = a lo largo de la
+   * barra que encierra. hu/hv son medidos al EJE del fleje.
+   */
+  const stirrup = (map: Map3, hu: number, hv: number, name: string, w = 0, r = DS) => {
+    const c: Array<[number, number]> = [[-hu, -hv], [hu, -hv], [hu, hv], [-hu, hv]];
+    for (let i = 0; i < 4; i++) bar3(...map(c[i][0], c[i][1], w), ...map(c[(i + 1) % 4][0], c[(i + 1) % 4][1], w), `${name} L${i + 1}`, r);
+    const g = 0.09; // gancho 135°: entra en diagonal hacia el núcleo
+    bar3(...map(-hu, -hv, w), ...map(-hu + g * 0.7, -hv + g * 0.7, w), `${name} G1`, r);
+    bar3(...map(-hu + 4 * r, -hv, w), ...map(-hu + 4 * r + g * 0.7, -hv + g * 0.7, w), `${name} G2`, r);
+  };
+
+
 
     // Columnas en intersecciones de la retícula + vigas sobre ejes.
     const axes = plan.structure?.axes ?? [];
@@ -598,61 +627,66 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
     if (system === "mamposteria_confinada" || system === "concreto") {
       const colW = 0.30, colD = 0.30; // sección de columna de confinamiento
       const COVER = 0.04; // recubrimiento NSR-10 C.7
-      const barX = colW / 2 - COVER; // offset de barra al centro
-      const barY = colD / 2 - COVER;
-
+      const stX = colW / 2 - COVER - DS, stY = colD / 2 - COVER - DS; // EJE del fleje de columna
+      const barX = stX - DS - DB, barY = stY - DS - DB; // la barra queda DENTRO del fleje, pegada a él
       for (const [x, y] of nodes) {
-        // ── A. COLUMNAS: 4Ø3/8" VERTICALES + FLEJES Ø1/4"@0.15 ──
-        for (const [dx, dy] of [[-barX, -barY], [barX, -barY], [-barX, barY], [barX, barY]] as Array<[number, number]>) {
-          rebar(x + dx, y + dy, 0, "z", fft, `Ø3/8" Vert Col (${f(x)},${f(y)}) N${lvl + 1}${dx > 0 ? "E" : "O"}${dy > 0 ? "N" : "S"}`, 0.0048);
+        const tag = `(${f(x)},${f(y)})`;
+        // ── A. COLUMNAS: 4Ø3/8" VERTICALES + FLEJES CERRADOS Ø1/4"@0.10/@0.15 ──
+        for (const [sx, sy] of C4) {
+          const sgn = `${sx > 0 ? "E" : "O"}${sy > 0 ? "N" : "S"}`;
+          const top = fft - 0.05;
+          // Con fundaciones la varilla arranca tras el traslapo con las Ø1/2" del
+          // pedestal (que suben 0,60 m); sin ellas arranca en la placa con gancho.
+          const zStart = lvl === 0 && FOUND ? 0.60 - 40 * 2 * DT : 0;
+          rebar(x + sx * barX, y + sy * barY, zStart, "z", top - zStart, `Ø3/8" Vert Col ${tag} N${lvl + 1}${sgn}`, DB);
+          // Gancho superior 90°: entra 15 cm dentro de la cadena de amarre
+          bar3(x + sx * barX, y + sy * barY, top, x + sx * barX - sx * 0.15, y + sy * barY, top, `Gancho 90° Ø3/8" Col ${tag} N${lvl + 1}${sgn} sup`);
+          if (zStart === 0) bar3(x + sx * barX, y + sy * barY, 0, x + sx * barX - sx * 0.30, y + sy * barY, 0, `Gancho 90° Ø3/8" Col ${tag} N${lvl + 1}${sgn} anclaje placa`);
+          // Tramo de traslapo: la varilla del piso de abajo sigue subiendo 45 cm
+          // corrida un diámetro hacia adentro, amarrada con alambre #18
+          if (lvl > 0) {
+            const ix = x + sx * (barX - 2 * DB), iy = y + sy * (barY - 2 * DB);
+            const lapZ0 = -0.05; // la varilla del nivel inferior termina en fft − 0,05
+            rebar(ix, iy, lapZ0, "z", LAP - lapZ0, `Traslapo Ø3/8" Col ${tag} N${lvl + 1}${sgn}`, DB);
+            for (const tz of [lapZ0 + 0.05, 0.2, LAP - 0.05]) tie(x + sx * barX, y + sy * barY, tz, ix, iy, tz, `traslapo col ${tag} N${lvl + 1}${sgn} z=${f(tz)}`);
+          }
         }
-        // FLEJES individuales (estribos): cajas rectangulares delgadas
-        // Ø1/4" @ 0.15m en zona central, @ 0.10m en extremos (NSR-10 E.3.3)
-        let flejeN = 0;
-        for (let z = 0.07; z < fft - 0.05; ) {
-          const spacing = z < 0.60 || z > fft - 0.60 ? 0.10 : 0.15;
-          const fw = colW - 2 * COVER + 0.006; // ancho del fleje (perímetro ext)
-          const fd = colD - 2 * COVER + 0.006;
-          // 4 lados del fleje como barras delgadas (member extruye desde inicio hacia +len)
-          rebar(x - fw / 2, y - fd / 2, z, "x", fw, `Fleje Ø1/4" N Col (${f(x)},${f(y)}) N${lvl + 1} z=${f(z)}S`, 0.0032);
-          rebar(x - fw / 2, y + fd / 2, z, "x", fw, `Fleje Ø1/4" N Col (${f(x)},${f(y)}) N${lvl + 1} z=${f(z)}N`, 0.0032);
-          rebar(x - fw / 2, y - fd / 2, z, "y", fd, `Fleje Ø1/4" N Col (${f(x)},${f(y)}) N${lvl + 1} z=${f(z)}O`, 0.0032);
-          rebar(x + fw / 2, y - fd / 2, z, "y", fd, `Fleje Ø1/4" N Col (${f(x)},${f(y)}) N${lvl + 1} z=${f(z)}E`, 0.0032);
+        const mapXY: Map3 = (u, v, w) => [x + u, y + v, w];
+        for (let z = 0.07; z < fft - 0.20; ) {
+          const spacing = z < 0.60 || z > fft - 0.85 ? 0.10 : 0.15; // confinamiento en extremos (NSR-10 E.3.3)
+          stirrup(mapXY, stX, stY, `Fleje Ø1/4" Col ${tag} N${lvl + 1} z=${f(z)}`, z);
           z += spacing;
-          flejeN++;
         }
-        // Gancho de 135° en barra longitudinal a la cadena (amarre NSR-10)
-        rebar(x + barX, y + barY, fft - 0.30, "z", 0.30, `Gancho 135° Ø3/8" Col (${f(x)},${f(y)}) N${lvl + 1}`, 0.0048);
       }
 
-      // ── B. CADENA DE AMARRE (viga superior): 4Ø3/8" LONG + TRASLAPOS 6m + FLEJES @10/@20 ──
-      // Largo comercial de varilla en Colombia = 6.00 m; traslapo NSR-10 >= 40·db (0.45 m).
+      // ── B. CADENA DE AMARRE (viga superior): 4Ø3/8" + TRASLAPOS 6m + FLEJES ──
+      // Largo comercial de varilla en Colombia = 6.00 m.
       const COMMERCIAL_BAR_LEN = 6.0;
-      const LAP_LEN = 0.45;
       const emitSplicedBar = (
         x0: number, y0: number, z0: number,
         axis: "x" | "y", totalLen: number, label: string, radius: number,
+        offSign = 1, // hacia dónde se corre cada tramo traslapado (hacia adentro de la viga)
       ) => {
         if (totalLen <= COMMERCIAL_BAR_LEN) {
           rebar(x0, y0, z0, axis, totalLen, label, radius);
           return;
         }
-        const step = COMMERCIAL_BAR_LEN - LAP_LEN;
+        const step = COMMERCIAL_BAR_LEN - LAP;
         let pos = 0;
         let segIdx = 0;
         while (pos < totalLen - 0.05) {
           const segLen = Math.min(COMMERCIAL_BAR_LEN, totalLen - pos);
-          const off = (segIdx % 2) * 0.014; // desplazamiento paralelo visible en zona de traslapo
+          const off = (segIdx % 2) * 2 * radius * offSign; // tramo paralelo PEGADO al anterior (se amarran) en la zona de traslapo
           const sx = axis === "x" ? x0 + pos : x0 + off;
           const sy = axis === "y" ? y0 + pos : y0 + off;
           rebar(sx, sy, z0, axis, segLen, `${label} [T${segIdx + 1} ${f(segLen)}m]`, radius);
           // 3 amarres de alambre recocido #18 en cada zona de traslapo
           if (segIdx > 0) {
-            for (const frac of [0.08, 0.5, 0.92]) {
-              const tPos = pos + LAP_LEN * frac;
-              const tx = axis === "x" ? x0 + tPos : x0 - 0.008;
-              const ty = axis === "y" ? y0 + tPos : y0 - 0.008;
-              rebar(tx, ty, z0 - 0.012, "z", 0.024, `Alambre #18 amarre traslapo ${label} T${segIdx}`, 0.0022);
+            for (const [ti, frac] of [0.1, 0.5, 0.9].entries()) {
+              const tPos = pos + LAP * frac;
+              const tx = axis === "x" ? x0 + tPos : x0;
+              const ty = axis === "y" ? y0 + tPos : y0;
+              tie(tx, ty, z0, tx + (axis === "y" ? -2 * radius * offSign : 0), ty + (axis === "x" ? -2 * radius * offSign : 0), z0, `traslapo ${label} T${segIdx + 1} a${ti + 1}`);
             }
           }
           if (pos + segLen >= totalLen - 0.01) break;
@@ -663,133 +697,129 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
 
       const cadZ = fft - 0.125; // centro vertical de la cadena
       const cadW = 0.20, cadH = 0.25; // sección de la cadena
-      const cOff = cadW / 2 - COVER;
-      const cZ = cadH / 2 - COVER;
+      // Barra pegada por DENTRO del fleje (antes ambas iban en el mismo eje)
+      const cOff = cadW / 2 - COVER - DS - DB, cZ = cadH / 2 - COVER - DS - DB;
+      const stW = cOff + DS + DB, stH = cZ + DS + DB; // semiejes del fleje de viga
       const perim = chainPerimeter(W, D, te);
       for (let pi = 0; pi < perim.length; pi++) {
         const p = perim[pi];
         const len = p.horiz ? p.x2 - p.x1 : p.y2 - p.y1;
-        // 4 barras longitudinales con corte comercial 6.00 m + traslapos + alambre #18
+        // 4 barras longitudinales con corte comercial 6.00 m + traslapos + alambre #18.
+        // Las cuatro ATRAVIESAN las esquinas (hasta el eje de la barra lejana de la
+        // cadena perpendicular): en cada esquina las barras se cruzan y se tocan.
+        const ext = cOff; // las cuatro cadenas ATRAVIESAN la esquina hasta el eje de la barra lejana
         for (const [dTrans, dVert] of [[-cOff, -cZ], [cOff, -cZ], [-cOff, cZ], [cOff, cZ]] as Array<[number, number]>) {
+          const side = `${dTrans > 0 ? (p.horiz ? "N" : "E") : (p.horiz ? "S" : "O")}${dVert > 0 ? "Sup" : "Inf"}`;
           if (p.horiz) {
-            emitSplicedBar(p.x1, p.y1 + dTrans, cadZ + dVert, "x", len, `Ø3/8" Cadena ${pi === 0 ? "Sur" : "Norte"} N${lvl + 1}${dTrans > 0 ? "N" : "S"}${dVert > 0 ? "Sup" : "Inf"}`, 0.0048);
+            emitSplicedBar(p.x1 - ext, p.y1 + dTrans, cadZ + dVert, "x", len + 2 * ext, `Ø3/8" Cadena ${pi === 0 ? "Sur" : "Norte"} N${lvl + 1}${side}`, DB, -Math.sign(dTrans));
           } else {
-            emitSplicedBar(p.x1 + dTrans, p.y1, cadZ + dVert, "y", len, `Ø3/8" Cadena ${pi === 2 ? "Oeste" : "Este"} N${lvl + 1}${dTrans > 0 ? "E" : "O"}${dVert > 0 ? "Sup" : "Inf"}`, 0.0048);
+            emitSplicedBar(p.x1 + dTrans, p.y1 - ext, cadZ + dVert, "y", len + 2 * ext, `Ø3/8" Cadena ${pi === 2 ? "Oeste" : "Este"} N${lvl + 1}${side}`, DB, -Math.sign(dTrans));
           }
         }
-        // Flejes cerrados 4 lados @0.10m en confinamiento (0.60m extremos) y @0.20m centro (NSR-10 E.4.4.4)
-        const fw2 = cadW - 2 * COVER;
-        const fh2 = cadH - 2 * COVER;
-        for (let d = 0.08; d < len - 0.08; ) {
+        // Flejes cerrados con ganchos @0.10m en extremos (0,60 m) y @0.20m al centro (NSR-10 E.4.4.4)
+        for (let d = 0.06; d < len + (p.horiz ? cOff : 0) - 0.04; ) {
           const sp = d < 0.60 || d > len - 0.60 ? 0.10 : 0.20;
-          const fx = p.horiz ? p.x1 + d : p.x1;
-          const fy = p.horiz ? p.y1 : p.y1 + d;
-          if (p.horiz) {
-            rebar(fx, fy - fw2 / 2, cadZ - cZ, "y", fw2, `Fleje Cad ${pi} N${lvl + 1} d=${f(d)}Inf`, 0.0032);
-            rebar(fx, fy - fw2 / 2, cadZ + cZ, "y", fw2, `Fleje Cad ${pi} N${lvl + 1} d=${f(d)}Sup`, 0.0032);
-            rebar(fx, fy - fw2 / 2, cadZ - cZ, "z", fh2, `Fleje Cad ${pi} N${lvl + 1} d=${f(d)}S`, 0.0032);
-            rebar(fx, fy + fw2 / 2, cadZ - cZ, "z", fh2, `Fleje Cad ${pi} N${lvl + 1} d=${f(d)}N`, 0.0032);
-          } else {
-            rebar(fx - fw2 / 2, fy, cadZ - cZ, "x", fw2, `Fleje Cad ${pi} N${lvl + 1} d=${f(d)}Inf`, 0.0032);
-            rebar(fx - fw2 / 2, fy, cadZ + cZ, "x", fw2, `Fleje Cad ${pi} N${lvl + 1} d=${f(d)}Sup`, 0.0032);
-            rebar(fx - fw2 / 2, fy, cadZ - cZ, "z", fh2, `Fleje Cad ${pi} N${lvl + 1} d=${f(d)}O`, 0.0032);
-            rebar(fx + fw2 / 2, fy, cadZ - cZ, "z", fh2, `Fleje Cad ${pi} N${lvl + 1} d=${f(d)}E`, 0.0032);
-          }
+          const fx = p.horiz ? p.x1 : p.x1 + 0;
+          const fy = p.horiz ? p.y1 : p.y1;
+          const map: Map3 = p.horiz ? (u, v, w) => [fx + d + w, fy + u, cadZ + v] : (u, v, w) => [fx + u, fy + d + w, cadZ + v];
+          stirrup(map, stW, stH, `Fleje Cad ${pi} N${lvl + 1} d=${f(d)}`);
           d += sp;
         }
       }
 
-      // Vigas interiores (ejes internos colXs / colYs): 4Ø3/8" con traslapo 6m + flejes Ø1/4" @0.10/@0.20m
+      // Vigas interiores: 4Ø3/8" con traslapo 6m + flejes. Las SUPERIORES pasan
+      // hasta la barra lejana de la cadena; las INFERIORES terminan antes y suben
+      // con gancho 90° (anclaje en el nudo).
       const innerYs = colYs.filter((y) => y > te + 0.1 && y < D - te - 0.1);
       const innerXs = colXs.filter((x) => x > te + 0.1 && x < W - te - 0.1);
+      const HOOK = 0.17; // sube desde la barra inferior hasta cerca del tope de la viga
       for (const iy of innerYs) {
-        const lenX = W - 2 * te;
         for (const [dTrans, dVert] of [[-cOff, -cZ], [cOff, -cZ], [-cOff, cZ], [cOff, cZ]] as Array<[number, number]>) {
-          emitSplicedBar(te, iy + dTrans, cadZ + dVert, "x", lenX, `Ø3/8" Viga int y=${f(iy)} N${lvl + 1}${dTrans > 0 ? "N" : "S"}${dVert > 0 ? "Sup" : "Inf"}`, 0.0048);
+          const side = `${dTrans > 0 ? "N" : "S"}${dVert > 0 ? "Sup" : "Inf"}`;
+          const a = te / 2 + (dVert > 0 ? -cOff : cOff), b = W - te / 2 - (dVert > 0 ? -cOff : cOff);
+          emitSplicedBar(a, iy + dTrans, cadZ + dVert, "x", b - a, `Ø3/8" Viga int y=${f(iy)} N${lvl + 1}${side}`, DB, -Math.sign(dTrans));
+          if (dVert < 0) for (const hx of [a, b]) bar3(hx, iy + dTrans, cadZ - cZ, hx, iy + dTrans, cadZ - cZ + HOOK, `Gancho 90° Viga int y=${f(iy)} N${lvl + 1}${side} x=${f(hx)}`);
         }
-        const fw2 = cadW - 2 * COVER;
-        const fh2 = cadH - 2 * COVER;
-        for (let d = 0.08; d < lenX - 0.08; ) {
-          const sp = d < 0.60 || d > lenX - 0.60 ? 0.10 : 0.20;
-          rebar(te + d, iy - fw2 / 2, cadZ - cZ, "y", fw2, `Fleje VigIntY y=${f(iy)} N${lvl + 1} d=${f(d)}I`, 0.0032);
-          rebar(te + d, iy - fw2 / 2, cadZ + cZ, "y", fw2, `Fleje VigIntY y=${f(iy)} N${lvl + 1} d=${f(d)}S`, 0.0032);
-          rebar(te + d, iy - fw2 / 2, cadZ - cZ, "z", fh2, `Fleje VigIntY y=${f(iy)} N${lvl + 1} d=${f(d)}VS`, 0.0032);
-          rebar(te + d, iy + fw2 / 2, cadZ - cZ, "z", fh2, `Fleje VigIntY y=${f(iy)} N${lvl + 1} d=${f(d)}VN`, 0.0032);
+        for (let d = 0.08; d < W - te - 0.08; ) {
+          const sp = d < 0.60 || d > W - te - 0.60 ? 0.10 : 0.20;
+          stirrup((u, v, w) => [te + d + w, iy + u, cadZ + v], stW, stH, `Fleje VigIntY y=${f(iy)} N${lvl + 1} d=${f(d)}`);
           d += sp;
         }
       }
       for (const ix of innerXs) {
-        const lenY = D - 2 * te;
         for (const [dTrans, dVert] of [[-cOff, -cZ], [cOff, -cZ], [-cOff, cZ], [cOff, cZ]] as Array<[number, number]>) {
-          emitSplicedBar(ix + dTrans, te, cadZ + dVert, "y", lenY, `Ø3/8" Viga int x=${f(ix)} N${lvl + 1}${dTrans > 0 ? "E" : "O"}${dVert > 0 ? "Sup" : "Inf"}`, 0.0048);
+          const side = `${dTrans > 0 ? "E" : "O"}${dVert > 0 ? "Sup" : "Inf"}`;
+          const a = te / 2 + (dVert > 0 ? -cOff : cOff), b = D - te / 2 - (dVert > 0 ? -cOff : cOff);
+          emitSplicedBar(ix + dTrans, a, cadZ + dVert, "y", b - a, `Ø3/8" Viga int x=${f(ix)} N${lvl + 1}${side}`, DB, -Math.sign(dTrans));
+          if (dVert < 0) for (const hy of [a, b]) bar3(ix + dTrans, hy, cadZ - cZ, ix + dTrans, hy, cadZ - cZ + HOOK, `Gancho 90° Viga int x=${f(ix)} N${lvl + 1}${side} y=${f(hy)}`);
         }
-        const fw2 = cadW - 2 * COVER;
-        const fh2 = cadH - 2 * COVER;
-        for (let d = 0.20; d < lenY - 0.15; d += 0.20) {
-          rebar(ix - fw2 / 2, te + d, cadZ - cZ, "x", fw2, `Fleje VigIntX x=${f(ix)} N${lvl + 1} d=${f(d)}I`, 0.0032);
-          rebar(ix - fw2 / 2, te + d, cadZ + cZ, "x", fw2, `Fleje VigIntX x=${f(ix)} N${lvl + 1} d=${f(d)}S`, 0.0032);
-          rebar(ix - fw2 / 2, te + d, cadZ - cZ, "z", fh2, `Fleje VigIntX x=${f(ix)} N${lvl + 1} d=${f(d)}VO`, 0.0032);
-          rebar(ix + fw2 / 2, te + d, cadZ - cZ, "z", fh2, `Fleje VigIntX x=${f(ix)} N${lvl + 1} d=${f(d)}VE`, 0.0032);
+        for (let d = 0.08; d < D - te - 0.08; ) {
+          const sp = d < 0.60 || d > D - te - 0.60 ? 0.10 : 0.20;
+          stirrup((u, v, w) => [ix + u, te + d + w, cadZ + v], stW, stH, `Fleje VigIntX x=${f(ix)} N${lvl + 1} d=${f(d)}`);
+          d += sp;
         }
       }
 
-      // ── C. ZAPATAS: malla Ø3/8" @ 0.20 ambos sentidos (sólo nivel 0 Y
-      //    con fundaciones — includeFoundations: false las excluye) ──
+      // ── C. ZAPATAS: malla Ø3/8" @0.20 con ganchos + pedestal Ø1/2" (sólo nivel 0
+      //    y con fundaciones — includeFoundations: false las excluye) ──
       if (lvl === 0 && FOUND) {
-        const zapW = CONCRETE.footing.pad; // 1.10
         const zapT = CONCRETE.footing.thickness; // 0.30
         const meshCover = 0.05;
-        const meshLen = zapW - 2 * meshCover;
+        const meshLen = CONCRETE.footing.pad - 2 * meshCover;
+        const zX = -1.50 + meshCover + DB; // capa inferior: la varilla apoya en el recubrimiento
+        const zY = zX + 2 * DB; // capa superior: apoya ENCIMA de la inferior (se tocan)
+        const pSt = colW / 2 - COVER - DS, pBar = pSt - DS - DT; // fleje y barras Ø1/2" del pedestal
         for (const [x, y] of nodes) {
-          // Barras en X (empiezan en x - meshLen/2)
+          const tag = `(${f(x)},${f(y)})`;
+          // Barras en X
           for (let off = -meshLen / 2; off <= meshLen / 2 + 0.01; off += 0.20) {
-            rebar(x - meshLen / 2, y + off, -1.50 + meshCover, "x", meshLen, `Malla Zap Ø3/8" X (${f(x)},${f(y)}) y=${f(off)}`, 0.0048);
+            rebar(x - meshLen / 2, y + off, zX, "x", meshLen, `Malla Zap Ø3/8" X ${tag} y=${f(off)}`, DB);
+            for (const hx of [x - meshLen / 2, x + meshLen / 2]) bar3(hx, y + off, zX, hx, y + off, zX + 0.15, `Gancho 90° Malla Zap X ${tag} y=${f(off)} x=${f(hx)}`);
           }
-          // Barras en Y (empiezan en y - meshLen/2)
+          // Barras en Y
           for (let off = -meshLen / 2; off <= meshLen / 2 + 0.01; off += 0.20) {
-            rebar(x + off, y - meshLen / 2, -1.50 + meshCover + 0.05, "y", meshLen, `Malla Zap Ø3/8" Y (${f(x)},${f(y)}) x=${f(off)}`, 0.0048);
+            rebar(x + off, y - meshLen / 2, zY, "y", meshLen, `Malla Zap Ø3/8" Y ${tag} x=${f(off)}`, DB);
+            for (const hy of [y - meshLen / 2, y + meshLen / 2]) bar3(x + off, hy, zY, x + off, hy, zY + 0.15, `Gancho 90° Malla Zap Y ${tag} x=${f(off)} y=${f(hy)}`);
           }
-          // 4Ø1/2" del pedestal: arrancan SOBRE la parrilla (-1.44), alineadas con
-          // la columna (±barX, ±barY) y suben +0.60m sobre NPT (traslapo real NSR-10)
-          for (const [dx, dy] of [[-barX, -barY], [barX, -barY], [-barX, barY], [barX, barY]] as Array<[number, number]>) {
-            rebar(x + dx, y + dy, -1.50 + meshCover + 0.01, "z", 1.50 - meshCover - 0.01 + 0.60, `Ø1/2" Pedestal (${f(x)},${f(y)})${dx > 0 ? "E" : "O"}${dy > 0 ? "N" : "S"}`, 0.0064);
+          // 4Ø1/2" del pedestal: apoyan SOBRE la parrilla, alineadas con la columna
+          // (mismo eje de la varilla Ø3/8") y suben 0,60 m sobre NPT para traslapar
+          for (const [sx, sy] of C4) {
+            rebar(x + sx * pBar, y + sy * pBar, zY, "z", 0.60 - zY, `Ø1/2" Pedestal ${tag}${sx > 0 ? "E" : "O"}${sy > 0 ? "N" : "S"}`, DT);
           }
-          // Flejes Ø1/4" @ 0.15m en todo el pedestal (amarre continuo zapata→columna)
-          const pfw = colW - 2 * COVER + 0.006;
-          const pfd = colD - 2 * COVER + 0.006;
-          for (let pz = -1.50 + zapT + 0.08; pz < -0.04; pz += 0.15) {
-            rebar(x - pfw / 2, y - pfd / 2, pz, "x", pfw, `Fleje Ped (${f(x)},${f(y)}) z=${f(pz)}S`, 0.0032);
-            rebar(x - pfw / 2, y + pfd / 2, pz, "x", pfw, `Fleje Ped (${f(x)},${f(y)}) z=${f(pz)}N`, 0.0032);
-            rebar(x - pfw / 2, y - pfd / 2, pz, "y", pfd, `Fleje Ped (${f(x)},${f(y)}) z=${f(pz)}O`, 0.0032);
-            rebar(x + pfw / 2, y - pfd / 2, pz, "y", pfd, `Fleje Ped (${f(x)},${f(y)}) z=${f(pz)}E`, 0.0032);
+          // Flejes cerrados Ø1/4" @0.15m en todo el pedestal (amarre continuo zapata→columna)
+          for (let pz = -1.50 + zapT + 0.08; pz < 0.56; pz += 0.15) {
+            stirrup((u, v, w) => [x + u, y + v, pz], pSt, pSt, `Fleje Ped ${tag} z=${f(pz)}`);
           }
         }
       }
 
-      // ── D. DINTELES sobre vanos: 2Ø3/8" abajo + 2Ø3/8" arriba ──
-      // Los dinteles ya existen como segmentos de muro (wallWithOpenings);
-      // aquí agregamos el ACERO dentro de ellos.
-      for (const d of doorsN.filter((x) => x.level === lvl)) {
+      // ── D. DINTELES sobre vanos: 2Ø3/8" abajo + 2Ø3/8" arriba + flejes cerrados ──
+      // Vano de 2,10 m (head fijo del modelo). Barras inferiores con
+      // gancho 90° hacia abajo en ambos extremos (anclaje en el muro/confinamiento).
+      for (const d of doorsN.filter((o) => o.level === lvl)) {
         const alongY = d.axis === "y";
-        const dl = d.width + 0.30; // longitud del dintel (vano + 15cm a cada lado)
+        const dl = d.width + 0.30; // longitud del dintel (vano + 15 cm a cada lado)
         // Puertas de acceso: el plano da la ARISTA del muro (0 o W/D); la
         // barra vive en el EJE MEDIO del muro (te/2 · W-te/2) — guardián de contención.
         const mid = (v: number, size: number) => (v < te ? te / 2 : v > size - te ? size - te / 2 : v);
         const mx = mid(d.x, W), my = mid(d.y, D);
-        if (alongY) {
-          const yStart = Math.max(te / 2, d.y - dl / 2);
-          const yLen = Math.min(D - te / 2, yStart + dl) - yStart;
-          if (yLen > 0.1) {
-            rebar(mx - 0.03, yStart, 2.15, "y", yLen, `Ø3/8" Dintel inf (${f(d.x)},${f(d.y)})`, 0.0048);
-            rebar(mx + 0.03, yStart, 2.25, "y", yLen, `Ø3/8" Dintel sup (${f(d.x)},${f(d.y)})`, 0.0048);
-          }
-        } else {
-          const xStart = Math.max(te / 2, d.x - dl / 2);
-          const xLen = Math.min(W - te / 2, xStart + dl) - xStart;
-          if (xLen > 0.1) {
-            rebar(xStart, my - 0.03, 2.15, "x", xLen, `Ø3/8" Dintel inf (${f(d.x)},${f(d.y)})`, 0.0048);
-            rebar(xStart, my + 0.03, 2.25, "x", xLen, `Ø3/8" Dintel sup (${f(d.x)},${f(d.y)})`, 0.0048);
-          }
+        const zc = 2.10 + 0.02 + 0.10; // centro del dintel: vano de 2,10 m + 20 cm de altura
+        const ht = Math.min(stW, te / 2 - 0.03); // semieje transversal del fleje (cabe en el muro)
+        const hb = ht - DS - DB; // barra pegada por dentro del fleje
+        const s0 = alongY ? Math.max(te / 2, d.y - dl / 2) : Math.max(te / 2, d.x - dl / 2);
+        const s1 = alongY ? Math.min(D - te / 2, s0 + dl) : Math.min(W - te / 2, s0 + dl);
+        if (s1 - s0 <= 0.1) continue;
+        const at = (s: number, t: number, z: number): [number, number, number] => (alongY ? [mx + t, s, z] : [s, my + t, z]);
+        for (const [t, dz, nm] of [[-hb, -0.052, "inf"], [hb, -0.052, "inf"], [-hb, 0.052, "sup"], [hb, 0.052, "sup"]] as Array<[number, number, string]>) {
+          const [x1, y1] = at(s0, t, zc + dz), [x2, y2] = at(s1, t, zc + dz);
+          const len = Math.hypot(x2 - x1, y2 - y1);
+          rebar(x1, y1, zc + dz, alongY ? "y" : "x", len, `Ø3/8" Dintel ${nm} (${f(d.x)},${f(d.y)}) t=${f(t)}`, DB);
+          // gancho de extremo: la inferior baja 25 cm, la superior baja 12 cm
+          const drop = nm === "inf" ? -0.25 : -0.12;
+          for (const [hi, [hx, hy]] of [[x1, y1], [x2, y2]].entries()) bar3(hx, hy, zc + dz, hx, hy, zc + dz + drop, `Gancho 90° Dintel ${nm} (${f(d.x)},${f(d.y)}) t=${f(t)} ${hi === 0 ? "ini" : "fin"}`);
+        }
+        for (let s = s0 + 0.05; s < s1 - 0.02; s += 0.10) {
+          stirrup((u, v, w) => at(s + w, u, zc + v), ht, 0.06, `Fleje Dintel (${f(d.x)},${f(d.y)}) s=${f(s)}`);
         }
       }
     }
@@ -843,7 +873,7 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
             : member(profileC(`DAL${dalN}`, 0.0064), w.x1, w.y1, z, "y", len, `DALy:${dalN}`);
           // IfcReinforcingBar (IFC4, 10 atributos): …,$,SteelGrade,NominalDiameter,$,BarLength,PredefinedType,$
           // Antes faltaba SteelGrade y el diámetro caía en su lugar → 24 errores de schema.
-          part(dal, "IFCREINFORCINGBAR", `DAL Ø1/4" N${lvl + 1} @${DAL_H}m — NSR-10 E.3.2`, dalMatName, `$,'A615-G60',${f(0.0127)},$,${f(len)},.MAIN.,$`);
+          part(dal, "IFCREINFORCINGBAR", `DAL Ø1/4" N${lvl + 1} @${DAL_H}m — NSR-10 E.3.2`, dalMatName, `${f(len)},${f(0.0127)},$,.MAIN.,$`); // BarLength, NominalDiameter, BarSurfaceColor, BarRole
           dalN++;
         }
       }
@@ -1033,11 +1063,12 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
           products.push(cbId);
           // Acero negativo superior (2Ø1/2") extendido 1.50 m hacia el interior de la losa + estribos Ø1/4"@0.10
           for (const dx of [-0.05, 0.05]) {
-            const bar = solidBox(bx + dx, 0.25, 0.09, 0.016, balD + 1.50, 0.016, "x");
-            styled(bar, MATERIALS.acero);
-            const barId = id();
-            lines.push(`#${barId}= IFCREINFORCINGBAR('${guid(`BR${side}${dx}${lvl}`)}',#${owner},'Acero negativo voladizo Ø1/2" L=2.50m (NSR-10)',$,$,#${balPl},#${shapeRep(bar, `BR${side}${dx}${z0}`)},$,$,$,$,$,$,.MAIN.,$);`);
-            products.push(barId);
+            // Varilla cilíndrica real (antes era una caja cuadrada de 16 mm que los
+            // visores leían como un cubo) + ganchos 90° en ambos extremos
+            const name = `Acero negativo voladizo Ø1/2" x=${f(dx)} N${lvl + 1} (NSR-10)`;
+            bar3(bx + dx, 0.25, 0.098, bx + dx, 0.25 + balD + 1.50, 0.098, name, DT);
+            bar3(bx + dx, 0.25, 0.098, bx + dx, 0.25, -0.10, `Gancho 90° ${name} voladizo`, DT);
+            bar3(bx + dx, 0.25 + balD + 1.50, 0.098, bx + dx, 0.25 + balD + 1.50, -0.16, `Gancho 90° ${name} anclaje`, DT);
           }
         }
         // Baranda de vidrio templado en 3 lados (frente + retornos izq/der, h=1.05 m)
@@ -1176,7 +1207,7 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
             const bar = solidBox(bx + dx, 0.25, 0.09, 0.016, balD + 1.50, 0.016, "x");
             styled(bar, MATERIALS.acero);
             const barId = id();
-            lines.push(`#${barId}= IFCREINFORCINGBAR('${guid(`BRF${side}${dx}${lvl}`)}',#${owner},'Acero negativo voladizo Ø1/2" L=2.50m (NSR-10)',$,$,#${slabPl},#${shapeRep(bar, `BRF${side}${dx}${z0}`)},$,$,$,$,$,$,.MAIN.,$);`);
+            lines.push(`#${barId}= IFCREINFORCINGBAR('${guid(`BRF${side}${dx}${lvl}`)}',#${owner},'Acero negativo voladizo Ø1/2" L=${f(balD + 1.5)}m (NSR-10)',$,$,#${slabPl},#${shapeRep(bar, `BRF${side}${dx}${z0}`)},${f(balD + 1.5)},0.0128,$,.MAIN.,$);`);
             products.push(barId);
           }
         }
@@ -1262,9 +1293,9 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
         const [a2x, a2y] = pt(landStart);
         const [b1x, b1y] = pt(landStart + landingLen);
         const [b2x, b2y] = pt(runLen - cover);
-        part(memberDiag(profileC(`STB1${lvl}`, 0.0127), a1x, a1y, 0.06, a2x, a2y, midZ - 0.06, `STBL1:${lvl}:${sr.name}:${k}`), "IFCREINFORCINGBAR", `Ø1/2" Escalera T1 ${k + 1} N${lvl + 1}`, MATERIALS.acero, `$,'A615-G60',${f(0.0127)},$,${f(Math.hypot(landStart, midZ))},.MAIN.,$`);
+        part(memberDiag(profileC(`STB1${lvl}`, 0.0127), a1x, a1y, 0.06, a2x, a2y, midZ - 0.06, `STBL1:${lvl}:${sr.name}:${k}`), "IFCREINFORCINGBAR", `Ø1/2" Escalera T1 ${k + 1} N${lvl + 1}`, MATERIALS.acero, `${f(Math.hypot(landStart, midZ))},${f(0.0127)},$,.MAIN.,$`);
         rebar(a2x, a2y, midZ - 0.06, alongY ? "y" : "x", landingLen, `Ø1/2" Descanso long ${k + 1} N${lvl + 1}`, 0.0064);
-        part(memberDiag(profileC(`STB2${lvl}`, 0.0127), b1x, b1y, midZ - 0.06, b2x, b2y, fft - 0.08, `STBL2:${lvl}:${sr.name}:${k}`), "IFCREINFORCINGBAR", `Ø1/2" Escalera T2 ${k + 1} N${lvl + 1}`, MATERIALS.acero, `$,'A615-G60',${f(0.0127)},$,${f(Math.hypot(runLen - landStart - landingLen, fft - midZ))},.MAIN.,$`);
+        part(memberDiag(profileC(`STB2${lvl}`, 0.0127), b1x, b1y, midZ - 0.06, b2x, b2y, fft - 0.08, `STBL2:${lvl}:${sr.name}:${k}`), "IFCREINFORCINGBAR", `Ø1/2" Escalera T2 ${k + 1} N${lvl + 1}`, MATERIALS.acero, `${f(Math.hypot(runLen - landStart - landingLen, fft - midZ))},${f(0.0127)},$,.MAIN.,$`);
       }
       // Acero transversal en descanso
       for (let d = 0.15; d < landingLen - 0.1; d += 0.20) {
@@ -1372,29 +1403,22 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
           relAssoc(sp, fdnMat, `SBCM${si}`);
           products.push(sp);
           // ARMADURA: 4 No.3/No.4 (sup+inf) + estribos No.2 @200 mm en toda la longitud
-          const off = bw / 2 - cv;
-          const zLo = beamBottom + cv, zHi = beamTop - cv;
+          // Barra pegada por DENTRO del fleje (antes iban en el mismo eje)
+          const off = bw / 2 - cv - stD - barD;
+          const zLo = beamBottom + cv + stD + barD, zHi = beamTop - cv - stD - barD;
+          // Las barras ATRAVIESAN los nudos (hasta el eje de la barra lejana de la
+          // viga perpendicular): en cada columna se cruzan y se tocan.
           const along = (z: number, o: number, name: string) =>
-            sg.horiz ? rebar(sg.x1, cy + o, z, "x", sg.len, name, barD) : rebar(cx + o, sg.y1, z, "y", sg.len, name, barD);
+            sg.horiz ? rebar(sg.x1 - off, cy + o, z, "x", sg.len + 2 * off, name, barD) : rebar(cx + o, sg.y1 - off, z, "y", sg.len + 2 * off, name, barD);
           for (const [z, tag] of [[zLo, "Inf"], [zHi, "Sup"]] as Array<[number, string]>) {
             along(z, -off, `Ø${fdn.longDia === 4 ? "1/2" : "3/8"}" Viga cimentación ${tag} A ${si + 1} (NSR-10 E.2.2.1)`);
             along(z, off, `Ø${fdn.longDia === 4 ? "1/2" : "3/8"}" Viga cimentación ${tag} B ${si + 1} (NSR-10 E.2.2.1)`);
           }
-          // estribos cerrados cada 200 mm (No.2): 2 lados transversales + 2 verticales (z)
-          const iw = bw - 2 * cv + 0.006, ih = bh - 2 * cv + 0.006;
-          for (let s = 0.10; s < sg.len - 0.05; s += fdn.stirrupSpacing) {
-            const px = sg.horiz ? sg.x1 + s : cx, py = sg.horiz ? cy : sg.y1 + s;
-            if (sg.horiz) {
-              rebar(px, py - iw / 2, zLo, "y", iw, `Estribo No.2 Viga cimentación ${si + 1} s=${f(s)} inf`, stD);
-              rebar(px, py - iw / 2, zHi, "y", iw, `Estribo No.2 Viga cimentación ${si + 1} s=${f(s)} sup`, stD);
-              rebar(px, py - iw / 2, zLo, "z", ih, `Estribo No.2 Viga cimentación ${si + 1} s=${f(s)} VS`, stD);
-              rebar(px, py + iw / 2, zLo, "z", ih, `Estribo No.2 Viga cimentación ${si + 1} s=${f(s)} VN`, stD);
-            } else {
-              rebar(px - iw / 2, py, zLo, "x", iw, `Estribo No.2 Viga cimentación ${si + 1} s=${f(s)} inf`, stD);
-              rebar(px - iw / 2, py, zHi, "x", iw, `Estribo No.2 Viga cimentación ${si + 1} s=${f(s)} sup`, stD);
-              rebar(px - iw / 2, py, zLo, "z", ih, `Estribo No.2 Viga cimentación ${si + 1} s=${f(s)} VO`, stD);
-              rebar(px + iw / 2, py, zLo, "z", ih, `Estribo No.2 Viga cimentación ${si + 1} s=${f(s)} VE`, stD);
-            }
+          // Estribos CERRADOS con ganchos a 135° cada 200 mm (No.2)
+          const zMid = (zLo + zHi) / 2, hu = bw / 2 - cv - stD, hv = (zHi - zLo) / 2 + stD + barD;
+          for (let st = 0.08; st < sg.len - 0.04; st += fdn.stirrupSpacing) {
+            const map: Map3 = sg.horiz ? (u, v, w) => [sg.x1 + st + w, cy + u, zMid + v] : (u, v, w) => [cx + u, sg.y1 + st + w, zMid + v];
+            stirrup(map, hu, hv, `Fleje No.2 Viga cimentación ${si + 1} s=${f(st)}`, 0, stD);
           }
         });
       }
