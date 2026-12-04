@@ -10,6 +10,7 @@ import { RemodelStudioModal } from "./remodel-studio-modal";
 import { PurchaseOrderModal } from "./purchase-order-modal";
 import { BudgetActualsModal } from "./budget-actuals-modal";
 import { ApprovalInboxModal } from "./approval-inbox-modal";
+import { ApuLiveStage } from "./apu-live-stage";
 import { BlueprintReaderModal } from "./blueprint-reader-modal";
 import { LiveBuildStage } from "./live-build-stage";
 import { QuotePdfModal } from "./quote-pdf-modal";
@@ -557,15 +558,8 @@ function updateItemValues(ci: number, ii: number, patch: ItemPatch) {
 
       {/* Budget result */}
       {isGenerating && !budget && (
-        <div className="flex items-center justify-center py-16">
-          <div className="text-center">
-            <div className="mx-auto mb-4 flex gap-1">
-              <span className="h-2 w-2 animate-bounce rounded-full bg-blue-400 [animation-delay:0ms]" />
-              <span className="h-2 w-2 animate-bounce rounded-full bg-blue-400 [animation-delay:150ms]" />
-              <span className="h-2 w-2 animate-bounce rounded-full bg-blue-400 [animation-delay:300ms]" />
-            </div>
-            <p className="text-sm text-slate-500">Generando análisis de precios unitarios…</p>
-          </div>
+        <div className="py-6">
+          <ApuLiveStage prompt={prompt} trade={selectedTrade} />
         </div>
       )}
 
