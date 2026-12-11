@@ -54,11 +54,11 @@ const boxOf = (f: Fig): Box => {
   return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
 };
 
-type Style = { ink: string; fill: string; paper: string; heavy: string; colored: boolean };
+type Style = { ink: string; fill: string; paper: string; heavy: string; colored: boolean; faint: string };
 const STYLE: Record<Mode, Style> = {
-  plano: { ink: "#1d2530", fill: "#c9d1dc", paper: "#ffffff", heavy: "#0b1017", colored: false },
-  oscuro: { ink: "#d7e1ee", fill: "#33445c", paper: "#0d1219", heavy: "#ffffff", colored: false },
-  colores: { ink: "#ffffff", fill: "#ffffff", paper: "#111418", heavy: "#ffffff", colored: true },
+  plano: { ink: "#1d2530", fill: "#c9d1dc", paper: "#ffffff", heavy: "#0b1017", colored: false, faint: "#8a94a3" },
+  oscuro: { ink: "#d7e1ee", fill: "#33445c", paper: "#0d1219", heavy: "#ffffff", colored: false, faint: "#7d8a9c" },
+  colores: { ink: "#ffffff", fill: "#ffffff", paper: "#111418", heavy: "#ffffff", colored: true, faint: "#ffffff" },
 };
 
 const MIN_TEXT_PX = 2.6; // por debajo de esto el rótulo es ruido: se omite hasta acercar
@@ -72,7 +72,16 @@ function draw(ctx: CanvasRenderingContext2D, d: DxfDrawing, v: View, st: Style, 
   ctx.setTransform(v.k * dpr, 0, 0, -v.k * dpr, v.tx * dpr, v.ty * dpr);
   const px = 1 / v.k; // un píxel de pantalla, en unidades de dibujo
   const vis = new Map<string, string>(); // capa → color resuelto
+  // en tinta única, las instalaciones se pierden sobre la línea del muro: llevan su tinta propia (como en un plano impreso a color)
+  const inkOf = (layer: string): string | null => {
+    if (/^I-?ELEC/.test(layer)) return st.colored ? null : "#b45309";
+    if (/^I-?(HIDR|SANI|AGUA|GAS)/.test(layer)) return st.colored ? null : "#1d4ed8";
+    if (/^A-?(COTAS|EJES|ROTULO)/.test(layer)) return st.colored ? null : st.faint;
+    return null;
+  };
   const colorOf = (f: Fig): string => {
+    const special = f.type !== "solid" ? inkOf(f.layer) : null;
+    if (special) return special;
     if (!st.colored) return f.type === "solid" ? st.fill : f.lw >= 35 ? st.heavy : st.ink;
     let c = vis.get(f.layer);
     if (!c) {
