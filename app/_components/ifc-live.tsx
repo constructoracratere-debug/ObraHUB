@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { unitTransform, placeUnitPoint } from "@/lib/design/urban-place";
+import { shotFor, sunDirection, boxCenter, boxRadius, hourLabel, shotFilename, SHOT_PRESETS, BACKGROUNDS, type ShotPreset } from "@/lib/design/view-shots";
 import * as THREE from "three";
 import { IfcAPI, IFCCOLUMN, IFCBEAM, IFCSLAB, IFCFOOTING, IFCWALLSTANDARDCASE, IFCWINDOW, IFCDOOR, IFCFURNISHINGELEMENT, IFCPLATE, IFCMEMBER, IFCDISCRETEACCESSORY, IFCBUILDINGELEMENTPART, IFCMECHANICALFASTENER, IFCREINFORCINGBAR, IFCCOVERING, IFCFLOWTERMINAL, IFCFLOWSEGMENT, IFCDISTRIBUTIONELEMENT, IFCSTAIRFLIGHT } from "web-ifc";
 import type { FloorPlan } from "@/lib/design/schema";
@@ -1467,6 +1468,81 @@ export function IfcLive({
     }
   }, [nightMode, status, plan]);
 
+  // ── 📷 VISTAS Y RENDER: vistas clásicas, sol por hora, fondo y foto en alta resolución ──
+  const [shotsOpen, setShotsOpen] = useState(false);
+  const [sunHour, setSunHour] = useState<number>(10);
+  const [sunOn, setSunOn] = useState(false);
+  const [bgId, setBgId] = useState("cielo");
+  const [shotMsg, setShotMsg] = useState<string | null>(null);
+  // cámara, controles, renderizador y grupo raíz viven en el objeto ref (como en el resto del visor), no en la escena
+  const S = (sceneRef.current ? sceneRef : null) as unknown as { root?: THREE.Group; cam?: THREE.PerspectiveCamera; ctl?: { target: THREE.Vector3; update: () => void }; ren?: THREE.WebGLRenderer; sun?: THREE.DirectionalLight } | null;
+  const modelBox = () => {
+    const root = S?.root;
+    if (!root) return null;
+    root.updateMatrixWorld(true);
+    const b = new THREE.Box3().setFromObject(root, true);
+    return b.isEmpty() ? null : b;
+  };
+  const applyShot = (p: ShotPreset) => {
+    if (!S?.cam || !S?.ctl || !S?.ren) { setShotMsg("El visor 3D todavía está arrancando: espera a que cargue el modelo."); return; }
+    const b = modelBox();
+    if (!b) { setShotMsg("Todavía no hay modelo que encuadrar."); return; }
+    const el = S.ren!.domElement;
+    const cam = S.cam, ctl = S.ctl;
+    const s = shotFor(b, p, el.clientWidth / Math.max(el.clientHeight, 1));
+    cam.fov = s.fov;
+    // el alcance de la cámara va con el tamaño del modelo, como al cargarlo
+    const reach = Math.hypot(s.pos.x - s.target.x, s.pos.y - s.target.y, s.pos.z - s.target.z);
+    cam.near = Math.min(cam.near, reach / 500);
+    cam.far = Math.max(cam.far, reach * 4);
+    cam.position.set(s.pos.x, s.pos.y, s.pos.z);
+    cam.updateProjectionMatrix();
+    ctl.target.set(s.target.x, s.target.y, s.target.z);
+    ctl.update();
+    setShotMsg(`Vista: ${SHOT_PRESETS.find((x) => x.id === p)?.label.replace(/^\S+\s/, "")}`);
+  };
+  const shoot = (scale: number) => {
+    const cam = S?.cam, ren = S?.ren, scene = sceneRef.current;
+    if (!cam || !ren || !scene) return;
+    const el = ren.domElement, w = el.clientWidth, h = el.clientHeight, pr = ren.getPixelRatio();
+    // se agranda solo el búfer de dibujo (no lo que se ve en pantalla) y se vuelve a dejar como estaba
+    const k = Math.min(scale, 3200 / Math.max(w, h));
+    ren.setPixelRatio(1);
+    ren.setSize(Math.round(w * k * pr), Math.round(h * k * pr), false);
+    ren.render(scene, cam);
+    const url = el.toDataURL("image/png");
+    ren.setPixelRatio(pr);
+    ren.setSize(w, h, false);
+    ren.render(scene, cam);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = shotFilename(plan.name, shotPreset);
+    a.click();
+    setShotMsg(`📷 Foto sacada: ${Math.round(w * k * pr)} × ${Math.round(h * k * pr)} px`);
+  };
+  const [shotPreset, setShotPreset] = useState<ShotPreset | "libre">("iso");
+  // el sol se coloca con la hora elegida; al regenerar el modelo el visor lo vuelve a poner, así que se reaplica
+  useEffect(() => {
+    if (!sunOn) return;
+    const b = modelBox(), sun = S?.sun;
+    if (!b || !sun) return;
+    const c = boxCenter(b), r = boxRadius(b), d = sunDirection(sunHour) ?? { x: 0.3, y: 0.3, z: -0.3 };
+    const l = Math.hypot(d.x, d.y, d.z) || 1;
+    sun.position.set(c.x + (d.x / l) * r * 3, Math.max(c.y + (d.y / l) * r * 3, b.max.y + r * 0.5), c.z + (d.z / l) * r * 3);
+    sun.target.position.set(c.x, c.y, c.z);
+    sun.target.updateMatrixWorld();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sunOn, sunHour, status]);
+  // el fondo elegido manda sobre el de día/noche (este efecto se declara después y corre después)
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    const bg = BACKGROUNDS.find((x) => x.id === bgId);
+    if (bg?.color) scene.background = new THREE.Color(bg.color);
+    else if (status === "ok") scene.background = new THREE.Color(nightMode ? 0x040712 : 0x09101f);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bgId, nightMode, status]);
+
   return (
     <div ref={containerRef} className="absolute inset-0" onDoubleClick={() => { revRef.current = ""; setStatus("loading"); setTimeout(() => setReady2(r => !r), 50); }}>
       <canvas ref={canvasRef} className="h-full w-full" />
@@ -1498,7 +1574,57 @@ export function IfcLive({
         >
           {nightMode ? "🌙 Noche" : "☀️ Día"}
         </button>
+        <button
+          type="button"
+          onClick={() => setShotsOpen((s) => !s)}
+          title="Vistas y render: vistas clásicas, sol por hora, fondo y foto en alta resolución"
+          className={`rounded-lg px-2 py-1 text-[10px] font-semibold transition ${shotsOpen ? "bg-sky-500/25 text-sky-200 ring-1 ring-sky-400/50" : "text-slate-300 hover:text-white"}`}
+        >
+          📷 Vistas
+        </button>
       </div>
+      {shotsOpen && (
+        <div className="absolute left-3 top-[3.35rem] z-30 w-[17.5rem] rounded-xl bg-[#070d1a]/95 p-3 text-[11px] text-slate-200 ring-1 ring-white/10 backdrop-blur">
+          <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Vista de cámara</p>
+          <div className="grid grid-cols-2 gap-1">
+            {SHOT_PRESETS.map((p) => (
+              <button key={p.id} type="button" title={p.hint} onClick={() => { applyShot(p.id); setShotPreset(p.id); }}
+                className={`rounded-lg px-2 py-1.5 text-left transition ${shotPreset === p.id ? "bg-sky-500/25 text-sky-200 ring-1 ring-sky-400/40" : "bg-white/[0.04] hover:bg-white/[0.1]"}`}>
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <p className="mb-1 mt-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Sol y sombras</p>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={sunOn} onChange={(e) => setSunOn(e.target.checked)} className="accent-amber-400" />
+            <span>Sol según la hora</span>
+            <span className="ml-auto tabular-nums text-amber-300">{hourLabel(sunHour)}</span>
+          </label>
+          <input type="range" min={6.5} max={17.5} step={0.25} value={sunHour} disabled={!sunOn} onChange={(e) => setSunHour(Number(e.target.value))} className="mt-1 w-full accent-amber-400 disabled:opacity-40" aria-label="Hora del sol" />
+          <div className="flex justify-between text-[9.5px] text-slate-500"><span>🌅 6:30</span><span>☀️ 12:00</span><span>🌇 17:30</span></div>
+          <p className="mb-1 mt-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Fondo</p>
+          <div className="grid grid-cols-2 gap-1">
+            {BACKGROUNDS.map((b) => (
+              <button key={b.id} type="button" onClick={() => setBgId(b.id)}
+                className={`flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-left transition ${bgId === b.id ? "bg-sky-500/25 text-sky-200 ring-1 ring-sky-400/40" : "bg-white/[0.04] hover:bg-white/[0.1]"}`}>
+                <span className="h-2.5 w-2.5 shrink-0 rounded-sm border border-white/25" style={{ backgroundColor: b.color ?? "#1c2b4a" }} />
+                {b.label}
+              </button>
+            ))}
+          </div>
+          <p className="mb-1 mt-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Sacar vista</p>
+          <div className="flex gap-1">
+            {[1, 2, 3].map((k) => (
+              <button key={k} type="button" onClick={() => shoot(k)} title={`Foto PNG de lo que se ve, a ${k}× la resolución de la pantalla`}
+                className="flex-1 rounded-lg bg-sky-500/20 px-2 py-1.5 font-semibold text-sky-200 ring-1 ring-sky-400/40 transition hover:bg-sky-500/35">
+                📸 {k}×
+              </button>
+            ))}
+          </div>
+          <p className="mt-2 text-[10px] leading-snug text-slate-500">La foto sale tal como se ve (vista, modo, sol y fondo) y se descarga como PNG con el nombre del modelo.</p>
+          {shotMsg && <p className="mt-2 rounded-lg bg-emerald-500/10 px-2 py-1 text-[10px] font-semibold text-emerald-300 ring-1 ring-emerald-400/30">{shotMsg}</p>}
+        </div>
+      )}
       {status !== "ok" && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#060c18]/75 p-4">
           {status === "error" ? (
