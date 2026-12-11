@@ -90,8 +90,10 @@ export async function POST(request: Request) {
       // (rate-limited on the free plan) while a domain gets verified.
       const otp = await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
       if (otp.error) {
-        console.error("Supabase OTP fallback error:", otp.error.message);
-        return NextResponse.json({ error: "No se pudo enviar el correo — Resend free-tier solo entrega al dueño y el fallback de Supabase alcanzó su límite por hora. Verifica tu dominio en resend.com/domains." }, { status: 500 });
+        console.error("Supabase OTP fallback error:", JSON.stringify(otp.error));
+        // Resend gratis (y el correo de Supabase, si usa esa misma llave) solo
+        // entregan a la cuenta dueña: a cualquier otro correo llega aquí.
+        return NextResponse.json({ error: "Todavía no podemos enviar correos a esta dirección: el servicio de correo está en modo de prueba. Avísale al administrador para que verifique el dominio en resend.com/domains.", via: null }, { status: 503 });
       }
       return NextResponse.json({ ok: true, via: "supabase" });
     }

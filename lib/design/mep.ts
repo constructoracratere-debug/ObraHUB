@@ -330,9 +330,10 @@ export function hydroSheetPrimitives(plan: FloorPlan, level = 0): Prim[] {
   // montante general y bajante principal (punto común de todos los pisos)
   if (aparatos.length) {
     node(feedX, feedY, 0.1);
-    label(feedX - 0.05, feedY + (first ? -0.55 : 0.5), first ? 'MONTANTE Ø3/4"' : "BAJA DE PB", 0.12);
+    // el montante y la bajante quedan a 0,90 m: cada rótulo va por su lado para no encimarse
+    label(feedX - 1.1, feedY - 0.45, first ? 'MONTANTE Ø3/4"' : "BAJA DE PB", 0.12);
     node(drainX, drainY, 0.1);
-    label(drainX - 0.4, drainY + (first ? 0.42 : -0.5), first ? 'BAJANTE Ø4"' : "BAJA A C.I. DE PB", 0.12);
+    label(drainX - 1.45, drainY - 0.06, first ? 'BAJANTE Ø4"' : "BAJA A C.I. DE PB", 0.12);
   }
 
   // AGUA CALIENTE SANITARIA (ACS aislada — discontinua): calentador →

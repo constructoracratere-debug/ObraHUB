@@ -1116,7 +1116,9 @@ export function acabadosPrimitives(plan: FloorPlan, level = 0, opts: { den?: num
     out.push(...shiftL(cuadro, plan.outline.width + 1.2, plan.outline.depth));
     out.push({ t: "T", l: "TEXTOS", x: 0, y: plan.outline.depth + 2.1, h: 0.24, s: plan.levels > 1 ? `PLANTA DE ACABADOS NIVEL ${level + 1}` : "PLANTA DE ACABADOS" });
   } else {
-    out.push(...shiftL(cuadro, 0, plan.outline.depth + 1.1));
+    // el cuadro baja desde su título: se corre entero hacia abajo para que el
+    // último renglón no le caiga encima al rótulo de la lámina
+    out.push(...shiftL(cuadro, 0, plan.outline.depth + 1.1 + 0.42 * items.length));
     out.push({ t: "T", l: "TEXTOS", x: 0, y: plan.outline.depth + 0.6, h: 0.24, s: plan.levels > 1 ? `PLANTA DE ACABADOS NIVEL ${level + 1}` : "PLANTA DE ACABADOS" });
   }
   return out;

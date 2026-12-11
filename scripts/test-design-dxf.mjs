@@ -213,7 +213,7 @@ check("escala única por lámina: un solo 1:NN en cada archivo por lámina", (()
   const { planToDxfSheets } = req(path.join(tmp, "design", "dxf.js"));
   return planToDxfSheets(plan, { fecha: "2026-01-15" }).every((f) => {
     const scales = [...f.dxf.matchAll(/1\n(1:\d+)\n/g)].map((m) => m[1]);
-    return scales.length === 1 && /^1:(50|75|100|125|150|200|250)$/.test(scales[0]);
+    return scales.length === 1 && /^1:(25|50|75|100|125|150|200|250)$/.test(scales[0]);
   });
 })());
 
@@ -544,9 +544,9 @@ check("PDF Helvetica WinAnsi (sin incrustar, acentos viajan)", /BaseFont\/Helvet
 check("PDF vectorial: trazos S y textos Tj en cantidad", ((pdf.match(/ S\n/g) ?? []).length > 800 && (pdf.match(/\) Tj/g) ?? []).length > 200));
 check("PDF paridad DXF: mismas escalas declaradas (paquetes A + S + I)", (() => {
   const nPdf = [...pdf.matchAll(/\(1:\d+\) Tj/g)].length;
-  const nDxf = (dxf.match(/\n1:(50|75|100|125|150|200|250)\n/g) ?? []).length
-    + (dxfS.match(/\n1:(50|75|100|125|150|200|250)\n/g) ?? []).length
-    + (dxfI.match(/\n1:(50|75|100|125|150|200|250)\n/g) ?? []).length;
+  const nDxf = (dxf.match(/\n1:(25|50|75|100|125|150|200|250)\n/g) ?? []).length
+    + (dxfS.match(/\n1:(25|50|75|100|125|150|200|250)\n/g) ?? []).length
+    + (dxfI.match(/\n1:(25|50|75|100|125|150|200|250)\n/g) ?? []).length;
   return nPdf >= 6 && nPdf === nDxf;
 })());
 check("PDF plumillas reales (w pt) y patrones DASHED/CENTER de la guía", /\d+\.\d+ w/.test(pdf) && pdf.includes("[17.01 8.5] 0 d") && pdf.includes("[34.02 8.5 5.67 8.5] 0 d"));
