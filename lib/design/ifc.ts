@@ -1091,11 +1091,20 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
       // UN muro de PERFIL TRIANGULAR real — base horizontal sobre la viga de
       // amarre y dos lados a la pendiente exacta del faldón. Antes eran 5
       // bandejas horizontales y la cumbrera quedaba en escalera de ladrillo.
-      const gableBase = D - 2 * te;
-      const gableRise = (gableBase / 2) * pitch; // cúspide en la cumbrera
+      // Los lados superiores van por la cara INFERIOR de la teja y meten 1 cm
+      // en ella: si solo siguen la línea de pendiente quedaba una franja
+      // abierta entre ladrillo y teja (21 cm en la cumbrera, 8 en los aleros).
+      // El perfil es un pentágono: base del ancho de la casa, dos lados
+      // verticales cortos en el plano del muro y la punta a la cumbrera.
+      const gableBase = D;
+      const slabDrop = 0.03 / Math.cos(theta); // la teja baja media placa bajo su línea de pendiente
+      const gableApex = rise - slabDrop + 0.01;
+      const gableShoulder = gableApex - (gableBase / 2) * pitch; // altura donde el faldón cruza el muro
+      const gableRise = gableApex - gableShoulder; // altura del triángulo sobre los hombros
       const gableProfile = (() => {
-        const p1 = pt3(-gableBase / 2, 0, 0), p2 = pt3(gableBase / 2, 0, 0), p3 = pt3(0, gableRise, 0);
-        const loop = ent("PROF:TIMPANO:LOOP", (m) => `#${m}= IFCPOLYLINE((${[p1, p2, p3, p1].map((id) => `#${id}`).join(",")}));`);
+        const hb = gableBase / 2;
+        const pts = [pt3(-hb, 0, 0), pt3(hb, 0, 0), pt3(hb, gableShoulder, 0), pt3(0, gableApex, 0), pt3(-hb, gableShoulder, 0)];
+        const loop = ent("PROF:TIMPANO:LOOP", (m) => `#${m}= IFCPOLYLINE((${[...pts, pts[0]].map((id) => `#${id}`).join(",")}));`);
         return ent("PROF:TIMPANO", (n) => `#${n}= IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,'Tímpano',#${loop});`);
       })();
       for (const [sideLabel, gx] of [["Oeste", te / 2], ["Este", W - te / 2]] as Array<[string, number]>) {
@@ -1109,7 +1118,7 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
         const gPrd = shapeRep(gs, `TIMP${sideLabel},${z0}`);
         const gPl = ent(`TIMPPL:${sideLabel},${z0}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
         const gP = id();
-        const gableArea = (gableBase * gableRise) / 2;
+        const gableArea = gableBase * gableShoulder + (gableBase * gableRise) / 2;
         lines.push(`#${gP}= IFCWALLSTANDARDCASE('${guid(`TM${sideLabel}${lvl}`)}',#${owner},'Tímpano ático ${sideLabel} N${lvl + 1} — ladrillo cortado a pendiente ${Math.round(pitch * 100)}%',$,$,#${gPl},#${gPrd},$,.STANDARD.);`);
         relAssoc(gP, extSet, `TMM${sideLabel}${lvl}`, true);
         qto(gP, [["A", "Área tímpano", Math.round(gableArea * 100) / 100], ["V", "Volumen mampostería", Math.round(gableArea * te * 1000) / 1000]], `QTM${sideLabel}${lvl}`);

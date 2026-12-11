@@ -276,6 +276,28 @@ const ifcMam = planToIfcFn(sanitizeFloorPlan({ ...rawPlan, structure: { ...rawPl
 const ifcBah = planToIfcFn(sanitizeFloorPlan({ ...rawPlan, structure: { ...rawPlan.structure, system: "bahareque_encamisado" } }));
 check("IFC materiales E.3: mampostería confinada → muros LADRILLO + cubierta TEJA + confinamiento CONCRETO", ifcMam.includes("IFCSURFACESTYLE('Ladrillo cerámico H-10'") && ifcMam.includes("IFCSURFACESTYLE('Teja de barro'") && !/Columna eje[^\n]*Madera/.test(ifcMam) && ifcMam.includes("IFCSURFACESTYLE('Concreto estructural 3000 PSI'"));
 check("IFC materiales E.4: bahareque encementado → diafragma de GUADUA + esterilla + arcilla (sin ladrillo ni madera aserrada)", ifcBah.includes("IFCSURFACESTYLE('Guadua angustifolia tratada'") && ifcBah.includes("Esterilla de guadua") && ifcBah.includes("arcilla") && !ifcBah.includes("IFCSURFACESTYLE('Ladrillo") && !/Columna eje[^\n]*Madera aserrada/.test(ifcBah));
+// TÍMPANO QUE CIERRA: sus lados van por debajo de la teja hasta la cumbrera
+// (antes quedaba una franja abierta de 21 cm entre ladrillo y teja).
+check("IFC tímpano sin hueco: pentágono del ancho de la casa, lados a la pendiente 30% y punta en la cumbrera", (() => {
+  // el perfil del tímpano nombra su polilínea; se busca por texto (no es la primera del archivo)
+  const def = ifcMam.split("\n").find((l) => l.includes("IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,'Tímpano',#"));
+  const loopId = def ? def.slice(def.lastIndexOf("#") + 1, -2) : "";
+  const head = `#${loopId}= IFCPOLYLINE((`;
+  const i = ifcMam.indexOf(head);
+  const loop = i < 0 ? "" : ifcMam.slice(i + head.length, ifcMam.indexOf(")", i));
+  const ids = loop.slice(1).split(",#");
+  const coord = (id) => {
+    const tail = ifcMam.split(`#${id}= IFCCARTESIANPOINT((`)[1];
+    return tail ? tail.slice(0, tail.indexOf(")")).split(",").map(Number) : null;
+  };
+  const [a, b, c, d] = ids.map(coord);
+  if (ids.length !== 6 || ids[0] !== ids[5] || ![a, b, c, d].every((p) => p && p.length === 3 && p.every(Number.isFinite))) return false; // 5 puntos + cierre
+  const D = rawPlan.outline.depth;
+  const okW = Math.abs(b[0] - a[0] - D) < 1e-6 && Math.abs(a[0] + b[0]) < 1e-6; // base = ancho de la casa, centrada
+  const okS = c[1] > 0 && Math.abs(c[0] - b[0]) < 1e-9 && Math.abs(d[0]) < 1e-9; // hombro vertical sobre el muro, punta al centro
+  const okP = Math.abs((d[1] - c[1]) - (D / 2) * 0.3) < 1e-6; // del hombro a la punta = pendiente 30%
+  return okW && okS && okP;
+})());
 check("LIBRERÍA ESTRUCTURAL 3D × sistema: F con perfil I + pletinas + pernos y riostras · C/E.3 con rebar COMPLETO (flejes + cadena + malla zapata + dinteles) · E.4 con guadua hueca · timber empernado", (() => {
   const mk = (sys) => planToIfcFn(sanitizeFloorPlan({ ...rawPlan, levels: 1, structure: { ...rawPlan.structure, system: sys } }));
   const ac = mk("acero_estructural");
