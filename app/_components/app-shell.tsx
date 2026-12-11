@@ -98,7 +98,7 @@ const DesignTool = dynamic(() => import("@/app/_components/design-tool").then((m
   ),
 });
 
-// Code-split the DXF viewer — three.js + dxf-viewer bundle, loaded on demand.
+// Code-split the DXF viewer (lector propio en lib/cad + canvas), loaded on demand.
 const DxfPreview = dynamic(() => import("@/app/_components/dxf-preview").then((m) => m.DxfPreview), {
   ssr: false,
   loading: () => (
@@ -108,7 +108,7 @@ const DxfPreview = dynamic(() => import("@/app/_components/dxf-preview").then((m
   ),
 });
 
-// Code-split the DWG viewer — libredwg WASM (~9.5MB) + dxf-viewer.
+// Code-split the DWG viewer — libredwg WASM (~9.5MB).
 const DwgPreview = dynamic(() => import("@/app/_components/dwg-preview").then((m) => m.DwgPreview), {
   ssr: false,
   loading: () => (
