@@ -14,11 +14,13 @@ import { mat3d, wallMatOf, roofMatOf, furnitureMatOf, type Mat3D } from "@/lib/d
 import { STRUCTURE_LABELS } from "@/lib/design/schema";
 import { MATERIALS, WALL_ASSEMBLIES } from "@/lib/design/materials";
 import { LiveBuildStage } from "./live-build-stage";
+import { renderMaterial, withUvs, buildEnvironment, makeSky, disposeSky, type RenderSky } from "@/lib/design/render-scene";
+import { sunLightFor } from "@/lib/design/textures3d";
 
 /** Categoría de pieza para AISLAR por disciplina (como Revit Isolate):
  *  estructura · arquitectura (muros/vanos/acabados) · mep. */
 export type ParteCat = "estructura" | "arquitectura" | "mep" | "hidro" | "electrico" | "cerramiento" | "armadura";
-type ViewMode = "realista" | "estructura" | "armadura" | "hidro" | "electrico" | "cerramiento" | "xray" | "ladrillo" | "bn" | "capas";
+type ViewMode = "render" | "realista" | "estructura" | "armadura" | "hidro" | "electrico" | "cerramiento" | "xray" | "ladrillo" | "bn" | "capas";
 
 /** Clasifica una pieza por nombre/tipo — nuestros nombres son deterministas,
  *  así la categoría es exacta para TODOS los sistemas (E·C·F·madera). */
@@ -768,11 +770,13 @@ export function IfcLive({
           bg.setAttribute("position", new THREE.BufferAttribute(pos, 3));
           bg.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
           bg.setIndex(new THREE.BufferAttribute(indices, 1));
+          withUvs(bg); // coordenadas de textura en metros (las usa el modo Render)
           let tId = 0;
           try { tId = api.GetLineType(mid, mesh.expressID); } catch { tId = 0; }
           // Nombre del elemento → material Título E (misma paleta del archivo).
           let name = "";
-          try { name = String((api as any).GetLine(mid, mesh.expressID)?.Name ?? ""); } catch { /* */ }
+          // el nombre llega como { value } (IFCLABEL): se lee igual que en el visor de Documentos
+          try { const raw = (api as any).GetLine(mid, mesh.expressID, false)?.Name; name = typeof raw === "string" ? raw : typeof raw?.value === "string" ? raw.value : ""; } catch { /* */ }
           const look = lookOf(tId, name);
           const cat = catOf(tId, name);
           const isStruct = tId === IFCCOLUMN || tId === IFCBEAM || tId === IFCFOOTING || tId === IFCSTAIRFLIGHT || /excavaci/i.test(name);
@@ -1438,6 +1442,7 @@ export function IfcLive({
     const scene = sceneRef.current;
     const sun: THREE.DirectionalLight | undefined = (sceneRef as any).sun;
     if (!scene || status !== "ok") return;
+    if (view === "render") return; // el Render trae su propio cielo y su propia luz
 
     const prevNight: THREE.Group | undefined = (sceneRef as any).nightLights;
     if (prevNight) {
@@ -1466,7 +1471,7 @@ export function IfcLive({
       scene.background = new THREE.Color(0x09101f);
       if (sun) { sun.color.setHex(0xffffff); sun.intensity = 1.4; }
     }
-  }, [nightMode, status, plan]);
+  }, [nightMode, status, plan, view]);
 
   // ── 📷 VISTAS Y RENDER: vistas clásicas, sol por hora, fondo y foto en alta resolución ──
   const [shotsOpen, setShotsOpen] = useState(false);
@@ -1523,6 +1528,7 @@ export function IfcLive({
   const [shotPreset, setShotPreset] = useState<ShotPreset | "libre">("iso");
   // el sol se coloca con la hora elegida; al regenerar el modelo el visor lo vuelve a poner, así que se reaplica
   useEffect(() => {
+    if (view === "render") return; // el Render pone su propio sol con la hora
     if (!sunOn) return;
     const b = modelBox(), sun = S?.sun;
     if (!b || !sun) return;
@@ -1536,12 +1542,131 @@ export function IfcLive({
   // el fondo elegido manda sobre el de día/noche (este efecto se declara después y corre después)
   useEffect(() => {
     const scene = sceneRef.current;
-    if (!scene) return;
+    if (!scene || view === "render") return; // el Render trae su propio cielo
     const bg = BACKGROUNDS.find((x) => x.id === bgId);
     if (bg?.color) scene.background = new THREE.Color(bg.color);
     else if (status === "ok") scene.background = new THREE.Color(nightMode ? 0x040712 : 0x09101f);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bgId, nightMode, status]);
+  }, [bgId, nightMode, status, view]);
+  // 🎬 RENDER (tipo Lumion): materiales con textura, cielo con sol a la hora
+  // elegida que ilumina el modelo, sombras suaves y entorno con césped,
+  // antepatio y árboles. Se declara al final: corre después del efecto de
+  // vista y manda mientras el modo está activo; al salir lo devuelve todo.
+  // Materiales: al ENTRAR al modo (y al cargar un modelo con el modo activo).
+  useEffect(() => {
+    if (view !== "render" || status !== "ok") return;
+    // el renderizador vive en el objeto contenedor, no en la escena (como en Vistas)
+    const S = (sceneRef as any) as { ren?: THREE.WebGLRenderer; meshes?: Array<{ mesh: THREE.Mesh; look: Mat3D; ghost: boolean; name?: string }> };
+    const ren = S.ren, store = S.meshes;
+    if (!ren || !store) return;
+    const aniso = Math.min(8, ren.capabilities.getMaxAnisotropy());
+    for (const it of store) {
+      it.mesh.material = renderMaterial(it.look, `${it.name ?? ""} ${it.look.label ?? ""}`, aniso);
+      it.mesh.castShadow = !it.ghost;
+      it.mesh.receiveShadow = true;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, status]);
+  // Luz, cielo y entorno: al entrar y cada vez que cambia la hora.
+  useEffect(() => {
+    if (view !== "render" || status !== "ok") return;
+    // cámara, renderizador, modelo, sol, piso y rejilla viven en el OBJETO
+    // contenedor; en la escena están las luces y lo que se ve
+    const S = (sceneRef as any) as { root?: THREE.Group; ren?: THREE.WebGLRenderer; cam?: THREE.PerspectiveCamera; ctl?: { target: THREE.Vector3; update: () => void }; sun?: THREE.DirectionalLight; ground?: THREE.Mesh; grid?: THREE.GridHelper; env?: THREE.Group; envRev?: string; renderFramed?: string };
+    const scene = sceneRef.current as any;
+    const { ren, cam, sun, ground, grid } = S;
+    if (!scene || !S.root || !ren) return;
+    let disposed = false;
+    let sky: RenderSky | null = null;
+    // lo que había antes del Render
+    const hemi = scene.children.find((o: any) => o.isHemisphereLight) as THREE.HemisphereLight | undefined;
+    const amb = scene.children.find((o: any) => o.isAmbientLight) as THREE.AmbientLight | undefined;
+    const fill = scene.children.find((o: any) => o.isDirectionalLight && o !== sun) as THREE.DirectionalLight | undefined;
+    const prev = {
+      bg: scene.background, env: scene.environment, exposure: ren.toneMappingExposure,
+      ground: ground?.visible, grid: grid?.visible, far: cam?.far,
+      envI: (scene as any).environmentIntensity as number | undefined,
+      sunColor: sun?.color.getHex(), sunIntensity: sun?.intensity, hemiI: hemi?.intensity, hemiC: hemi?.color.getHex(), hemiG: hemi?.groundColor.getHex(),
+      ambI: amb?.intensity, fillI: fill?.intensity,
+    };
+    const aniso = Math.min(8, ren.capabilities.getMaxAnisotropy());
+    // 2) entorno: se reconstruye solo si el modelo cambió de tamaño o de sitio
+    const box = modelBox();
+    if (!box) return;
+    const boxRev = JSON.stringify([box.min.x, box.min.y, box.min.z, box.max.x, box.max.y, box.max.z]);
+    if (S.envRev !== boxRev) {
+      if (S.env) { scene.remove(S.env); S.env.traverse((o: any) => { o.geometry?.dispose?.(); o.material?.dispose?.(); }); }
+      S.env = buildEnvironment(box, aniso);
+      S.envRev = boxRev;
+      scene.add(S.env);
+    }
+    if (S.env) S.env.visible = true;
+    if (ground) ground.visible = false;
+    if (grid) grid.visible = false;
+    // al ENTRAR al Render (una vez por modelo) la cámara baja a la altura de
+    // una persona, en escuadre de esquina: así entra el cielo en la foto
+    if (cam && S.renderFramed !== boxRev) {
+      S.renderFramed = boxRev;
+      const c = boxCenter(box), r = boxRadius(box);
+      const halfV = (cam.fov * Math.PI) / 360, halfH = Math.atan(Math.tan(halfV) * cam.aspect);
+      const reach = (r / Math.sin(Math.min(halfV, halfH))) * 1.12;
+      const d = new THREE.Vector3(1, 0.34, -1).normalize();
+      cam.position.set(c.x + d.x * reach, Math.max(c.y + d.y * reach, box.max.y + r * 0.12), c.z + d.z * reach);
+      S.ctl?.target.set(c.x, c.y, c.z);
+      S.ctl?.update();
+    }
+    // 3) sol y luz ambiente según la hora
+    const applyLight = () => {
+      const s = sunLightFor(sunHour);
+      if (!s || !sun) return;
+      const c = boxCenter(box), r = boxRadius(box);
+      sun.color.setHex(s.color); sun.intensity = s.intensity;
+      sun.position.set(c.x + s.dir.x * r * 2.2, Math.max(c.y + s.dir.y * r * 2.2, box.max.y + r * 0.25), c.z + s.dir.z * r * 2.2);
+      sun.target.position.set(c.x, c.y, c.z); sun.target.updateMatrixWorld();
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(4096, 4096);
+      sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.04;
+      if (sun.shadow.map) { sun.shadow.map.dispose(); (sun.shadow as any).map = null; } // nuevo tamaño
+      if (hemi) { hemi.intensity = 0.35; hemi.color.setHex(0xcfe3ff); hemi.groundColor.setHex(0x7a8a5a); }
+      if (amb) amb.intensity = 0.04;
+      if (fill) fill.intensity = 0.1;
+      ren.toneMappingExposure = s.exposure;
+      ren.shadowMap.enabled = true;
+      scene.background = null;
+    };
+    // 4) cielo (es async: carga el shader) y su luz como entorno
+    const applySky = () => {
+      makeSky(ren, sunHour).then((k) => {
+        if (disposed || !k) { disposeSky(k); return; }
+        if (sky) { scene.remove(sky.sky); disposeSky(sky); }
+        sky = k;
+        scene.add(k.sky);
+        scene.environment = k.env.texture;
+        // la luz del cielo entra más suave que el sol: sin esto el modelo se lava
+        (scene as any).environmentIntensity = 0.45;
+      }).catch(() => { /* sin cielo: queda el fondo y la luz del sol */ });
+    };
+    // el cielo se dibuja lejos: la cámara tiene que alcanzarlo
+    if (cam) { cam.far = Math.max(cam.far, 6000); cam.updateProjectionMatrix(); }
+    applyLight();
+    applySky();
+    return () => {
+      disposed = true;
+      if (sky) { scene.remove(sky.sky); disposeSky(sky); }
+      scene.background = prev.bg; scene.environment = prev.env; ren.toneMappingExposure = prev.exposure;
+      if (ground && prev.ground != null) ground.visible = prev.ground;
+      (scene as any).environmentIntensity = prev.envI ?? 1;
+      if (grid && prev.grid != null) grid.visible = prev.grid;
+      // el entorno (césped, antepatio, árboles) solo existe en el Render
+      if (S.env) S.env.visible = false;
+      if (cam && prev.far) { cam.far = prev.far; cam.updateProjectionMatrix(); }
+      if (sun) { sun.color.setHex(prev.sunColor ?? 0xffffff); sun.intensity = prev.sunIntensity ?? 1.4; }
+      if (hemi) { hemi.intensity = prev.hemiI ?? 0.5; hemi.color.setHex(prev.hemiC ?? 0xffffff); hemi.groundColor.setHex(prev.hemiG ?? 0x222233); }
+      if (amb) amb.intensity = prev.ambI ?? 0.35;
+      if (fill) fill.intensity = prev.fillI ?? 0.4;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, sunHour, status]);
 
   return (
     <div ref={containerRef} className="absolute inset-0" onDoubleClick={() => { revRef.current = ""; setStatus("loading"); setTimeout(() => setReady2(r => !r), 50); }}>
@@ -1594,14 +1719,20 @@ export function IfcLive({
               </button>
             ))}
           </div>
-          <p className="mb-1 mt-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Sol y sombras</p>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={sunOn} onChange={(e) => setSunOn(e.target.checked)} className="accent-amber-400" />
-            <span>Sol según la hora</span>
-            <span className="ml-auto tabular-nums text-amber-300">{hourLabel(sunHour)}</span>
-          </label>
-          <input type="range" min={6.5} max={17.5} step={0.25} value={sunHour} disabled={!sunOn} onChange={(e) => setSunHour(Number(e.target.value))} className="mt-1 w-full accent-amber-400 disabled:opacity-40" aria-label="Hora del sol" />
+          <p className="mb-1 mt-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500">{view === "render" ? "Hora del render" : "Sol y sombras"}</p>
+          {view === "render" ? (
+            // en el Render el sol y el cielo SIEMPRE van con la hora: no hay que activar nada
+            <p className="mb-1 flex items-center justify-between text-[11px] text-slate-300"><span>Sol y cielo</span><span className="tabular-nums text-amber-300">{hourLabel(sunHour)}</span></p>
+          ) : (
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={sunOn} onChange={(e) => setSunOn(e.target.checked)} className="accent-amber-400" />
+              <span>Sol según la hora</span>
+              <span className="ml-auto tabular-nums text-amber-300">{hourLabel(sunHour)}</span>
+            </label>
+          )}
+          <input type="range" min={6.5} max={17.5} step={0.25} value={sunHour} disabled={!sunOn && view !== "render"} onChange={(e) => setSunHour(Number(e.target.value))} className="mt-1 w-full accent-amber-400 disabled:opacity-40" aria-label="Hora del sol" />
           <div className="flex justify-between text-[9.5px] text-slate-500"><span>🌅 6:30</span><span>☀️ 12:00</span><span>🌇 17:30</span></div>
+          {view !== "render" && (<>
           <p className="mb-1 mt-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Fondo</p>
           <div className="grid grid-cols-2 gap-1">
             {BACKGROUNDS.map((b) => (
@@ -1612,6 +1743,7 @@ export function IfcLive({
               </button>
             ))}
           </div>
+          </>)}
           <p className="mb-1 mt-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Sacar vista</p>
           <div className="flex gap-1">
             {[1, 2, 3].map((k) => (
@@ -1639,7 +1771,8 @@ export function IfcLive({
       {/* Selector de VISTAS — icono + NOMBRE visible (chips envueltos en dos
           filas máx): abajo-derecha; arriba-derecha están ⚙️/📋 (z-40). */}
       <div className="absolute bottom-2 right-2 z-30 flex max-w-[92%] flex-wrap justify-end gap-1 rounded-xl bg-[#070d1a]/90 p-1.5 ring-1 ring-white/10 backdrop-blur">
-        {([["realista", "🎨", "1 · REALISTA — materiales PBR completos"],
+        {([["render", "🎬", "0 · RENDER — tipo Lumion: texturas, cielo y sol por hora, césped y árboles"],
+           ["realista", "🎨", "1 · REALISTA — materiales PBR completos"],
            ["estructura", "🏗️", "2 · ESTRUCTURA — vigas, zapatas, columnas, cerchas, losas"],
            ["armadura", "🔩", "3 · ARMADURA — TODO el acero: canastas de zapatas, flejes, DAL, ganchos"],
            ["hidro", "💧", "4 · INST. HIDROSANITARIAS — holograma con aparatos y tuberías RAS"],
@@ -1650,7 +1783,7 @@ export function IfcLive({
             className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-semibold leading-none transition ${view === m ? "bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/40" : "bg-white/[0.04] text-slate-300 ring-1 ring-white/[0.06] hover:bg-white/[0.1]"}`}
           >
             <span className="text-[13px] leading-none">{icon}</span>
-            <span className="hidden sm:inline">{({ realista: "Realista", estructura: "Estructura", armadura: "Armadura", hidro: "Hidrosanitarias", electrico: "Eléctricas", cerramiento: "Cerramiento" } as const)[m]}</span>
+            <span className="hidden sm:inline">{({ render: "Render", realista: "Realista", estructura: "Estructura", armadura: "Armadura", hidro: "Hidrosanitarias", electrico: "Eléctricas", cerramiento: "Cerramiento" } as const)[m]}</span>
           </button>
         ))}
       </div>
