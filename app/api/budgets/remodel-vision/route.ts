@@ -22,6 +22,8 @@ export async function POST(req: NextRequest) {
     specs?: string;
     city?: string;
     tradeLabel?: string;
+    /** Todos los oficios elegidos en el paso 1: la captura presupuesta solo esos. */
+    trades?: string[];
   };
   try {
     body = await req.json();
@@ -42,6 +44,7 @@ export async function POST(req: NextRequest) {
   const specs = (body.specs ?? "").trim();
   const city = body.city || "Bogotá / Cundinamarca";
   const tradeLabel = (body.tradeLabel ?? "").trim();
+  const tradesLabel = (Array.isArray(body.trades) ? body.trades : []).filter((t) => typeof t === "string" && t.trim()).slice(0, 8).join(" · ") || tradeLabel;
 
   try {
     // 1) Análisis técnico + cantidades reales + cronograma + verificación normativa (RETIE / RAS / NTC)
@@ -88,7 +91,7 @@ Reglas:
             content: [
               {
                 type: "text",
-                text: `Oficio seleccionado: ${tradeLabel || "General / Remodelación"}\nEspacio: ${spaceType}\nEstilo deseado: ${style}\nEspecificaciones adicionales del usuario: ${specs || "(Ninguna — deduce el 100% de lo que realmente se ve en el video)"}\nCiudad: ${city}\nREGLA ESTRICTA: Limítate EXCLUSIVAMENTE a los elementos que realmente aparecen en los ${frames.length} fotogramas del video y al oficio seleccionado (por ejemplo, si el oficio es Carpintería y el video muestra puertas, presupuesta puertas, marcos, chapas, clósets o muebles en madera/RH — JAMÁS inventes mesones de cocina ni desagües si no aparecen en el video).`,
+                text: `Oficio seleccionado: ${tradesLabel || "General / Remodelación"}\nEspacio: ${spaceType}\nEstilo deseado: ${style}\nEspecificaciones adicionales del usuario: ${specs || "(Ninguna — deduce el 100% de lo que realmente se ve en el video)"}\nCiudad: ${city}\nREGLA ESTRICTA: Limítate EXCLUSIVAMENTE a los elementos que realmente aparecen en los ${frames.length} fotogramas del video y al oficio seleccionado (por ejemplo, si el oficio es Carpintería y el video muestra puertas, presupuesta puertas, marcos, chapas, clósets o muebles en madera/RH — JAMÁS inventes mesones de cocina ni desagües si no aparecen en el video).`,
               },
               ...frames.map((url) => ({ type: "image_url" as const, image_url: { url, detail: "low" as const } })),
             ],

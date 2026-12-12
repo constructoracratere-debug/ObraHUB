@@ -16,7 +16,7 @@ import { ApuLiveStage } from "./apu-live-stage";
 import { BlueprintReaderModal } from "./blueprint-reader-modal";
 import { LiveBuildStage } from "./live-build-stage";
 import { QuotePdfModal } from "./quote-pdf-modal";
-import { appendLine, hasLine, removeLine } from "@/lib/prompt-lines";
+import { appendLine, hasLine, removeLine, appendSection, removeSection, hasSection } from "@/lib/prompt-lines";
 
 const TRADE_PRESETS: Array<{ id: string; label: string; sample: string }> = [
   { id: "pintura", label: "🎨 Pintura", sample: "Estuco plástico, lijado y 2 manos de pintura vinílica tipo 1 en muros interiores y cielorraso, incluyendo protección de pisos y andamios." },
@@ -307,11 +307,13 @@ function updateItemValues(ci: number, ii: number, patch: ItemPatch) {
       {quoteOpen && budget && (
         <QuotePdfModal budget={budget} onClose={() => setQuoteOpen(false)} />
       )}
+      {/* La captura en sitio SE SUMA al oficio del paso 1 (antes lo borraba todo) */}
       <RemodelStudioModal
         open={remodelOpen}
         tradeLabel={TRADE_PRESETS.find((t) => t.id === selectedTrade)?.label}
+        trades={pickedTrades.map((id) => TRADE_PRESETS.find((t) => t.id === id)?.label ?? id)}
         onClose={() => setRemodelOpen(false)}
-        onApplyToBudget={(txt) => setPrompt(txt)}
+        onApplyToBudget={(txt) => setPrompt((p) => appendSection(p, "video", txt))}
       />
       {poOpen && budget && (
         <PurchaseOrderModal
@@ -327,7 +329,7 @@ function updateItemValues(ci: number, ii: number, patch: ItemPatch) {
         onClose={() => setBlueprintOpen(false)}
         onApplyToBudget={(txt, plano) => {
           planoRef.current = plano ?? null;
-          setPrompt(txt);
+          setPrompt((p) => appendSection(p, "plano", txt));
         }}
       />
       {inboxOpen && <ApprovalInboxModal onClose={() => setInboxOpen(false)} />}
@@ -382,7 +384,7 @@ function updateItemValues(ci: number, ii: number, patch: ItemPatch) {
       <div className="mb-4 grid grid-cols-1 gap-2.5 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-3 sm:grid-cols-3">
         <div>
           <label className="mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-emerald-300">
-            Paso 1 · Tipo de trabajo
+            Paso 1 · Tipo de trabajo{pickedTrades.length > 0 ? ` — ✓ ${pickedTrades.length} elegido${pickedTrades.length > 1 ? "s" : ""}` : ""}
           </label>
           <select
             value=""
@@ -402,49 +404,69 @@ function updateItemValues(ci: number, ii: number, patch: ItemPatch) {
               <option key={t.id} value={t.id}>{t.label}</option>
             ))}
           </select>
-          {pickedTrades.length > 0 && (
-            <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {pickedTrades.map((id) => {
-                const t = TRADE_PRESETS.find((x) => x.id === id);
-                if (!t) return null;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    title="Quitar este oficio del pedido"
-                    onClick={() => {
-                      setPrompt((p) => removeLine(p, t.sample));
-                      setPickedTrades((cur) => cur.filter((x) => x !== id));
-                      if (selectedTrade === id) setSelectedTrade("");
-                    }}
-                    className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-200 ring-1 ring-emerald-400/30 transition hover:bg-rose-500/20 hover:text-rose-200"
-                  >
-                    {t.label} ✕
-                  </button>
-                );
-              })}
-            </div>
-          )}
+            {pickedTrades.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {pickedTrades.map((id) => {
+                  const t = TRADE_PRESETS.find((x) => x.id === id);
+                  if (!t) return null;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      title="Quitar este oficio del pedido"
+                      onClick={() => {
+                        setPrompt((p) => removeLine(p, t.sample));
+                        setPickedTrades((cur) => cur.filter((x) => x !== id));
+                        if (selectedTrade === id) setSelectedTrade("");
+                      }}
+                      className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-200 ring-1 ring-emerald-400/30 transition hover:bg-rose-500/20 hover:text-rose-200"
+                    >
+                      {t.label} ✕
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {pickedTrades.length === 0 && (
+              <p className="mt-1.5 text-[10.5px] text-slate-400">Elige uno o varios. El paso 2 trabaja sobre estos oficios.</p>
+            )}
         </div>
         <div className="flex flex-col justify-end">
           <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-violet-300">
-            Paso 2 · Captura en sitio (Video)
+            Paso 2 · Captura en sitio{hasSection(prompt, "video") ? " — ✓ lista" : pickedTrades.length === 0 ? " (espera el paso 1)" : ""}
           </span>
           <div className="grid grid-cols-1 gap-1.5">
             <button
               type="button"
+              disabled={pickedTrades.length === 0}
               onClick={() => setRemodelOpen(true)}
-              className="w-full rounded-lg bg-gradient-to-r from-violet-500/25 to-emerald-500/25 px-3 py-2 text-xs font-bold text-white ring-1 ring-emerald-400/40 transition hover:brightness-115"
+              title={pickedTrades.length === 0 ? "Primero elige el oficio en el paso 1" : undefined}
+              className="w-full rounded-lg bg-gradient-to-r from-violet-500/25 to-emerald-500/25 px-3 py-2 text-xs font-bold text-white ring-1 ring-emerald-400/40 transition hover:brightness-115 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              🎥 Remodelación IA (Video 20s → Render)
+              🎥 Grabar espacio (20 s → medidas + render)
             </button>
             <button
               type="button"
+              disabled={pickedTrades.length === 0}
               onClick={() => setBlueprintOpen(true)}
-              className="w-full rounded-lg bg-sky-500/20 px-3 py-2 text-xs font-bold text-sky-200 ring-1 ring-sky-400/40 transition hover:bg-sky-500/30"
+              title={pickedTrades.length === 0 ? "Primero elige el oficio en el paso 1" : undefined}
+              className="w-full rounded-lg bg-sky-500/20 px-3 py-2 text-xs font-bold text-sky-200 ring-1 ring-sky-400/40 transition hover:bg-sky-500/30 disabled:cursor-not-allowed disabled:opacity-40"
             >
               📐 Tengo un plano (no sé leerlo) → ¿Cuánto cobro?
             </button>
+            {hasSection(prompt, "video") && (
+              <button type="button" onClick={() => setPrompt((p) => removeSection(p, "video"))} className="text-left text-[10.5px] font-semibold text-emerald-300 hover:text-rose-300">
+                ✓ Captura en sitio lista — quitar
+              </button>
+            )}
+            {hasSection(prompt, "plano") && (
+              <button type="button" onClick={() => setPrompt((p) => removeSection(p, "plano"))} className="text-left text-[10.5px] font-semibold text-sky-300 hover:text-rose-300">
+                ✓ Plano leído — quitar
+              </button>
+            )}
+            {pickedTrades.length === 0 && (
+              <p className="text-[10.5px] text-slate-400">Primero elige el oficio en el paso 1: la captura se suma a ese trabajo.</p>
+            )}
           </div>
         </div>
         <div className="flex flex-col justify-end">

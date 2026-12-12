@@ -27,16 +27,29 @@ const STYLES = [
 const fmtCOP = (n: number) =>
   "COP $" + Math.round(n).toLocaleString("es-CO", { maximumFractionDigits: 0 });
 
+/** El espacio que se va a capturar se deduce del oficio elegido en el paso 1. */
+function spaceForTrade(label?: string): string {
+  const l = (label ?? "").toLowerCase();
+  if (/plomer/.test(l)) return "Baño";
+  if (/carpinter/.test(l)) return "Cocina";
+  if (/obra total/.test(l)) return "Local Comercial";
+  return "Lo que muestra el video (Auto)";
+}
+
 export function RemodelStudioModal({
   open,
   onClose,
   onApplyToBudget,
   tradeLabel,
+  trades,
 }: {
   open: boolean;
   onClose: () => void;
+  /** Recibe SOLO el texto de esta captura: la pantalla lo suma al oficio del paso 1. */
   onApplyToBudget: (promptText: string) => void;
   tradeLabel?: string;
+  /** Oficios elegidos en el paso 1: la captura trabaja sobre ellos. */
+  trades?: string[];
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -46,7 +59,8 @@ export function RemodelStudioModal({
   const [recSec, setRecSec] = useState(0);
   const [frames, setFrames] = useState<string[]>([]);
   const [beforeImg, setBeforeImg] = useState<string | null>(null);
-  const [spaceType, setSpaceType] = useState("Lo que muestra el video (Auto)");
+  // el espacio se deduce del oficio del paso 1; el usuario lo puede cambiar
+  const [spaceType, setSpaceType] = useState(spaceForTrade(tradeLabel));
   const [style, setStyle] = useState("Moderno Contemporáneo");
   const [city, setCity] = useState("Bogotá / Cundinamarca");
   const [specs, setSpecs] = useState("");
@@ -140,7 +154,7 @@ export function RemodelStudioModal({
       const res = await fetch("/api/budgets/remodel-vision", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ frames: payloadFrames, imageBase64: payloadFrames[0], spaceType, style, specs, city, tradeLabel }),
+        body: JSON.stringify({ frames: payloadFrames, imageBase64: payloadFrames[0], spaceType, style, specs, city, tradeLabel, trades }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "No se pudo generar la propuesta");
@@ -158,9 +172,9 @@ export function RemodelStudioModal({
         {/* Header */}
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
           <div>
-            <h3 className="text-sm font-bold text-white">✨ Remodelación IA · Foto → Render + Norma + APU + Cronograma</h3>
+            <h3 className="text-sm font-bold text-white">✨ Paso 2 · Captura en sitio — Video → medidas + Render</h3>
             <p className="text-[11px] text-slate-400">
-              Toma foto del estado actual, define especificaciones y entrega al cliente el render realista + cantidades + cronograma ejecutable.
+              Recorre el espacio en 20 s. Lo que salga aquí SE SUMA a los oficios del paso 1 (no los reemplaza).
             </p>
           </div>
           <button
@@ -171,6 +185,11 @@ export function RemodelStudioModal({
             ✕
           </button>
         </div>
+        {trades && trades.length > 0 && (
+          <div className="border-b border-white/10 bg-emerald-500/[0.07] px-5 py-2 text-[11px] text-emerald-200">
+            Trabajando sobre el paso 1: <strong>{trades.join(" · ")}</strong>
+          </div>
+        )}
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5">
