@@ -140,8 +140,17 @@ export function IfcLive({
     return mat3d(name); // keywords: concreto/madera/vidrio/guadua/acero/eléctrico/hidro/porcelana…
   };
 
-  /** Material three según MODO — realista usa la paleta completa. */
+  /** Material three según MODO — realista usa la paleta completa.
+   *  Se CACHEA por caso: antes se creaba un material por malla en cada cambio
+   *  de vista (miles de objetos vivos que el GPU nunca soltaba). */
+  const modeMatCache = useRef(new Map<string, THREE.MeshStandardMaterial>());
   const materialFor = (look: Mat3D, ghost: boolean, modo: ViewMode, cat?: ParteCat): THREE.MeshStandardMaterial => {
+    const key = `${modo}|${ghost ? 1 : 0}|${cat ?? ""}|${look.hex}|${look.roughness}|${look.metalness}|${look.opacity ?? ""}|${look.emissive ?? ""}`;
+    let m = modeMatCache.current.get(key);
+    if (!m) { m = materialForRaw(look, ghost, modo, cat); modeMatCache.current.set(key, m); }
+    return m;
+  };
+  const materialForRaw = (look: Mat3D, ghost: boolean, modo: ViewMode, cat?: ParteCat): THREE.MeshStandardMaterial => {
     // ladrillo/capas usan la paleta realista (la magia la pone el efecto)
     const m = modo === "ladrillo" || modo === "capas" ? "realista" : modo;
     // AISLAR por disciplina: la que manda va a COLOR COMPLETO, el resto
@@ -473,6 +482,80 @@ export function IfcLive({
     return g;
   };
 
+  /** Código de colores de Armadura: longitudinales (naranja), flejes cerrados
+   *  (cyan), traslapos 6m (amarillo), alambre #18 (plata), ganchos 135° (rojo). */
+  const barShade = (name: string): { key: string; hex: number; em: number } => {
+    const nm = name.toLowerCase();
+    if (/alambre|amarre/i.test(nm)) return { key: "amarre", hex: 0xf1f5f9, em: 0x64748b };
+    if (/gancho/i.test(nm)) return { key: "gancho", hex: 0xef4444, em: 0x991b1b };
+    if (/\[t[2-9]|traslapo/i.test(nm)) return { key: "traslapo", hex: 0xfacc15, em: 0x854d0e };
+    if (/fleje|estribo/i.test(nm)) return { key: "fleje", hex: 0x38bdf8, em: 0x0369a1 };
+    return { key: "barra", hex: 0xf97316, em: 0x9a3412 };
+  };
+
+  /**
+   * 🔩 ARMADURA LIVIANA: cada barra es una malla propia (2.000+ por casa), y
+   * dibujarlas una a una — con todo lo demás de fantasma transparente —
+   * trababa el visor. Aquí las barras se FUNDEN en 5 mallas (una por color) y
+   * el contexto en 2: columnas, vigas y zapatas por un lado y las LOSAS
+   * (contrapiso, entrepiso, cubierta) por otro, translúcidas para ver la
+   * malla dentro. 7 dibujos en total, sin objetos transparentes de más.
+   */
+  const ensureArmadura = async (
+    scene: any,
+    store: Array<{ mesh: THREE.Mesh; cat?: ParteCat; tId?: number; name?: string }>,
+  ): Promise<THREE.Group | null> => {
+    const key = `${store.length}:${store[store.length - 1]?.mesh.uuid ?? ""}`;
+    if (scene.armadura?.userData?.key === key) return scene.armadura;
+    if (scene.armadura) { scene.remove(scene.armadura); scene.armadura.traverse((o: THREE.Mesh) => o.geometry?.dispose?.()); }
+    const { mergeGeometries } = await import("three/examples/jsm/utils/BufferGeometryUtils.js");
+    scene.root?.updateMatrixWorld?.(true);
+    const bars = new Map<string, THREE.BufferGeometry[]>();
+    const hosts: THREE.BufferGeometry[] = [];
+    const slabs: THREE.BufferGeometry[] = [];
+    for (const it of store) {
+      const name = it.name ?? it.mesh.name ?? "";
+      let bucket: THREE.BufferGeometry[] | null = null;
+      if (it.cat === "armadura") {
+        const k = barShade(name).key;
+        bucket = bars.get(k) ?? [];
+        bars.set(k, bucket);
+      } else if (it.tId === IFCSLAB && !/balc[oó]n/i.test(name)) bucket = slabs;
+      else if (it.cat === "estructura" && !/excavaci|relleno|pis[oó]n/i.test(name)) bucket = hosts;
+      if (!bucket) continue;
+      const src = it.mesh.geometry;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", src.getAttribute("position").clone());
+      g.setAttribute("normal", src.getAttribute("normal").clone());
+      const idx = src.getIndex();
+      if (idx) g.setIndex(idx.clone());
+      g.applyMatrix4(it.mesh.matrixWorld);
+      bucket.push(g);
+    }
+    const g = new THREE.Group();
+    g.name = "armadura-fundida";
+    const add = (list: THREE.BufferGeometry[], mat: THREE.Material, order: number) => {
+      if (!list.length) return;
+      const geo = mergeGeometries(list, false);
+      list.forEach((x) => x.dispose());
+      if (!geo) return;
+      const m = new THREE.Mesh(geo, mat);
+      m.renderOrder = order;
+      g.add(m);
+    };
+    for (const [k, list] of bars) {
+      const s = barShade(k === "amarre" ? "alambre" : k === "gancho" ? "gancho" : k === "traslapo" ? "traslapo" : k === "fleje" ? "fleje" : "");
+      add(list, new THREE.MeshStandardMaterial({ color: s.hex, emissive: s.em, emissiveIntensity: 0.45, roughness: 0.3, metalness: 0.65 }), 0);
+    }
+    add(hosts, new THREE.MeshStandardMaterial({ color: 0x9fb3c8, transparent: true, opacity: 0.10, roughness: 1, metalness: 0, depthWrite: false, side: THREE.DoubleSide }), 1);
+    add(slabs, new THREE.MeshStandardMaterial({ color: 0x8fb7d8, transparent: true, opacity: 0.30, roughness: 0.9, metalness: 0, depthWrite: false, side: THREE.DoubleSide }), 2);
+    g.userData.key = key;
+    g.userData.bars = [...bars.values()].reduce((n, l) => n + l.length, 0);
+    scene.armadura = g;
+    scene.add(g);
+    return g;
+  };
+
   // Aplicar modo a las mallas ya generadas (sin regenerar el IFC).
   useEffect(() => {
     const scene = sceneRef.current as any;
@@ -583,6 +666,40 @@ export function IfcLive({
     if (scene?.ladrillo) { scene.ladrillo.visible = false; }
     for (const it of store ?? []) it.mesh.visible = it.cat !== "armadura" || view === "armadura";
     if (root) root.visible = true;
+    // 🔩 ARMADURA: nada de la escena normal se dibuja; entra el grupo fundido.
+    if ((view as ViewMode) === "armadura") {
+      for (const it of store ?? []) it.mesh.visible = false;
+      if (scene?.armadura) scene.armadura.visible = false;
+      let cancelled = false;
+      (async () => {
+        const g = store?.length ? await ensureArmadura(scene, store) : null;
+        if (cancelled || !g) return;
+        g.visible = true;
+        const box = new THREE.Box3().setFromObject(g, true);
+        if (!box.isEmpty()) {
+          const center = box.getCenter(new THREE.Vector3());
+          const size = box.getSize(new THREE.Vector3()).length() || 10;
+          scene.grid?.position.set(center.x, box.min.y, center.z);
+          scene.ground?.position.set(center.x, box.min.y + 0.01, center.z);
+          const cam: THREE.PerspectiveCamera = scene.cam, ctl = scene.ctl;
+          if (cam && ctl) {
+            ctl.target.copy(center);
+            const dir = new THREE.Vector3(0.6, 0.45, 0.8).normalize();
+            cam.position.copy(center.clone().add(dir.multiplyScalar(size * 1.15)));
+            cam.near = size / 200; cam.far = size * 30; cam.updateProjectionMatrix();
+            ctl.update();
+          }
+        }
+      })();
+      const ren0: THREE.WebGLRenderer | undefined = scene?.ren;
+      if (ren0) ren0.shadowMap.enabled = false; // acero emisivo: sin sombras, el modo más barato
+      const gnd0: THREE.Mesh | undefined = scene?.ground;
+      if (gnd0) gnd0.visible = true;
+      const sun0: THREE.DirectionalLight | undefined = scene?.sun;
+      if (sun0) sun0.castShadow = false;
+      return () => { cancelled = true; };
+    }
+    if (scene?.armadura) scene.armadura.visible = false;
     if (!store) return;
     for (const it of store) {
       it.mesh.material = materialFor(it.look, it.ghost, view, it.cat);
@@ -628,17 +745,8 @@ export function IfcLive({
           transparent: op < 1, opacity: op,
         });
       } else if (view === "armadura" && it.cat === "armadura") {
-        // Código de colores de detalle en Armadura: longitudinales (naranja),
-        // flejes cerrados (cyan), traslapos 6m (amarillo), alambre #18 (plata), ganchos 135° (rojo).
-        const nm = (it.mesh.name ?? "").toLowerCase();
-        let hex = 0xf97316, em = 0x9a3412;
-        if (/alambre|amarre/i.test(nm)) { hex = 0xf1f5f9; em = 0x64748b; }
-        else if (/gancho/i.test(nm)) { hex = 0xef4444; em = 0x991b1b; }
-        else if (/\[t[2-9]|traslapo/i.test(nm)) { hex = 0xfacc15; em = 0x854d0e; }
-        else if (/fleje|estribo/i.test(nm)) { hex = 0x38bdf8; em = 0x0369a1; }
-        it.mesh.material = new THREE.MeshStandardMaterial({
-          color: hex, emissive: em, emissiveIntensity: 0.4, roughness: 0.3, metalness: 0.65,
-        });
+        // Código de colores de detalle en Armadura (ver barShade)
+        it.mesh.material = new THREE.MeshStandardMaterial({ color: barShade(it.mesh.name ?? "").hex, emissive: barShade(it.mesh.name ?? "").em, emissiveIntensity: 0.4, roughness: 0.3, metalness: 0.65 });
       }
       const aislado = ["estructura", "armadura", "hidro", "electrico", "cerramiento"].includes(view) ? it.cat === view : true;
       it.mesh.castShadow = (view === "realista" && !it.ghost) || (["estructura", "armadura", "hidro", "electrico", "cerramiento"].includes(view) && aislado);

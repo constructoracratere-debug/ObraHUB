@@ -344,6 +344,28 @@ check("IFC tímpano sin hueco: pentágono del ancho de la casa, lados a la pendi
     const d = southDoor(p), w = p.windows.find((x) => x.level === 1);
     return Boolean(d && w) && Math.abs(w.x - d.x) >= (d.width + w.width) / 2 && w.x - w.width / 2 > 0.15 && w.x + w.width / 2 < 7.85;
   })());
+  // Armadura completa: contrapiso, entrepiso y cubierta llevan su malla electrosoldada.
+  {
+    const L = planToIfcFn(sanitizeFloorPlan({ ...rawPlan, levels: 2, structure: { ...rawPlan.structure, system: "mamposteria_confinada" } }));
+    const bars = (re) => L.split("\n").filter((l) => l.includes("IFCREINFORCINGBAR(") && re.test(l));
+    const W = rawPlan.outline.width, D = rawPlan.outline.depth;
+    const perDirX = Math.floor((D - 0.1) / 0.15 + 1e-6) + 1, perDirY = Math.floor((W - 0.1) / 0.15 + 1e-6) + 1;
+    check("malla del contrapiso: una barra cada 0,15 m en ambos sentidos", bars(/Malla contrapiso/).length === perDirX + perDirY);
+    check("malla de entrepiso: DOS capas (e=12 cm); con teja no hay losa de cubierta", (() => {
+      const losa = bars(/Malla losa /), cub = bars(/Malla cubierta/);
+      return losa.length === 2 * (perDirX + perDirY) && cub.length === 0;
+    })());
+    check("malla de la losa de cubierta (terraza plana): DOS capas", (() => {
+      const T = planToIfcFn(sanitizeFloorPlan({ ...rawPlan, levels: 2, roofType: "terraza_plana", structure: { ...rawPlan.structure, system: "mamposteria_confinada" } }));
+      const cub = T.split("\n").filter((l) => l.includes("IFCREINFORCINGBAR(") && /Malla cubierta/.test(l)).length;
+      const losa = T.split("\n").filter((l) => l.includes("IFCREINFORCINGBAR(") && /Malla losa /.test(l)).length;
+      return cub === 2 * (perDirX + perDirY) && losa === 2 * (perDirX + perDirY);
+    })());
+    check("la malla de losa va por capas: inferior y superior, con el mismo número de barras", (() => {
+      const inf = bars(/Malla losa inferior /).length, sup = bars(/Malla losa superior /).length;
+      return inf === perDirX + perDirY && sup === perDirX + perDirY;
+    })());
+  }
 }
 check("LIBRERÍA ESTRUCTURAL 3D × sistema: F con perfil I + pletinas + pernos y riostras · C/E.3 con rebar COMPLETO (flejes + cadena + malla zapata + dinteles) · E.4 con guadua hueca · timber empernado", (() => {
   const mk = (sys) => planToIfcFn(sanitizeFloorPlan({ ...rawPlan, levels: 1, structure: { ...rawPlan.structure, system: sys } }));

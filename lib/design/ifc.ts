@@ -1286,6 +1286,22 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
     pset(slab, "Pset_ObraHub_5D6D", [["Fase", "Estructura"], ["Codigo", "S-LOSA"], ["CO2e_kg", Math.round(slabVol * CO2_CONCRETO + slabVol * 100 * CO2_ACERO)], ["Fuente_CO2", "EPD LATAM · acero 100 kg/m3"]], `P5SL:${lvl}`);
     qto(slab, [["A", "Área losa", W * D], ["V", "Concreto m3", slabVol], ["W", "Acero kg", slabVol * 100]], `Q5SL:${lvl}`);
     products.push(slab);
+    // 🔩 MALLA de la losa: electrosoldada Ø4 mm @0.15 m en DOS capas (recubrimiento
+    // 2 cm) en maciza e=12 cm; una capa en la losa ligera e=10 cm. Las barras de
+    // un sentido pasan por el extremo de las del otro: ahí van soldadas (nada suelto). Antes la losa
+    // llegaba sin acero y en Armadura no se veía nada de entrepiso ni cubierta.
+    {
+      const sm = 0.15, smR = 0.002, inset = 0.05, cover = 0.02;
+      const capas = slabT >= 0.12 ? [fft + cover, fft + slabT - cover - smR * 2] : [fft + cover];
+      const tag = isFlatTerrace ? "cubierta" : "losa";
+      // la retícula: nX filas y nY columnas; cada barra termina en la última transversal
+      const nX = Math.floor((D - 2 * inset) / sm + 1e-6), nY = Math.floor((W - 2 * inset) / sm + 1e-6);
+      capas.forEach((z, k) => {
+        const capa = capas.length > 1 ? (k === 0 ? " inferior" : " superior") : " inferior";
+        for (let k = 0; k <= nX; k++) rebar(inset, inset + k * sm, z, "x", nY * sm, `Malla ${tag}${capa} Ø4mm@0.15 X y=${f(inset + k * sm)} N${lvl + 1}`, smR);
+        for (let k = 0; k <= nY; k++) rebar(inset + k * sm, inset, z, "y", nX * sm, `Malla ${tag}${capa} Ø4mm@0.15 Y x=${f(inset + k * sm)} N${lvl + 1}`, smR);
+      });
+    }
     }
 
     // ── ESCALERAS EN CONCRETO + DESCANSO + ARMADURA (NSR-10 K.3.8.3) ───────
@@ -1367,6 +1383,13 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
       lines.push(`#${contrapiso}= IFCSLAB('${guid("FS")}',#${owner},'Placa de contrapiso e=10cm',$,$,#${fpl},#${fp},$,.FLOOR.);`);
       relAssoc(contrapiso, material(MATERIALS.concreto), "FSM");
       products.push(contrapiso);
+      // Malla electrosoldada del contrapiso (Ø4 mm @0.15 m, al centro de la placa): control de fisuración sobre el piso de preparación.
+      {
+        const cm = 0.15, cin = 0.05;
+        const nX = Math.floor((W - 2 * cin) / cm + 1e-6), nY = Math.floor((D - 2 * cin) / cm + 1e-6);
+        for (let k = 0; k <= nY; k++) rebar(cin, cin + k * cm, -0.05, "x", nX * cm, `Malla contrapiso Ø4mm@0.15 X y=${f(cin + k * cm)}`, 0.002);
+        for (let k = 0; k <= nX; k++) rebar(cin + k * cm, cin, -0.05, "y", nY * cm, `Malla contrapiso Ø4mm@0.15 Y x=${f(cin + k * cm)}`, 0.002);
+      }
 
       // Cimentación: UNA zapata + pedestal bajo CADA columna del SSOT (16/16).
       for (const [x, y] of nodes) {
