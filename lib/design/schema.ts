@@ -428,6 +428,63 @@ export function rederiveDoors(rooms: Room[], raw: Door[], W: number, D: number, 
   return out;
 }
 
+/** Espacios exteriores de un piso alto: sin una puerta que los toque, no sirven. */
+const isOpenSpace = (r: Pick<Room, "type" | "name">) => r.type === "balcon" || /balc[oó]n|terraza/i.test(r.name);
+const NO_HABITA = new Set(["bano", "lavanderia", "escalera", "balcon", "patio", "garaje"]);
+const isHabitable = (r: Room) => !NO_HABITA.has(r.type) && !/balc[oó]n|terraza|patio|ba[ñn]o|servicio/i.test(r.name);
+const ACCESS_RANK: Record<string, number> = { habitacion_principal: 0, habitacion: 1, estudio: 2, sala: 3, comedor: 4, otro: 5, cocina: 6, pasillo: 7 };
+
+/**
+ * Puertas de acceso que el LLM no propuso (se agregan ANTES de derivar la
+ * geometría, así pasan por rederiveDoors como cualquier otra):
+ *  1. todo balcón o terraza de un piso alto (espacio "balcon") sin puerta que
+ *     lo toque recibe una desde el espacio habitable vecino;
+ *  2. el balcón en voladizo que dibuja el modelo 3D va al muro sur del último
+ *     piso: si ningún espacio del sur tiene puerta al exterior, la recibe la
+ *     alcoba (o el espacio habitable) más amplia.
+ * Sin muro donde ponerla no se inventa: el modelo 3D entonces no dibuja balcón.
+ */
+export function addMissingAccess(rooms: Room[], rawDoors: Door[], topLevel: number, W: number, D: number, te = 0.15): Door[] {
+  const out = [...rawDoors];
+  const touched = (r: Room) => out.some((d) => d.level === r.level && (roomKey(d.from) === roomKey(r.name) || roomKey(d.to) === roomKey(r.name)));
+  const stub = (from: string, to: string, r: Room): Door => ({
+    from, to, x: r.x + r.width / 2, y: r.y, width: 0.9, hinge: "left", swing: "in", level: r.level, axis: "x", swingDir: 1,
+  });
+
+  for (const r of rooms) {
+    if (r.level < 1 || !isOpenSpace(r) || touched(r)) continue;
+    const n = rooms
+      .filter((o) => o !== r && o.level === r.level && sharedEdge(o, r))
+      .map((o) => ({ o, e: sharedEdge(o, r)! }))
+      .sort((a, b) => Number(isHabitable(b.o)) - Number(isHabitable(a.o)) || (b.e.hi - b.e.lo) - (a.e.hi - a.e.lo))[0];
+    if (n && isHabitable(n.o)) out.push(stub(n.o.name, r.name, r));
+  }
+
+  if (topLevel >= 1) {
+    const south = (r: Room) => r.level === topLevel && r.y <= te + 0.03;
+    const hasDoor = out.some((d) => d.level === topLevel && d.axis === "x" && [d.from, d.to].some((n) => roomKey(n) === "exterior")
+      && rooms.some((r) => south(r) && [d.from, d.to].some((n) => roomKey(n) === roomKey(r.name)) && Math.abs(d.y - r.y) < 0.3));
+    if (!hasDoor) {
+      const r = rooms.filter((r) => south(r) && isHabitable(r))
+        .sort((a, b) => (ACCESS_RANK[a.type] ?? 8) - (ACCESS_RANK[b.type] ?? 8) || b.width * b.depth - a.width * a.depth)[0];
+      if (r && exteriorEdge(r, W, D, te)) out.push(stub(r.name, "Exterior", r));
+    }
+  }
+  return out;
+}
+
+/**
+ * Dónde va el balcón en voladizo del último piso (muro sur): el eje de la
+ * puerta que da a él. null = ese muro no tiene puerta al exterior y el modelo
+ * NO debe dibujar balcón (nadie podría salir).
+ */
+export function balconySpot(plan: Pick<FloorPlan, "doors" | "levels">): { x: number; level: number } | null {
+  const lvl = Math.max(1, plan.levels) - 1;
+  if (lvl < 1) return null;
+  const d = plan.doors.find((d) => d.level === lvl && d.axis === "x" && d.y < 0.3 && [d.from, d.to].some((n) => roomKey(n) === "exterior"));
+  return d ? { x: d.x, level: lvl } : null;
+}
+
 /** ANTI-SOLAPE por CONSTRUCCION: los espacios del LLM pueden llegar
  *  traslapados; aqui se RESUELVEN (no se reportan): por orden de llegada,
  *  cada espacio empuja los bordes del siguiente fuera de si (recortando
@@ -546,7 +603,8 @@ export function sanitizeFloorPlan(raw: unknown): FloorPlan {
   // ANTI-SOLAPE garantizado antes de derivar puertas (las aristas
   // compartidas salen de geometria YA limpia).
   rooms = resolveOverlaps(rooms, outlineW, outlineD);
-  const doors = rederiveDoors(rooms, rawDoors, outlineW, outlineD, wallExt);
+  // Nadie llega a un balcón sin puerta: la que falta se propone aquí.
+  const doors = rederiveDoors(rooms, addMissingAccess(rooms, rawDoors, levels - 1, outlineW, outlineD, wallExt), outlineW, outlineD, wallExt);
 
   const windowsRaw = Array.isArray(o.windows) ? o.windows.slice(0, 80) : [];
   const windows: Window[] = windowsRaw

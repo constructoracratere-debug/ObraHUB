@@ -68,7 +68,8 @@ const dims = n(/0\nDIMENSION\n100\nAcDbEntity\n8\nA-COTAS\n/g), blocks = n(/0\nB
 check(`cotas DIMENSION reales, cada una con su bloque (${dims})`, dims > 30 && dims === blocks && n(/AcDbRotatedDimension/g) === dims);
 check("estilo de cota OBRAHUB declarado", /0\nDIMSTYLE\n100\nAcDbSymbolTableRecord\n100\nAcDbDimStyleTableRecord\n2\nOBRAHUB/.test(dxf) && !/3\nStandard/.test(dxf));
 const arcs = n(/0\nARC\n100\nAcDbEntity\n8\nA-PUERTAS\n/g);
-check(`un arco de giro por puerta (${arcs})`, arcs === 3);
+check(`un arco de giro por puerta (${arcs})`, arcs === plan.doors.length && plan.doors.length === 4);
+check("el piso 2 tiene puerta al exterior (acceso al balcón)", plan.doors.some((d) => d.level === 1 && d.axis === "x" && d.y < 0.3 && [d.from, d.to].includes("Exterior")));
 check("las líneas de eje no atraviesan el edificio", (() => {
   const lines = [...dxf.matchAll(/0\nLINE\n100\nAcDbEntity\n8\nA-EJES\n(?:6\nCENTER\n)?(?:370\n13\n)?100\nAcDbLine\n10\n([-\d.]+)\n20\n([-\d.]+)\n30\n0.0\n11\n([-\d.]+)\n21\n([-\d.]+)\n31\n0.0\n/g)];
   const PITCH = 8.5 + 7;

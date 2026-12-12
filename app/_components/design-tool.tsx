@@ -223,7 +223,8 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
   const [providerInfo, setProviderInfo] = useState<string | null>(null);
 
   const [siteMemo, setSiteMemo] = useState<SiteMemo | null>(restored?.siteMemo ?? null);
-  const [plan, setPlan] = useState<FloorPlan | null>(restored?.plan ?? null);
+  // el plano guardado vuelve por el sanitizador: los planos viejos se reparan al cargar (p. ej. la puerta del balcón)
+  const [plan, setPlan] = useState<FloorPlan | null>(restored ? sanitizeFloorPlan(restored.plan) : null);
   const [gates, setGates] = useState<Gate[] | null>(restored ? allGates(restored.plan) : null);
   const [constructorMemo, setConstructorMemo] = useState<ConstructorMemo | null>(restored?.constructorMemo ?? null);
   const [civilMemo, setCivilMemo] = useState<CivilMemo | null>(restored?.civilMemo ?? null);
@@ -347,8 +348,10 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
       } catch { /* sin red: manda la copia local */ }
       if (cancelled) return;
       if (remote && (!restored || remote.savedAt > restored.savedAt)) {
-        setPlan(remote.plan);
-        setGates(allGates(remote.plan));
+        // un plano guardado vuelve a pasar por el sanitizador: los viejos se reparan al cargar (p. ej. la puerta del balcón)
+        const rp = sanitizeFloorPlan(remote.plan);
+        setPlan(rp);
+        setGates(allGates(rp));
         setStage(remote.stage);
         setSiteMemo(remote.siteMemo ?? null);
         setConstructorMemo(remote.constructorMemo ?? null);
@@ -366,8 +369,9 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
         if (!res.ok) return;
         const kit = (await res.json()) as { plan?: FloorPlan };
         if (cancelled || !kit?.plan || kit.plan.version !== 2 || !Array.isArray(kit.plan.rooms) || kit.plan.rooms.length === 0) return;
-        setPlan(kit.plan);
-        setGates(allGates(kit.plan));
+        const kp = sanitizeFloorPlan(kit.plan); // repara planos guardados (p. ej. puerta del balcón)
+        setPlan(kp);
+        setGates(allGates(kp));
         setStage(stageForPlan(kit.plan));
         pushLine({ agent: null, kind: "status", text: `🌐 Plano restaurado desde el proyecto (${kit.plan.rooms.length} espacios) — sigue editando o pulsa Nuevo dibujo para empezar de cero.` });
       } catch { /* sin red: el formulario queda disponible */ }

@@ -298,6 +298,53 @@ check("IFC tímpano sin hueco: pentágono del ancho de la casa, lados a la pendi
   const okP = Math.abs((d[1] - c[1]) - (D / 2) * 0.3) < 1e-6; // del hombro a la punta = pendiente 30%
   return okW && okS && okP;
 })());
+// Un balcón sin puerta es un adorno inútil (y un peligro): la puerta va primero.
+{
+  const top = 1; // el plano de dos pisos que se arma abajo
+  const p2 = sanitizeFloorPlan({ ...rawPlan, levels: 2, rooms: [...rawPlan.rooms, { name: "Alcoba N2", type: "habitacion", x: 0.15, y: 0.15, width: 3.6, depth: 3.4, level: 1 }] });
+  const ifcDos = planToIfcFn({ ...p2, structure: { ...p2.structure, system: "mamposteria_confinada" } });
+  const isSouthDoor = (d) => d.level === top && d.axis === "x" && d.y < 0.3 && [d.from, d.to].includes("Exterior");
+  const southDoor = (p) => p.doors.find(isSouthDoor);
+  const slabs = (txt) => txt.split("Losa balcón voladizo").length - 1;
+  const spot = req(path.join(tmp, "design", "schema.js")).balconySpot;
+  check("balcón 3D: el último piso con muro sur tiene puerta al exterior", Boolean(southDoor(p2)));
+  check("balcón 3D: la losa se dibuja UNA vez y sobre el eje de esa puerta", (() => {
+    if (slabs(ifcDos) !== 1) return false;
+    const d = southDoor(p2), s = spot(p2);
+    return Boolean(d && s) && Math.abs(s.x - d.x) < 1e-9;
+  })());
+  check("balcón 3D: sin puerta al exterior en ese muro NO se dibuja losa (nadie podría salir)", (() => {
+    const sinPuerta = { ...p2, doors: p2.doors.filter((d) => !isSouthDoor(d)) };
+    return spot(sinPuerta) === null && slabs(planToIfcFn(sinPuerta)) === 0 && slabs(planToIfcFn(sanitizeFloorPlan({ ...rawPlan, levels: 1 }))) === 0;
+  })());
+  check("espacio 'Balcón' en piso alto sin puerta: recibe una desde el espacio habitable vecino", (() => {
+    const p = sanitizeFloorPlan({
+      ...rawPlan, levels: 2, outline: { width: 8, depth: 6 },
+      rooms: [
+        { name: "Sala", type: "sala", x: 0.15, y: 0.15, width: 7.7, depth: 5.7, level: 0 },
+        { name: "Alcoba", type: "habitacion", x: 0.15, y: 0.15, width: 4.5, depth: 5.7, level: 1 },
+        { name: "Balcón", type: "balcon", x: 4.75, y: 0.15, width: 3.1, depth: 3.0, level: 1 },
+      ],
+      doors: [{ from: "Exterior", to: "Sala", x: 3, y: 0.15, width: 1.0, level: 0 }],
+      windows: [],
+    });
+    const d = p.doors.filter((x) => x.level === 1 && [x.from, x.to].map((s) => s.toLowerCase()).includes("balcón"));
+    return d.length === 1 && d[0].axis === "y" && Math.abs(d[0].x - 4.65) < 0.05;
+  })());
+  check("la puerta nueva no le cae encima a la ventana del mismo muro (fitWindows la corre)", (() => {
+    const p = sanitizeFloorPlan({
+      ...rawPlan, levels: 2, outline: { width: 8, depth: 6 },
+      rooms: [
+        { name: "Sala", type: "sala", x: 0.15, y: 0.15, width: 7.7, depth: 5.7, level: 0 },
+        { name: "Alcoba", type: "habitacion", x: 0.15, y: 0.15, width: 7.7, depth: 5.7, level: 1 },
+      ],
+      doors: [{ from: "Exterior", to: "Sala", x: 3, y: 0.15, width: 1.0, level: 0 }],
+      windows: [{ room: "Alcoba", wall: "sur", x: 4, width: 2.4, sill: 0.9, height: 1.2, level: 1 }],
+    });
+    const d = southDoor(p), w = p.windows.find((x) => x.level === 1);
+    return Boolean(d && w) && Math.abs(w.x - d.x) >= (d.width + w.width) / 2 && w.x - w.width / 2 > 0.15 && w.x + w.width / 2 < 7.85;
+  })());
+}
 check("LIBRERÍA ESTRUCTURAL 3D × sistema: F con perfil I + pletinas + pernos y riostras · C/E.3 con rebar COMPLETO (flejes + cadena + malla zapata + dinteles) · E.4 con guadua hueca · timber empernado", (() => {
   const mk = (sys) => planToIfcFn(sanitizeFloorPlan({ ...rawPlan, levels: 1, structure: { ...rawPlan.structure, system: sys } }));
   const ac = mk("acero_estructural");

@@ -14,6 +14,7 @@
  */
 
 import type { FloorPlan, Room } from "./schema";
+import { balconySpot } from "./schema";
 import { WALL_ASSEMBLIES, CONCRETE, MEP_BLOCKS, MATERIALS } from "./materials";
 import { mat3d, wallMatOf, roofMatOf, furnitureMatOf } from "./materials3d";
 import { furniture3D } from "./symbols";
@@ -1044,10 +1045,13 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
       lines.push(`#${skyP}= IFCPLATE('${guid(`SK${lvl}`)}',#${owner},'Tragaluz / Lucernario sobre ${esc(skyRoom?.name ?? "Circulación")} (${f(skyW)}×${f(skyL)} m)',$,$,#${skyPl},#${skyPrd},$,.CURTAIN_PANEL.);`);
       pushRoof(skySolid, "Vidrio templado 6 mm (Tragaluz)", skyP, "lucernario");
       // Balcón voladizo arquitectónico REAL (1.00 m) con vigas en voladizo + acero negativo (NSR-10 E.4.4) + baranda vidrio 3 lados
-      if (levels >= 2) {
+      // Solo si hay puerta al exterior en ese muro (balconySpot): balcón sin acceso no se dibuja
+      const balSpot = balconySpot(plan);
+      if (balSpot) {
         const balW = Math.min(3.2, W * 0.45);
+        const balX = Math.min(W - balW / 2 - 0.1, Math.max(balW / 2 + 0.1, balSpot.x));
         const balD = 1.0;
-        const balSlab = solidBox(W / 2, -balD / 2, 0.0, balW, balD, 0.14, "x");
+        const balSlab = solidBox(balX, -balD / 2, 0.0, balW, balD, 0.14, "x");
         styled(balSlab, MATERIALS.concreto);
         const balPrd = shapeRep(balSlab, `BAL${z0}`);
         const balPl = ent(`BALPL:${z0}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
@@ -1056,7 +1060,7 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
         products.push(balP);
         // 2 vigas en voladizo (0.20×0.25 m) empotradas en la viga de amarre + acero negativo superior 2Ø1/2" con anclaje 1.50 m
         for (const side of [-1, 1]) {
-          const bx = W / 2 + side * (balW / 2 - 0.12);
+          const bx = balX + side * (balW / 2 - 0.12);
           const cb = solidBox(bx, -balD / 2, -0.11, 0.20, balD, 0.25, "x");
           styled(cb, MATERIALS.concreto);
           const cbId = id();
@@ -1073,13 +1077,13 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
           }
         }
         // Baranda de vidrio templado en 3 lados (frente + retornos izq/der, h=1.05 m)
-        const railFront = solidBox(W / 2, -balD + 0.04, 0.14, balW, 0.04, 1.05, "x");
+        const railFront = solidBox(balX, -balD + 0.04, 0.14, balW, 0.04, 1.05, "x");
         styled(railFront, MATERIALS.vidrio);
         const rfId = id();
         lines.push(`#${rfId}= IFCPLATE('${guid(`BARF${lvl}`)}',#${owner},'Baranda balcón vidrio templado h=1.05m',$,$,#${balPl},#${shapeRep(railFront, `BARF${z0}`)},$,.CURTAIN_PANEL.);`);
         products.push(rfId);
         for (const side of [-1, 1]) {
-          const rx = W / 2 + side * (balW / 2 - 0.02);
+          const rx = balX + side * (balW / 2 - 0.02);
           const railSide = solidBox(rx, -balD / 2, 0.14, 0.04, balD, 1.05, "x");
           styled(railSide, MATERIALS.vidrio);
           const rsId = id();
@@ -1234,16 +1238,19 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
         products.push(parP);
       }
       // Balcón voladizo P2 REAL (1.00 m) con vigas en voladizo + acero negativo + baranda vidrio 3 lados
-      if (levels >= 2) {
+      // Solo si hay puerta al exterior en ese muro (balconySpot): balcón sin acceso no se dibuja
+      const balSpot = balconySpot(plan);
+      if (balSpot) {
         const balW = Math.min(3.2, W * 0.45);
+        const balX = Math.min(W - balW / 2 - 0.1, Math.max(balW / 2 + 0.1, balSpot.x));
         const balD = 1.0;
-        const balS = solidBox(W / 2, -balD / 2, 0.0, balW, balD, 0.14, "x");
+        const balS = solidBox(balX, -balD / 2, 0.0, balW, balD, 0.14, "x");
         styled(balS, MATERIALS.concreto);
         const balP = id();
         lines.push(`#${balP}= IFCSLAB('${guid(`BALF${lvl}`)}',#${owner},'Losa balcón voladizo P2 (${f(balW)}×${f(balD)} m · NSR-10 E.4.4)',$,$,#${slabPl},#${shapeRep(balS, `BALF${z0}`)},$,.FLOOR.);`);
         products.push(balP);
         for (const side of [-1, 1]) {
-          const bx = W / 2 + side * (balW / 2 - 0.12);
+          const bx = balX + side * (balW / 2 - 0.12);
           const cb = solidBox(bx, -balD / 2, -0.11, 0.20, balD, 0.25, "x");
           styled(cb, MATERIALS.concreto);
           const cbId = id();
@@ -1257,13 +1264,13 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
             products.push(barId);
           }
         }
-        const balG = solidBox(W / 2, -balD + 0.04, 0.14, balW, 0.04, 1.05, "x");
+        const balG = solidBox(balX, -balD + 0.04, 0.14, balW, 0.04, 1.05, "x");
         styled(balG, MATERIALS.vidrio);
         const balGP = id();
         lines.push(`#${balGP}= IFCPLATE('${guid(`BARF${lvl}`)}',#${owner},'Baranda balcón vidrio templado h=1.05m',$,$,#${slabPl},#${shapeRep(balG, `BARF${z0}`)},$,.CURTAIN_PANEL.);`);
         products.push(balGP);
         for (const side of [-1, 1]) {
-          const rx = W / 2 + side * (balW / 2 - 0.02);
+          const rx = balX + side * (balW / 2 - 0.02);
           const rs = solidBox(rx, -balD / 2, 0.14, 0.04, balD, 1.05, "x");
           styled(rs, MATERIALS.vidrio);
           const rsId = id();
