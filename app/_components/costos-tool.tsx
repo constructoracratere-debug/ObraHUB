@@ -9,6 +9,7 @@ import { unitCostAlert } from "@/lib/budget-guards";
 import { formatCOP } from "@/lib/prices";
 import { SiteMeasureModal, type MeasuredEntry } from "./site-measure-modal";
 import { RemodelStudioModal } from "./remodel-studio-modal";
+import { RoomScanModal } from "./room-scan-modal";
 import { PurchaseOrderModal } from "./purchase-order-modal";
 import { BudgetActualsModal } from "./budget-actuals-modal";
 import { ApprovalInboxModal } from "./approval-inbox-modal";
@@ -43,6 +44,7 @@ export function CostosTool({
   const [prompt, setPrompt] = useState("");
   const [measureOpen, setMeasureOpen] = useState(false);
   const [remodelOpen, setRemodelOpen] = useState(false);
+  const [roomScanOpen, setRoomScanOpen] = useState(false);
   const [poOpen, setPoOpen] = useState(false);
   const [actualsOpen, setActualsOpen] = useState(false);
   const [inboxOpen, setInboxOpen] = useState(false);
@@ -315,6 +317,11 @@ function updateItemValues(ci: number, ii: number, patch: ItemPatch) {
         onClose={() => setRemodelOpen(false)}
         onApplyToBudget={(txt) => setPrompt((p) => appendSection(p, "video", txt))}
       />
+      <RoomScanModal
+        open={roomScanOpen}
+        onClose={() => setRoomScanOpen(false)}
+        onApply={(lines) => setPrompt((p) => appendSection(p, "measures", lines))}
+      />
       {poOpen && budget && (
         <PurchaseOrderModal
           open={poOpen}
@@ -433,9 +440,27 @@ function updateItemValues(ci: number, ii: number, patch: ItemPatch) {
         </div>
         <div className="flex flex-col justify-end">
           <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-violet-300">
-            Paso 2 · Captura en sitio{hasSection(prompt, "video") ? " — ✓ lista" : pickedTrades.length === 0 ? " (espera el paso 1)" : ""}
+            Paso 2 · Captura en sitio{(hasSection(prompt, "video") || hasSection(prompt, "measures")) ? " — ✓ lista" : pickedTrades.length === 0 ? " (espera el paso 1)" : ""}
           </span>
           <div className="grid grid-cols-1 gap-1.5">
+            <button
+              type="button"
+              disabled={pickedTrades.length === 0}
+              onClick={() => setRoomScanOpen(true)}
+              title={pickedTrades.length === 0 ? "Primero elige el oficio en el paso 1" : undefined}
+              className="w-full rounded-lg bg-gradient-to-r from-emerald-500/35 to-teal-500/25 px-3 py-2 text-xs font-bold text-white ring-1 ring-emerald-400/60 transition hover:brightness-115 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              📐 Levantamiento rápido del espacio (muros → 3D + áreas)
+            </button>
+            <button
+              type="button"
+              disabled={pickedTrades.length === 0}
+              onClick={() => setRemodelOpen(true)}
+              title={pickedTrades.length === 0 ? "Primero elige el oficio en el paso 1" : undefined}
+              className="w-full rounded-lg bg-gradient-to-r from-violet-500/25 to-emerald-500/25 px-3 py-2 text-xs font-bold text-white ring-1 ring-emerald-400/40 transition hover:brightness-115 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              🎥 Grabar espacio (20 s → medidas + render)
+            </button>
             <button
               type="button"
               disabled={pickedTrades.length === 0}
@@ -457,6 +482,11 @@ function updateItemValues(ci: number, ii: number, patch: ItemPatch) {
             {hasSection(prompt, "video") && (
               <button type="button" onClick={() => setPrompt((p) => removeSection(p, "video"))} className="text-left text-[10.5px] font-semibold text-emerald-300 hover:text-rose-300">
                 ✓ Captura en sitio lista — quitar
+              </button>
+            )}
+            {hasSection(prompt, "measures") && (
+              <button type="button" onClick={() => setPrompt((p) => removeSection(p, "measures"))} className="text-left text-[10.5px] font-semibold text-teal-300 hover:text-rose-300">
+                ✓ Levantamiento listo — quitar
               </button>
             )}
             {hasSection(prompt, "plano") && (
