@@ -624,7 +624,7 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
 
     // ══ PAQUETE COMPLETO DE ACERO — mampostería confinada E.3 "en masa" ══
     // TODO lo que un ingeniero especifica en los planos S-04/S-05:
-    // columnas (barras + flejes), cadenas (barras + flejes), dinteles,
+    // columnas (barras + flejes), cadenas (barras + flejes),
     // y malla de zapatas. Cada pieza es una IFCREINFORCINGBAR individual.
     if (system === "mamposteria_confinada" || system === "concreto") {
       const colW = 0.30, colD = 0.30; // sección de columna de confinamiento
@@ -795,35 +795,9 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
         }
       }
 
-      // ── D. DINTELES sobre vanos: 2Ø3/8" abajo + 2Ø3/8" arriba + flejes cerrados ──
-      // Vano de 2,10 m (head fijo del modelo). Barras inferiores con
-      // gancho 90° hacia abajo en ambos extremos (anclaje en el muro/confinamiento).
-      for (const d of doorsN.filter((o) => o.level === lvl)) {
-        const alongY = d.axis === "y";
-        const dl = d.width + 0.30; // longitud del dintel (vano + 15 cm a cada lado)
-        // Puertas de acceso: el plano da la ARISTA del muro (0 o W/D); la
-        // barra vive en el EJE MEDIO del muro (te/2 · W-te/2) — guardián de contención.
-        const mid = (v: number, size: number) => (v < te ? te / 2 : v > size - te ? size - te / 2 : v);
-        const mx = mid(d.x, W), my = mid(d.y, D);
-        const zc = 2.10 + 0.02 + 0.10; // centro del dintel: vano de 2,10 m + 20 cm de altura
-        const ht = Math.min(stW, te / 2 - 0.03); // semieje transversal del fleje (cabe en el muro)
-        const hb = ht - DS - DB; // barra pegada por dentro del fleje
-        const s0 = alongY ? Math.max(te / 2, d.y - dl / 2) : Math.max(te / 2, d.x - dl / 2);
-        const s1 = alongY ? Math.min(D - te / 2, s0 + dl) : Math.min(W - te / 2, s0 + dl);
-        if (s1 - s0 <= 0.1) continue;
-        const at = (s: number, t: number, z: number): [number, number, number] => (alongY ? [mx + t, s, z] : [s, my + t, z]);
-        for (const [t, dz, nm] of [[-hb, -0.052, "inf"], [hb, -0.052, "inf"], [-hb, 0.052, "sup"], [hb, 0.052, "sup"]] as Array<[number, number, string]>) {
-          const [x1, y1] = at(s0, t, zc + dz), [x2, y2] = at(s1, t, zc + dz);
-          const len = Math.hypot(x2 - x1, y2 - y1);
-          rebar(x1, y1, zc + dz, alongY ? "y" : "x", len, `Ø3/8" Dintel ${nm} (${f(d.x)},${f(d.y)}) t=${f(t)}`, DB);
-          // gancho de extremo: la inferior baja 25 cm, la superior baja 12 cm
-          const drop = nm === "inf" ? -0.25 : -0.12;
-          for (const [hi, [hx, hy]] of [[x1, y1], [x2, y2]].entries()) bar3(hx, hy, zc + dz, hx, hy, zc + dz + drop, `Gancho 90° Dintel ${nm} (${f(d.x)},${f(d.y)}) t=${f(t)} ${hi === 0 ? "ini" : "fin"}`);
-        }
-        for (let s = s0 + 0.05; s < s1 - 0.02; s += 0.10) {
-          stirrup((u, v, w) => at(s + w, u, zc + v), ht, 0.06, `Fleje Dintel (${f(d.x)},${f(d.y)}) s=${f(s)}`);
-        }
-      }
+    // Los vanos suben hasta la cadena de amarre (sin dinteles): los muros ya no
+    // dibujan el dintel, asi que aqui tampoco va su armadura. Antes quedaban
+    // flejes y varillas flotando sobre cada puerta.
     }
 
     // ── E. MORTERO DE ASIENTO bajo zapatas + impermeabilización contrapiso ──

@@ -161,7 +161,9 @@ for (const [label, levels, found] of [["1 nivel (vista viva, sin fundaciones)", 
   check(`todo fleje es un anillo cerrado (${open.length} abiertos de ${rings.size})`, open.length === 0, open.slice(0, 5).join(" | "));
   check(`todo fleje lleva ganchos a 135° (${noHooks} sin ganchos)`, noHooks === 0);
   check("hay traslapos entre pisos amarrados con alambre", levels < 2 || (bars.some((b) => /^Traslapo/.test(b.name)) && bars.some((b) => /^Alambre #18 amarre traslapo col/.test(b.name))));
-  check("los dinteles llevan flejes y ganchos", bars.some((b) => /^Fleje Dintel/.test(b.name)) && bars.filter((b) => /^Gancho 90° Dintel/.test(b.name)).length >= 8);
+  // Los vanos suben hasta la cadena de amarre (sin dinteles): no debe quedar ni un
+  // fleje ni una varilla de dintel, porque flotarían sin concreto alrededor.
+  check("sin armadura de dintel flotando (los vanos van hasta la cadena)", !bars.some((b) => /Dintel/i.test(b.name)), bars.filter((b) => /Dintel/i.test(b.name)).slice(0, 4).map((b) => b.name).join(" | "));
 }
 
 console.log(`\n${pass} ✓ · ${fail} ✗\n`);
