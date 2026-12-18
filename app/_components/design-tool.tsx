@@ -309,9 +309,14 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
   // 💾 AUTOGUARDADO de la sesión (el dibujo SE QUEDA hasta "Nuevo dibujo"):
   // sesión completa por proyecto + clave global para Pasaporte/Estructural
   // + COPIA EN LA NUBE cuando hay proyecto (cruza dispositivos).
+  // Hasta terminar de comparar (nube / este navegador / kit) no se autoguarda:
+  // re-guardar la copia vieja del navegador le pondría fecha de hoy y taparía
+  // un kit más reciente (así se perdía lo que publicaban los otros equipos).
+  const syncedRef = useRef(false);
   useEffect(() => {
     if (!plan) return;
     const t = setTimeout(() => {
+      if (!syncedRef.current) return;
       const session: DesignSession = { plan, stage, siteMemo, constructorMemo, civilMemo, equipment, revisions, savedAt: new Date().toISOString() };
       try {
         localStorage.setItem(sessionKey(projectSlug), JSON.stringify(session));
@@ -334,51 +339,77 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plan, stage, siteMemo, constructorMemo, civilMemo, equipment, revisions, projectSlug]);
   // 🌐 SINCRONÍA CON LA NUBE (pedido del operador: el dibujo lo SIGUE a
-  // cualquier dispositivo): al montar se compara la sesión del servidor con
-  // la local por savedAt — gana la MÁS RECIENTE, sea de donde sea. Sin
-  // sesión en ningún lado → fallback al plan publicado en el kit.
+  // cualquier dispositivo): al montar se comparan TRES copias — la sesión de
+  // la nube, la de este navegador y el plano publicado en el KIT — y gana la
+  // MÁS RECIENTE, sea de donde sea. El kit compite porque los demás equipos
+  // (Estructural) publican allí: una sesión vieja del navegador nunca tapa
+  // un kit más nuevo.
   useEffect(() => {
-    if (!projectSlug) return;
+    if (!projectSlug) { syncedRef.current = true; return; }
     let cancelled = false;
     void (async () => {
-      let remote: DesignSession | null = null;
       try {
-        const res = await fetch(`/api/projects/${encodeURIComponent(projectSlug)}/design-session`);
-        if (res.ok) remote = validSession((await res.json()).session);
-      } catch { /* sin red: manda la copia local */ }
-      if (cancelled) return;
-      if (remote && (!restored || remote.savedAt > restored.savedAt)) {
-        // un plano guardado vuelve a pasar por el sanitizador: los viejos se reparan al cargar (p. ej. la puerta del balcón)
-        const rp = sanitizeFloorPlan(remote.plan);
-        setPlan(rp);
-        setGates(allGates(rp));
-        setStage(remote.stage);
-        setSiteMemo(remote.siteMemo ?? null);
-        setConstructorMemo(remote.constructorMemo ?? null);
-        setCivilMemo(remote.civilMemo ?? null);
-        setEquipment(remote.equipment ?? []);
-        setRevisions(remote.revisions ?? []);
-        pushLine({ agent: null, kind: "status", text: `☁️ Sesión MÁS RECIENTE restaurada desde la nube (${remote.plan.rooms.length} espacios, guardada ${new Date(remote.savedAt).toLocaleString()}) — el dibujo te siguió desde el otro dispositivo. Sigue editando: todo vuelve a autoguardarse.` });
-        return;
+        let remote: DesignSession | null = null;
+        let kitPlan: FloorPlan | null = null;
+        let kitAt = 0;
+        try {
+          const res = await fetch(`/api/projects/${encodeURIComponent(projectSlug)}/design-session`);
+          if (res.ok) {
+            const raw = (await res.json()).session as DesignSession & { savedAt?: unknown } | null;
+            if (raw && typeof raw.savedAt === "string") remote = validSession(raw as DesignSession);
+          }
+        } catch { /* sin red: mandan las copias locales */ }
+        try {
+          const res = await fetch(`/api/projects/${encodeURIComponent(projectSlug)}/kit`);
+          if (res.ok) {
+            const kit = (await res.json()) as { kit?: { updatedAt?: string; plan?: FloorPlan } } | null;
+            const kp = kit?.kit?.plan;
+            if (kp && kp.version === 2 && Array.isArray(kp.rooms) && kp.rooms.length > 0) {
+              kitPlan = kp;
+              kitAt = kit?.kit?.updatedAt ? new Date(kit.kit.updatedAt).getTime() : 0;
+            }
+          }
+        } catch { /* sin kit: mandan las sesiones */ }
+        if (cancelled) return;
+
+        const localAt = restored ? new Date(restored.savedAt).getTime() : 0;
+        const remoteAt = remote ? new Date(remote.savedAt).getTime() : 0;
+        const session = remote && (!restored || remoteAt >= localAt) ? remote : restored;
+
+        // 1) El kit es el más reciente (o no hay sesión): se carga el plano publicado.
+        if (kitPlan && (!session || kitAt > new Date(session.savedAt).getTime())) {
+          const kp = sanitizeFloorPlan(kitPlan);
+          setPlan(kp);
+          setGates(allGates(kp));
+          setStage(stageForPlan(kitPlan));
+          pushLine({ agent: null, kind: "status", text: `📦 Plano del KIT cargado — es la versión más reciente (${kp.rooms.length} espacios, publicado ${new Date(kitAt).toLocaleString()}); es el que usan presupuesto, estructura y cronograma.` });
+          return;
+        }
+        // 2) Gana una sesión: se restaura completa (memos, equipos, revisión, etapa).
+        if (session && session === remote) {
+          // un plano guardado vuelve a pasar por el sanitizador: los viejos se reparan al cargar (p. ej. la puerta del balcón)
+          const rp = sanitizeFloorPlan(session.plan);
+          setPlan(rp);
+          setGates(allGates(rp));
+          setStage(session.stage);
+          setSiteMemo(session.siteMemo ?? null);
+          setConstructorMemo(session.constructorMemo ?? null);
+          setCivilMemo(session.civilMemo ?? null);
+          setEquipment(session.equipment ?? []);
+          setRevisions(session.revisions ?? []);
+          pushLine({ agent: null, kind: "status", text: `☁️ Sesión MÁS RECIENTE restaurada desde la nube (${rp.rooms.length} espacios, guardada ${new Date(session.savedAt).toLocaleString()}) — el dibujo te siguió desde el otro dispositivo. Sigue editando: todo vuelve a autoguardarse.` });
+          return;
+        }
+        if (session || kitPlan || restored) return; // la sesión local ya está en pantalla
+        // 3) Nada guardado en ningún lado: queda disponible el formulario de estudio.
+      } finally {
+        syncedRef.current = true;
       }
-      if (restored) return;
-      // Fallback clásico: sin sesión local ni en nube, el plan publicado en
-      // el kit del servidor vuelve como punto de partida.
-      try {
-        const res = await fetch(`/api/projects/${encodeURIComponent(projectSlug)}/kit`);
-        if (!res.ok) return;
-        const kit = (await res.json()) as { plan?: FloorPlan };
-        if (cancelled || !kit?.plan || kit.plan.version !== 2 || !Array.isArray(kit.plan.rooms) || kit.plan.rooms.length === 0) return;
-        const kp = sanitizeFloorPlan(kit.plan); // repara planos guardados (p. ej. puerta del balcón)
-        setPlan(kp);
-        setGates(allGates(kp));
-        setStage(stageForPlan(kit.plan));
-        pushLine({ agent: null, kind: "status", text: `🌐 Plano restaurado desde el proyecto (${kit.plan.rooms.length} espacios) — sigue editando o pulsa Nuevo dibujo para empezar de cero.` });
-      } catch { /* sin red: el formulario queda disponible */ }
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectSlug]);
+
   // Aviso de sesión restaurada (una vez).
   useEffect(() => {
     if (restored) {

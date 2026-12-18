@@ -5,6 +5,16 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  * about each project and injects into its system prompt for better answers.
  */
 
+/**
+ * El Kit del proyecto (KIT::) y la sesión del Diseño Arquitectónico (DSGN::)
+ * se guardan en esta misma tabla. NO son notas: son el plano y sus medidas.
+ * Si aparecen en "Memoria del proyecto" alguien los borra creyendo que es
+ * ruido, y con ellos se van el presupuesto, el cálculo estructural y el Gantt.
+ */
+export function isInternalMemory(content: string): boolean {
+  return /^(KIT|DSGN)::/.test(content);
+}
+
 export type Memory = {
   id: string;
   content: string;
@@ -26,7 +36,7 @@ export async function listMemories(
   if (error) {
     throw error;
   }
-  return (data ?? []).map((m) => ({
+  return (data ?? []).filter((m) => !isInternalMemory(m.content)).map((m) => ({
     id: m.id,
     content: m.content,
     source: m.source as "manual" | "auto",
@@ -63,6 +73,11 @@ export async function deleteMemory(
   supabase: SupabaseClient,
   memoryId: string,
 ): Promise<void> {
+  // Nunca se borra el plano del kit ni la sesión del diseño desde aquí.
+  const { data: row } = await supabase.from("memories").select("content").eq("id", memoryId).maybeSingle();
+  if (row && isInternalMemory(row.content)) {
+    throw new Error("Esta nota guarda el plano del proyecto (kit o diseño) y no se puede borrar desde aquí.");
+  }
   const { error } = await supabase.from("memories").delete().eq("id", memoryId);
   if (error) {
     throw error;
@@ -94,7 +109,7 @@ export async function listMemoriesByFolderId(
   if (error) {
     throw error;
   }
-  return (data ?? []).map((m) => ({
+  return (data ?? []).filter((m) => !isInternalMemory(m.content)).map((m) => ({
     id: m.id,
     content: m.content,
     source: m.source as "manual" | "auto",

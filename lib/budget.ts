@@ -151,6 +151,29 @@ DEVUELVE EXCLUSIVAMENTE JSON válido (sin markdown, sin texto adicional) con est
   }
 }`;
 
+/** Cuánto se mueve cada escenario respecto al cálculo principal (mismo AIU en los tres). */
+export const ESCENARIO_FACTOR: Array<{ nombre: string; factor: number; descripcion: string }> = [
+  { nombre: "Estándar", factor: 1, descripcion: "El cálculo principal: materiales y mano de obra estándar" },
+  { nombre: "Económico", factor: 0.9, descripcion: "10 % menos: ayudantes en lugar de oficiales y materiales de menor costo" },
+  { nombre: "Premium", factor: 1.25, descripcion: "25 % más: materiales de primera calidad y mano de obra certificada" },
+];
+
+/**
+ * Escenarios de precio de una partida, CALCULADOS (no inventados por el modelo).
+ * Antes los montos de "Estándar / Económico / Premium" salían tal como los
+ * escribía la IA y no cuadraban con el ítem: daban totales absurdos. Ahora los
+ * tres salen del precio unitario ya corregido de la partida, en su mismo orden
+ * (el primero es el activo), así siempre cuadran con lo que se cobra.
+ */
+export function escenariosDe(it: Pick<APUItem, "costoDirecto" | "precioUnitarioTotal" | "subtotal" | "cantidad">): APUEscenario[] {
+  const cantidad = Number(it.cantidad) || 0;
+  return ESCENARIO_FACTOR.map((e) => {
+    const costoDirecto = Math.round(it.costoDirecto * e.factor);
+    const precioUnitarioTotal = Math.round(it.precioUnitarioTotal * e.factor);
+    return { nombre: e.nombre, descripcion: e.descripcion, costoDirecto, precioUnitarioTotal, subtotal: Math.round(precioUnitarioTotal * cantidad) };
+  });
+}
+
 /**
  * Generates an APU budget from a natural language prompt.
  * @param prompt - e.g. "pintar 200m2 con pintura blanca exterior"
@@ -204,7 +227,9 @@ export function recalcItem(it: APUItem): APUItem {
   const aiuPct = (Number(it.aiu?.administracion) || 0) + (Number(it.aiu?.imprevistos) || 0) + (Number(it.aiu?.utilidad) || 0);
   const precioUnitarioTotal = Math.round(costoDirecto * (1 + aiuPct / 100));
   const cantidad = Number(it.cantidad) || 0;
-  return { ...it, costoDirecto, precioUnitarioTotal, subtotal: Math.round(precioUnitarioTotal * cantidad) };
+  const next = { ...it, costoDirecto, precioUnitarioTotal, subtotal: Math.round(precioUnitarioTotal * cantidad) };
+  // si se edita un renglón, los escenarios se mueven con el ítem
+  return it.escenarios ? { ...next, escenarios: escenariosDe(next) } : next;
 }
 
 export function recalcTotals(capitulos: APUBudget["capitulos"], ivaPct = 19): APUBudget["resumen"] {
@@ -288,6 +313,7 @@ export function sanitizeApuBudget(budget: APUBudget): APUBudget {
       it.subtotal = Math.round(it.precioUnitarioTotal * itemQty);
       const alerta = unitCostAlert(it.unidad, it.descripcion ?? "", it.costoDirecto);
       if (alerta) it.alerta = alerta; else delete it.alerta;
+      it.escenarios = escenariosDe(it);
 
       totalDirectos += Math.round(it.costoDirecto * itemQty);
       totalAIUVal += Math.round((it.precioUnitarioTotal - it.costoDirecto) * itemQty);

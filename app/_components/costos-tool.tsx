@@ -17,6 +17,7 @@ import { ApuLiveStage } from "./apu-live-stage";
 import { BlueprintReaderModal } from "./blueprint-reader-modal";
 import { LiveBuildStage } from "./live-build-stage";
 import { QuotePdfModal } from "./quote-pdf-modal";
+import { kitMeasuresText } from "@/lib/kit-measures";
 import { appendLine, hasLine, removeLine, appendSection, removeSection, hasSection } from "@/lib/prompt-lines";
 
 const TRADE_PRESETS: Array<{ id: string; label: string; sample: string }> = [
@@ -96,6 +97,27 @@ export function CostosTool({
   const [measures, setMeasures] = useState<MeasuredEntry[]>([]);
   const [budget, setBudget] = useState<APUBudget | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
+  /** 📐 el plano publicado en el KIT del proyecto: sus medidas viajan en TODO presupuesto */
+  const [kitText, setKitText] = useState<string | null>(null);
+  const [kitName, setKitName] = useState<string | null>(null);
+  const [kitBusy, setKitBusy] = useState(false);
+  const [kitMsg, setKitMsg] = useState<string | null>(null);
+  const [budgetTick, setBudgetTick] = useState(0);
+  useEffect(() => {
+    if (!projectSlug) { setKitText(null); setKitName(null); return; }
+    let cancelled = false;
+    fetch(`/api/projects/${encodeURIComponent(projectSlug)}/kit`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((kd) => {
+        if (cancelled) return;
+        const plan = kd?.kit?.plan;
+        const t = plan ? kitMeasuresText(plan) : null;
+        setKitText(t);
+        setKitName(t && plan?.name ? String(plan.name) : null);
+      })
+      .catch(() => { if (!cancelled) { setKitText(null); setKitName(null); } });
+    return () => { cancelled = true; };
+  }, [projectSlug]);
   const [isExporting, setIsExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expandedItems, setExpandedItems] = useState<Set<string>>(new Set());
@@ -120,7 +142,7 @@ export function CostosTool({
       })
       .catch(() => { /* optional */ });
     return () => { cancelled = true; };
-  }, [projectSlug, savedId]);
+  }, [projectSlug, savedId, budgetTick]);
 
   async function handleDeleteSaved(id: string, title: string) {
     if (!projectSlug) return;
@@ -216,10 +238,16 @@ export function CostosTool({
     setError(null);
 
     try {
+      // Con plano en el kit, el presupuesto se hace sobre TODAS sus medidas (no sobre lo que se escriba a mano).
+      const full = kitText ? `${value}
+
+■ Medidas del plano del kit
+${kitText}
+■ fin` : value;
       const res = await fetch("/api/budgets/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: value }),
+        body: JSON.stringify({ prompt: full }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -231,6 +259,24 @@ export function CostosTool({
     } finally {
       setIsGenerating(false);
     }
+  }
+
+  /** 📐 Presupuesto MEDIDO del plano del kit: misma cadena de obra del botón
+   *  "Generar cadena" (cantidades del modelo → APU → cronograma con Gantt). */
+  async function handleKitBudget() {
+    if (!projectSlug || kitBusy) return;
+    setKitBusy(true); setKitMsg(null); setError(null);
+    try {
+      const res = await fetch(`/api/projects/${encodeURIComponent(projectSlug)}/chain`, { method: "POST" });
+      const d = await res.json();
+      if (!res.ok) throw new Error(typeof d.error === "string" ? d.error : "No se pudo generar");
+      setBudgetTick((t) => t + 1);
+      setSavedId(d.budgetId ?? null);
+      if (d.budgetId) await handleOpenSaved(d.budgetId);
+      setKitMsg(`✅ Presupuesto medido del plano "${kitName}" guardado en el proyecto, con su diagrama Gantt (${d.summary?.tasks?.length ?? 0} actividades) listo en Tiempo y Programación.`);
+    } catch (e) {
+      setKitMsg(`⚠️ ${e instanceof Error ? e.message : "Error generando el presupuesto del plano"}`);
+    } finally { setKitBusy(false); }
   }
 
   async function handleExportExcel() {
@@ -385,6 +431,33 @@ function updateItemValues(ci: number, ii: number, patch: ItemPatch) {
             setPrompt((p) => (p.trim() ? `${p.trim()}\n- ${line}` : `Presupuesto detallado para:\n- ${line}`));
           }}
         />
+      )}
+
+      {/* 📐 Plano del kit: presupuesto, estructura y cronograma trabajan sobre ESTE modelo */}
+      {projectSlug && (
+        <div className={`mb-4 rounded-2xl border p-3 ${kitText ? "border-emerald-500/25 bg-emerald-500/[0.06]" : "border-white/[0.08] bg-white/[0.025]"}`}>
+          {kitText ? (
+            <>
+              <p className="text-xs font-semibold text-emerald-100">📐 Plano del kit: {kitName}</p>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-emerald-100/70">Todas las medidas de este plano van incluidas en cada presupuesto que generes aquí.</p>
+              <details className="mt-1.5">
+                <summary className="cursor-pointer text-[11px] font-semibold text-emerald-200">Ver medidas</summary>
+                <pre className="mt-1.5 max-h-44 overflow-auto whitespace-pre-wrap rounded-xl bg-black/30 p-2.5 text-[11px] leading-relaxed text-slate-200">{kitText}</pre>
+              </details>
+              <button
+                type="button"
+                onClick={() => void handleKitBudget()}
+                disabled={kitBusy}
+                className="mt-2.5 inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
+              >
+                {kitBusy ? "Midiendo el plano…" : "📐 Generar presupuesto medido + diagrama Gantt"}
+              </button>
+            </>
+          ) : (
+            <p className="text-[11px] leading-relaxed text-slate-400">📐 Este proyecto aún no tiene plano en el kit. Genera uno en ✏️ Diseño Arquitectónico y se publica solo: desde él salen presupuesto, cálculo estructural y cronograma.</p>
+          )}
+          {kitMsg && <p className="mt-2 text-xs font-semibold text-emerald-200">{kitMsg}</p>}
+        </div>
       )}
 
       {/* Flujo Paso a Paso: 1. Tipo de trabajo (dropdown) → 2. Video IA 20s → 3. Instrucciones manuales o Audio */}

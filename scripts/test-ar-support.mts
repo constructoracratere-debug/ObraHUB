@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { looksLikeApple, hasWebXr, arSupportMessage, checkArSupport, distanceM, isSaneWallLength, isNativeApp } from "../lib/design/ar-support";
 
 let n = 0;
-const ok = (name: string, fn: () => void | Promise<void>) => { void Promise.resolve(fn()).then(() => { n++; console.log(`  ✓ ${name}`); if (n === TOTAL) process.stdout.write("") && console.log(`\n${n} pruebas OK`); }); };
+const ok = (name: string, fn: () => void | Promise<void>) => { void Promise.resolve(fn()).then(() => { n++; console.log(`  ✓ ${name}`); if (n === TOTAL) { console.log(`
+${n} pruebas OK`); } }); };
 
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1";
 const IPAD = "Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148";

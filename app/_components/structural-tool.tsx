@@ -85,11 +85,21 @@ export function StructuralTool({ projectSlug, onOpenDesign }: { projectSlug?: st
   const [fcPsi, setFcPsi] = useState(3000); // resistencia del concreto
 
   // ── CONEXIÓN: leer el plan EXCLUSIVAMENTE del proyecto activo (cero fuga entre proyectos) ──
+  // 1) El kit del proyecto es la fuente oficial: es el plano que publicó el
+  //    Diseño, con TODAS sus dimensiones. 2) Si no hay kit, la sesión de este navegador.
   const loadPlan = useCallback(async () => {
     setPlan(null);
     setReady(false);
     try {
       if (projectSlug) {
+        try {
+          const r = await fetch(`/api/projects/${encodeURIComponent(projectSlug)}/kit`);
+          if (r.ok) {
+            const kd = await r.json();
+            const kp = kd?.kit?.plan;
+            if (kp && Array.isArray(kp.rooms) && kp.rooms.length > 0) { setPlan(sanitizeFloorPlan(kp)); setReady(true); return; }
+          }
+        } catch { /* sin red: seguimos con la sesión de este navegador */ }
         const rawSess = localStorage.getItem(`obrahub-design-v1-${projectSlug}`);
         if (rawSess) {
           const parsed = JSON.parse(rawSess);
@@ -117,6 +127,12 @@ export function StructuralTool({ projectSlug, onOpenDesign }: { projectSlug?: st
         localStorage.setItem(key, JSON.stringify({ ...prev, plan: updated }));
       } else {
         localStorage.setItem("obrahub-last-plan", JSON.stringify(updated));
+      }
+      // y al kit del proyecto: desde ahí salen presupuesto, cronograma y los otros equipos
+      if (projectSlug) {
+        void fetch(`/api/projects/${encodeURIComponent(projectSlug)}/kit`, {
+          method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan: updated }),
+        }).catch(() => { /* la sesión de este navegador ya quedó guardada */ });
       }
       setSaved(new Date().toLocaleTimeString("es-CO"));
       setTimeout(() => setSaved(null), 3000);
