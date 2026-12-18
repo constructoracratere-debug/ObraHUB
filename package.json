@@ -9,9 +9,14 @@
     "lint": "eslint",
     "verify": "tsc --noEmit && next build && node scripts/test-pipeline.mjs && node scripts/verify-ifc-z.mjs && node scripts/repro-3d.mjs && node scripts/check-rebar.mjs && node scripts/test-cad-dxf.mjs && npx tsx scripts/test-activity-guide.mts && npx tsx scripts/test-plan-map.mts && npx tsx scripts/test-prompt-lines.mts && npx tsx scripts/test-design-mep.mts && npx tsx scripts/test-openings-fit.mts && npx tsx scripts/test-urban-place.mts && node scripts/test-design-dxf.mjs && node scripts/test-dxf-read.mjs && npx tsx scripts/test-mamposteria-cad.mts && npx tsx scripts/test-view-shots.mts && npx tsx scripts/test-textures3d.mts && npx tsx scripts/test-room-scan.mts && npx tsx scripts/test-ar-support.mts",
     "prepare": "cp scripts/git-pre-push .git/hooks/pre-push 2>/dev/null || true",
-    "scrape:prices": "node scripts/scrape-prices.mjs"
+    "scrape:prices": "node scripts/scrape-prices.mjs",
+    "app:sync": "cap sync android",
+    "app:open": "cap open android",
+    "app:run": "cap run android"
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
     "@mlightcad/libredwg-web": "^0.7.9",
     "@supabase/ssr": "^0.12.3",
     "@supabase/supabase-js": "^2.110.6",
@@ -32,6 +37,7 @@
     "web-ifc": "^0.0.77"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.0",
     "@tailwindcss/postcss": "^4",
     "@types/leaflet": "^1.9.22",
     "@types/node": "^20",

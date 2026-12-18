@@ -56,3 +56,8 @@ export function distanceM(a: { x: number; y: number; z: number }, b: { x: number
 export function isSaneWallLength(m: number): boolean {
   return Number.isFinite(m) && m >= 0.2 && m <= 40;
 }
+
+/** ¿Estamos dentro de la app de ObraHub (Android/iOS), y no en un navegador? Ahí la cámara y el LiDAR son nativos. */
+export function isNativeApp(w: { Capacitor?: { isNativePlatform?: () => boolean } } = window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }): boolean {
+  return typeof w !== "undefined" && w.Capacitor?.isNativePlatform?.() === true;
+}

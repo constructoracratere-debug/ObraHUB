@@ -55,3 +55,15 @@ supabase/.temp/
 ejemplo-estructural.ifc
 kb/raw/*.pdf
 kb/raw/*.html
+
+# app de celular: compilados nativos
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/*.iml
+android/app/src/main/assets/cordova.js
+android/app/src/main/assets/cordova_plugins.js
+android/app/src/main/assets/plugins/
+android/capacitor-cordova-android-plugins/build/
