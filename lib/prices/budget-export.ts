@@ -26,6 +26,8 @@ export type BudgetExportInput = {
   clientName?: string;
   normNotes?: string[];
   rows: BudgetExportRow[];
+  /** de dónde salen los precios cuando el presupuesto es el medido del plano (APU oficiales) */
+  fuentes?: import("./official-apu").PriceFuentes & { noIncluye?: string[] };
 };
 
 const COP_FMT = '"$"#,##0';
@@ -59,6 +61,16 @@ export async function buildOfficialBudgetXlsx(input: BudgetExportInput): Promise
   if (input.clientName) ws1.addRow(["Cliente:", input.clientName]);
   ws1.addRow(["Fecha:", new Date().toISOString().slice(0, 10)]);
   ws1.addRow(["Trazabilidad de precios:", `${verifiedCount}/${rows.length} ítems con fuente oficial verificada`]);
+  if (input.fuentes) {
+    const f = input.fuentes;
+    ws1.addRow(["Precios oficiales:", `${f.oficial} partidas con APU oficial · ${f.referencia} de referencia ObraHub`]);
+    ws1.addRow(["Catálogo de precios:", f.catalogo]);
+    ws1.addRow(["Fecha del catálogo:", f.fecha]);
+    ws1.addRow(["Datos abiertos:", f.url]);
+    ws1.addRow(["Actualización:", `${f.indice}: ${f.baseMes} → ${f.actualMes} (× ${f.factor.toLocaleString("es-CO", { minimumFractionDigits: 4 })})`]);
+    ws1.addRow(["Boletín del índice:", f.boletin]);
+    if (f.noIncluye?.length) ws1.addRow(["No incluye:", f.noIncluye.join("; ")]);
+  }
   ws1.addRow([]);
 
   const hChap = ws1.addRow(["CAPÍTULO", "SUBTOTAL (COP)", "PARTICIPACIÓN"]);

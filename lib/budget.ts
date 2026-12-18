@@ -77,6 +77,8 @@ export type APUBudget = {
    *  costo. El presupuesto los declara en vez de omitirlos en silencio, para
    *  que nadie lea el total como cerrado. */
   sinPrecio?: Array<{ material: string; qty: number; unit: string; category: string }>;
+  /** de dónde salen los precios cuando el presupuesto viene de la cadena medida (APU oficiales) */
+  fuentes?: import("./prices/official-apu").PriceFuentes & { noIncluye?: string[] } | undefined;
 };
 
 function systemPromptFor(country: string): string {
@@ -313,7 +315,8 @@ export function sanitizeApuBudget(budget: APUBudget): APUBudget {
             ln.nota = `Venía ${original} día(s) por cada ${it.unidad}; se corrige a 1/${defaultDailyOutput} de día (lo que realmente se trabaja en 1 ${it.unidad}).`;
           }
           // Totales del trabajo escritos como consumo por unidad: se corrigen por renglón
-          const fixed = fixLineQuantity(it.unidad, Number(it.cantidad) || 0, { name: ln.name, unit: ln.unit, qty });
+          // Un renglón de APU OFICIAL no se corrige con reglas de ojo: ya viene del catálogo
+          const fixed = /^Oficial /.test(ln.source ?? "") ? { qty } : fixLineQuantity(it.unidad, Number(it.cantidad) || 0, { name: ln.name, unit: ln.unit, qty });
           if (fixed.qty !== qty) {
             qty = fixed.qty;
             ln.qty = qty;

@@ -355,7 +355,7 @@ function updateItemValues(ci: number, ii: number, patch: ItemPatch) {
       {quoteOpen && budget && (
         <QuotePdfModal budget={budget} onClose={() => setQuoteOpen(false)} />
       )}
-      {/* La captura en sitio SE SUMA al oficio del paso 1 (antes lo borraba todo) */}
+      {/* La captura en sitio SE SUMA a lo que ya hay en las instrucciones (antes lo borraba todo) */}
       <RemodelStudioModal
         open={remodelOpen}
         tradeLabel={TRADE_PRESETS.find((t) => t.id === selectedTrade)?.label}
@@ -460,31 +460,39 @@ function updateItemValues(ci: number, ii: number, patch: ItemPatch) {
         </div>
       )}
 
-      {/* Flujo Paso a Paso: 1. Tipo de trabajo (dropdown) → 2. Video IA 20s → 3. Instrucciones manuales o Audio */}
-      <div className="mb-4 grid grid-cols-1 gap-2.5 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-3 sm:grid-cols-3">
-        <div>
-          <label className="mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-emerald-300">
-            Paso 1 · Tipo de trabajo{pickedTrades.length > 0 ? ` — ✓ ${pickedTrades.length} elegido${pickedTrades.length > 1 ? "s" : ""}` : ""}
-          </label>
-          <select
-            value=""
-            onChange={(e) => {
-              const id = e.target.value;
-              if (!id) return;
-              setSelectedTrade(id);
-              const found = TRADE_PRESETS.find((t) => t.id === id);
-              if (!found) return;
-              setPrompt((p) => appendLine(p, found.sample));
-              setPickedTrades((cur) => (cur.includes(id) ? cur : [...cur, id]));
-            }}
-            className="w-full rounded-lg border border-white/10 bg-[#0b1324] px-2.5 py-2 text-xs text-white focus:border-emerald-400/50 focus:outline-none"
-          >
-            <option value="">{pickedTrades.length ? "＋ Sumar otro oficio…" : "Selecciona oficio o especialidad…"}</option>
-            {TRADE_PRESETS.map((t) => (
-              <option key={t.id} value={t.id}>{t.label}</option>
-            ))}
-          </select>
-            {pickedTrades.length > 0 && (
+      {/* Cómo armar el costo: tres caminos que se pueden combinar. NO son pasos:
+          se usa uno, varios o ninguno, en cualquier orden, y se oprime Generar. */}
+      <div className="mb-4 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-3">
+        <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <p className="text-xs font-bold text-white">¿Cómo quieres armar el costo y el presupuesto?</p>
+          <p className="text-[11px] leading-relaxed text-slate-400">
+            Sin orden obligatorio: escribe, mide, sube el plano o dicta. Usa lo que tengas y oprime <strong className="font-semibold text-slate-200">Generar presupuesto</strong>.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+          <div>
+            <label className="mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-emerald-300">
+              ✍️ O parte de un oficio{pickedTrades.length > 0 ? ` — ✓ ${pickedTrades.length} elegido${pickedTrades.length > 1 ? "s" : ""}` : ""}
+            </label>
+            <select
+              value=""
+              onChange={(e) => {
+                const id = e.target.value;
+                if (!id) return;
+                setSelectedTrade(id);
+                const found = TRADE_PRESETS.find((t) => t.id === id);
+                if (!found) return;
+                setPrompt((p) => appendLine(p, found.sample));
+                setPickedTrades((cur) => (cur.includes(id) ? cur : [...cur, id]));
+              }}
+              className="w-full rounded-lg border border-white/10 bg-[#0b1324] px-2.5 py-2 text-xs text-white focus:border-emerald-400/50 focus:outline-none"
+            >
+              <option value="">{pickedTrades.length ? "＋ Sumar otro oficio…" : "Elige un oficio (opcional)…"}</option>
+              {TRADE_PRESETS.map((t) => (
+                <option key={t.id} value={t.id}>{t.label}</option>
+              ))}
+            </select>
+            {pickedTrades.length > 0 ? (
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {pickedTrades.map((id) => {
                   const t = TRADE_PRESETS.find((x) => x.id === id);
@@ -506,87 +514,70 @@ function updateItemValues(ci: number, ii: number, patch: ItemPatch) {
                   );
                 })}
               </div>
-            )}
-            {pickedTrades.length === 0 && (
-              <p className="mt-1.5 text-[10.5px] text-slate-400">Elige uno o varios. El paso 2 trabaja sobre estos oficios.</p>
-            )}
-        </div>
-        <div className="flex flex-col justify-end">
-          <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-violet-300">
-            Paso 2 · Captura en sitio{(hasSection(prompt, "video") || hasSection(prompt, "measures")) ? " — ✓ lista" : pickedTrades.length === 0 ? " (espera el paso 1)" : ""}
-          </span>
-          <div className="grid grid-cols-1 gap-1.5">
-            <button
-              type="button"
-              disabled={pickedTrades.length === 0}
-              onClick={() => setRoomScanOpen(true)}
-              title={pickedTrades.length === 0 ? "Primero elige el oficio en el paso 1" : undefined}
-              className="w-full rounded-lg bg-gradient-to-r from-emerald-500/35 to-teal-500/25 px-3 py-2 text-xs font-bold text-white ring-1 ring-emerald-400/60 transition hover:brightness-115 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              📐 Levantamiento rápido del espacio (muros → 3D + áreas)
-            </button>
-            <button
-              type="button"
-              disabled={pickedTrades.length === 0}
-              onClick={() => setRemodelOpen(true)}
-              title={pickedTrades.length === 0 ? "Primero elige el oficio en el paso 1" : undefined}
-              className="w-full rounded-lg bg-gradient-to-r from-violet-500/25 to-emerald-500/25 px-3 py-2 text-xs font-bold text-white ring-1 ring-emerald-400/40 transition hover:brightness-115 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              🎥 Grabar espacio (20 s → medidas + render)
-            </button>
-            <button
-              type="button"
-              disabled={pickedTrades.length === 0}
-              onClick={() => setRemodelOpen(true)}
-              title={pickedTrades.length === 0 ? "Primero elige el oficio en el paso 1" : undefined}
-              className="w-full rounded-lg bg-gradient-to-r from-violet-500/25 to-emerald-500/25 px-3 py-2 text-xs font-bold text-white ring-1 ring-emerald-400/40 transition hover:brightness-115 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              🎥 Grabar espacio (20 s → medidas + render)
-            </button>
-            <button
-              type="button"
-              disabled={pickedTrades.length === 0}
-              onClick={() => setBlueprintOpen(true)}
-              title={pickedTrades.length === 0 ? "Primero elige el oficio en el paso 1" : undefined}
-              className="w-full rounded-lg bg-sky-500/20 px-3 py-2 text-xs font-bold text-sky-200 ring-1 ring-sky-400/40 transition hover:bg-sky-500/30 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              📐 Tengo un plano (no sé leerlo) → ¿Cuánto cobro?
-            </button>
-            {hasSection(prompt, "video") && (
-              <button type="button" onClick={() => setPrompt((p) => removeSection(p, "video"))} className="text-left text-[10.5px] font-semibold text-emerald-300 hover:text-rose-300">
-                ✓ Captura en sitio lista — quitar
-              </button>
-            )}
-            {hasSection(prompt, "measures") && (
-              <button type="button" onClick={() => setPrompt((p) => removeSection(p, "measures"))} className="text-left text-[10.5px] font-semibold text-teal-300 hover:text-rose-300">
-                ✓ Levantamiento listo — quitar
-              </button>
-            )}
-            {hasSection(prompt, "plano") && (
-              <button type="button" onClick={() => setPrompt((p) => removeSection(p, "plano"))} className="text-left text-[10.5px] font-semibold text-sky-300 hover:text-rose-300">
-                ✓ Plano leído — quitar
-              </button>
-            )}
-            {pickedTrades.length === 0 && (
-              <p className="text-[10.5px] text-slate-400">Primero elige el oficio en el paso 1: la captura se suma a ese trabajo.</p>
+            ) : (
+              <p className="mt-1.5 text-[10.5px] text-slate-400">Llena las instrucciones con una plantilla. Si prefieres, escribe directo ahí abajo.</p>
             )}
           </div>
-        </div>
-        <div className="flex flex-col justify-end">
-          <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-sky-300">
-            Paso 3 · Especificaciones por Audio
-          </span>
-          <button
-            type="button"
-            onClick={toggleVoiceDictation}
-            className={`w-full rounded-lg px-3 py-2 text-xs font-bold ring-1 transition ${
-              listening
-                ? "animate-pulse bg-red-500/25 text-red-200 ring-red-400/60"
-                : "bg-sky-500/20 text-sky-200 ring-sky-400/40 hover:bg-sky-500/30"
-            }`}
-          >
-            {listening ? "⏹️ Detener Audio (escuchando…)" : "🎙️ Dictar especificaciones por Audio"}
-          </button>
+          <div className="flex flex-col">
+            <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-violet-300">
+              📷 Mide el espacio o trae el plano{(hasSection(prompt, "video") || hasSection(prompt, "measures") || hasSection(prompt, "plano")) ? " — ✓ listo" : ""}
+            </span>
+            <div className="grid grid-cols-1 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setRoomScanOpen(true)}
+                className="w-full rounded-lg bg-gradient-to-r from-emerald-500/35 to-teal-500/25 px-3 py-2 text-xs font-bold text-white ring-1 ring-emerald-400/60 transition hover:brightness-115"
+              >
+                📐 Levantamiento rápido del espacio (muros → 3D + áreas)
+              </button>
+              <button
+                type="button"
+                onClick={() => setRemodelOpen(true)}
+                className="w-full rounded-lg bg-gradient-to-r from-violet-500/25 to-emerald-500/25 px-3 py-2 text-xs font-bold text-white ring-1 ring-emerald-400/40 transition hover:brightness-115"
+              >
+                🎥 Grabar espacio (20 s → medidas + render)
+              </button>
+              <button
+                type="button"
+                onClick={() => setBlueprintOpen(true)}
+                className="w-full rounded-lg bg-sky-500/20 px-3 py-2 text-xs font-bold text-sky-200 ring-1 ring-sky-400/40 transition hover:bg-sky-500/30"
+              >
+                📐 Tengo un plano (no sé leerlo) → ¿Cuánto cobro?
+              </button>
+              {hasSection(prompt, "video") && (
+                <button type="button" onClick={() => setPrompt((p) => removeSection(p, "video"))} className="text-left text-[10.5px] font-semibold text-emerald-300 hover:text-rose-300">
+                  ✓ Video listo — quitar
+                </button>
+              )}
+              {hasSection(prompt, "measures") && (
+                <button type="button" onClick={() => setPrompt((p) => removeSection(p, "measures"))} className="text-left text-[10.5px] font-semibold text-teal-300 hover:text-rose-300">
+                  ✓ Levantamiento listo — quitar
+                </button>
+              )}
+              {hasSection(prompt, "plano") && (
+                <button type="button" onClick={() => setPrompt((p) => removeSection(p, "plano"))} className="text-left text-[10.5px] font-semibold text-sky-300 hover:text-rose-300">
+                  ✓ Plano leído — quitar
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-col">
+            <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-sky-300">
+              🎙️ O dítalo{listening ? " — escuchando" : ""}
+            </span>
+            <button
+              type="button"
+              onClick={toggleVoiceDictation}
+              className={`w-full rounded-lg px-3 py-2 text-xs font-bold ring-1 transition ${
+                listening
+                  ? "animate-pulse bg-red-500/25 text-red-200 ring-red-400/60"
+                  : "bg-sky-500/20 text-sky-200 ring-sky-400/40 hover:bg-sky-500/30"
+              }`}
+            >
+              {listening ? "⏹️ Detener audio (escuchando…)" : "🎙️ Dictar por audio"}
+            </button>
+            <p className="mt-1.5 text-[10.5px] text-slate-400">Lo que dictes se agrega a las instrucciones de abajo, junto a lo que escribas o midas.</p>
+          </div>
         </div>
       </div>
 
@@ -633,7 +624,7 @@ function updateItemValues(ci: number, ii: number, patch: ItemPatch) {
       <div className="mb-6">
         <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
           <label htmlFor="budget-prompt" className="block text-sm font-medium text-slate-300">
-            Instrucciones y especificaciones (puedes editar lo sugerido por la IA o dictar por audio)
+            Instrucciones: escribe aquí qué vas a hacer (lo que midas, grabes o dictes se suma acá)
           </label>
         </div>
         <textarea
@@ -747,6 +738,26 @@ function updateItemValues(ci: number, ii: number, patch: ItemPatch) {
               <p className="mt-1 text-base font-bold text-emerald-400">{formatCOP(budget.resumen.total)}</p>
             </div>
           </div>
+
+          {/* De dónde salen los precios: partidas oficiales + índice del DANE */}
+          {budget.fuentes && (
+            <details className="rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+              <summary className="cursor-pointer text-xs font-semibold text-emerald-200">
+                🇨🇴 Precios oficiales: {budget.fuentes.oficial} partidas con APU oficial{budget.fuentes.referencia > 0 ? ` · ${budget.fuentes.referencia} de referencia ObraHub` : ""}
+                <span className="font-normal text-emerald-100/60"> — catálogo de Boyacá (Res. 092/2022) actualizado con el índice del DANE a {budget.fuentes.actualMes}. Ver fuente</span>
+              </summary>
+              <div className="mt-2 space-y-1 text-[11.5px] leading-relaxed text-slate-300">
+                <p><strong className="text-slate-100">Catálogo:</strong> {budget.fuentes.catalogo} ({budget.fuentes.fecha}). No incluye AIU; el presupuesto lo agrega aparte.</p>
+                <p><strong className="text-slate-100">Actualización:</strong> {budget.fuentes.indice}, {budget.fuentes.baseMes} → {budget.fuentes.actualMes} (× {budget.fuentes.factor.toLocaleString("es-CO", { maximumFractionDigits: 4 })}).</p>
+                <p>
+                  <a href={budget.fuentes.url} target="_blank" rel="noreferrer" className="text-sky-300 underline decoration-sky-300/40 hover:text-sky-200">Lista oficial de precios (datos.gov.co)</a>
+                  {" · "}
+                  <a href={budget.fuentes.boletin} target="_blank" rel="noreferrer" className="text-sky-300 underline decoration-sky-300/40 hover:text-sky-200">Boletín del índice (DANE)</a>
+                </p>
+                {!!budget.fuentes.noIncluye?.length && <p className="text-amber-200/80"><strong className="text-amber-200">No incluye:</strong> {budget.fuentes.noIncluye.join(", ")}.</p>}
+              </div>
+            </details>
+          )}
 
           {/* Chapters and items */}
           {budget.capitulos.map((cap, ci) => (

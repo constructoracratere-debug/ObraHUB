@@ -16,10 +16,13 @@ import { takeoff, type TakeoffLine } from "./passport/takeoff";
 import { calcularAiuIva } from "./prices/aiu-iva";
 import { priceOf as _priceOf, type PriceLine } from "./passport/price-table";
 import type { APUBudget, APUItem, APULineItem } from "./budget";
+import { OFFICIAL_SOURCE, OFFICIAL_UPDATE, REFERENCE_LABEL, officialApu, officialForLine, officialLabel, officialMepItems, fuentesDe, type PriceFuentes } from "./prices/official-apu";
 import { activityGuide, type ActivityGuide, type GuideMaterial } from "./schedule/howto";
 
 const r0 = (n: number) => Math.round(n);
 const r2 = (n: number) => Math.round(n * 100) / 100;
+/** Unidad del renglón escrita como la partida (m²/m³): si difiere, el sanitizador la lee como total del trabajo. */
+const lu = (u: string) => u.replace(/^m2$/, "m²").replace(/^m3$/, "m³");
 
 // Precio por SINÓNIMOS desde la tabla en runtime (lib/passport/price-table.ts):
 // la misma función que usa el importador de listas del proveedor.
@@ -89,6 +92,8 @@ const CHAPTER_OF: Record<TakeoffLine["category"], string> = {
 export type ChainBudget = {
   budget: APUBudget;
   lines: Array<{ chapter: string; material: string; unit: string; qty: number; unitPrice: number; source: string }>;
+  /** de dónde salen los precios del presupuesto medido (null si ninguna partida es oficial) */
+  fuentes: PriceFuentes | null;
 };
 
 /** FloorPlan → presupuesto APU completo (directo + AIU + IVA). */
@@ -97,56 +102,109 @@ export function takeoffToBudget(plan: FloorPlan): ChainBudget {
   const items: APUItem[] = [];
   const trace: ChainBudget["lines"] = [];
 
-  // Preliminares: cierre de obra + localización ≈ 3.5% del área en m² + saludable.
   const area = plan.outline.width * plan.outline.depth * Math.max(1, plan.levels);
-  const items0: Array<[string, string, number, string, number]> = [
-    ["Localización y replanteo", "m2", r2(area), "Topografía + jalones", 4200],
-    ["Cierre de obra y campamento", "ml", r2(2 * (plan.outline.width + plan.outline.depth)), "Cinta polywoven H=2.4m", 18500],
-  ];
   let code = 1;
   const cod = () => String(code++).padStart(3, "0");
-  for (const [desc, unit, qty, det, pu] of items0) {
-    // Desglose 50% material / 42% MO / 8% equipo — directo = pu.
-    const mat = r2(pu * 0.5), mo = r2(pu * 0.42), eq = r2(pu * 0.08);
-    items.push(apuItem(`P-${cod()}`, desc, unit, qty, [
-      { name: det, unit, qty: r2(qty), unitPrice: mat, subtotal: r2(qty * mat), source: "APU regional 2026" },
+  // Cuántas partidas son oficiales y cuántas son referencia propia.
+  let nOficial = 0, nReferencia = 0;
+
+  /** Partida pagada con un APU oficial: materiales + mano de obra vienen del catálogo. */
+  const officialItem = (prefijo: string, descripcion: string, unit: string, qty: number, apuCode: string, pu = officialApu(apuCode)!.total, nota?: string) => {
+    const a = officialApu(apuCode)!;
+    const moUnit = Math.min(pu, Math.round(a.mo * (pu / a.total)));
+    const matUnit = pu - moUnit;
+    nOficial++;
+    items.push(apuItem(`${prefijo}-${cod()}`, descripcion, unit, qty, [
+      { name: `${a.item} (${a.code})`, unit: lu(unit), qty: 1, unitPrice: Math.round(matUnit), subtotal: Math.round(matUnit), source: officialLabel(a.code) },
     ], [
-      { name: "Cuadrilla topografía/replanteo", unit, qty: r2(qty), unitPrice: mo, subtotal: r2(qty * mo) },
-    ], [
-      { name: "Herramienta menor", unit: "gl", qty: 1, unitPrice: eq, subtotal: eq },
-    ], pu));
-  }
+      { name: nota ? `Mano de obra de la partida oficial — ${nota}` : "Mano de obra de la partida oficial", unit: lu(unit), qty: 1, unitPrice: Math.round(moUnit), subtotal: Math.round(moUnit), source: officialLabel(a.code) },
+    ], [], pu));
+  };
+  /** Partida SIN APU oficial: referencia propia, marcada para que no se confunda. */
+  const referenceItem = (prefijo: string, desc: string, unit: string, qty: number, det: string, pu: number, moRatio = 0.5, eqRatio = 0.05) => {
+    const mat = r2(pu * (1 - moRatio - eqRatio)), mo = r2(pu * moRatio), eq = r2(pu * eqRatio);
+    nReferencia++;
+    items.push(apuItem(`${prefijo}-${cod()}`, desc, unit, qty,
+      [{ name: det, unit: lu(unit), qty: 1, unitPrice: mat, subtotal: mat, source: REFERENCE_LABEL }],
+      [{ name: "Cuadrilla", unit: lu(unit), qty: 1, unitPrice: mo, subtotal: mo, source: REFERENCE_LABEL }],
+      [{ name: "Herramienta menor", unit: lu(unit), qty: 1, unitPrice: eq, subtotal: eq, source: REFERENCE_LABEL }],
+      pu));
+  };
+
+  // Preliminares: replanteo y cerramiento con su partida oficial.
+  officialItem("P", "Localización y replanteo", "m2", r2(area), "1.01.68");
+  officialItem("P", "Cerramiento de obra", "ml", r2(2 * (plan.outline.width + plan.outline.depth)), "1.01.03");
 
   const sinPrecio: Array<{ material: string; qty: number; unit: string; category: string }> = [];
+  // Los muros pagados con APU oficial ya traen el mortero de pega, y el acero
+  // oficial ya trae el alambre de amarre: esas líneas no se cobran otra vez.
+  const muroOficial = lines.some((l) => /ladrillo|mamposter/i.test(l.material) && !priceOf(l.material, l.unit).verified && officialForLine(l, plan.floorToFloor));
+  const aceroOficial = lines.some((l) => /acero/i.test(l.material) && !/alambre/i.test(l.material) && !priceOf(l.material, l.unit).verified && officialForLine(l, plan.floorToFloor));
   for (const l of lines) {
-    const p = priceOf(l.material, l.unit);
-    if (p.cop <= 0 || l.qty <= 0) { sinPrecio.push({ material: l.material, qty: l.qty, unit: l.unit, category: l.category }); continue; }
+    if (l.qty <= 0) continue;
+    if (muroOficial && /mortero de pega/i.test(l.material)) continue;
+    if (aceroOficial && /alambre/i.test(l.material)) continue;
     const chapter = CHAPTER_OF[l.category];
+    const p = priceOf(l.material, l.unit);
+    // La lista que importa el usuario (su propia cotización, verificada) manda sobre
+    // el catálogo oficial: es más específica y más reciente.
+    if (p.verified && p.cop > 0) {
+      const moRatio = LABOR[l.category].mo, eqRatio = LABOR[l.category].eq;
+      const mo = r2(p.cop * moRatio), eq = r2(p.cop * eqRatio);
+      const directo = p.cop + mo + eq;
+      items.push(apuItem(
+        chapter.startsWith("3") ? `E-${cod()}` : chapter.startsWith("4") ? `M-${cod()}` : chapter.startsWith("5") ? `C-${cod()}` : chapter.startsWith("6") ? `K-${cod()}` : chapter.startsWith("7") ? `K-${cod()}` : `A-${cod()}`,
+        l.material.replace(" 3000 PSI — ", " — "), l.unit, l.qty,
+        [{ name: l.material, unit: lu(l.unit), qty: 1, unitPrice: p.cop, subtotal: p.cop, source: p.source }],
+        [{ name: `Mano de obra (${Math.round(moRatio * 100)}% mat.)`, unit: lu(l.unit), qty: 1, unitPrice: mo, subtotal: mo, source: REFERENCE_LABEL }],
+        [{ name: `Equipo (${Math.round(eqRatio * 100)}% mat.)`, unit: lu(l.unit), qty: 1, unitPrice: eq, subtotal: eq, source: REFERENCE_LABEL }],
+        directo,
+      ));
+      trace.push({ chapter, material: l.material, unit: l.unit, qty: l.qty, unitPrice: p.cop, source: p.source });
+      nReferencia++;
+      continue;
+    }
+    const off = officialForLine(l, plan.floorToFloor);
+    if (off) {
+      // precio por unidad redondeado al peso: materiales + mano de obra = directo
+      const pu = Math.round(off.pu);
+      officialItem(chapter.startsWith("3") ? "E" : chapter.startsWith("4") ? "M" : chapter.startsWith("5") ? "C" : chapter.startsWith("6") ? "K" : chapter.startsWith("7") ? "K" : "A",
+        l.material.replace(" 3000 PSI — ", " — "), l.unit, l.qty, off.code, pu, off.nota);
+      trace.push({ chapter, material: l.material, unit: l.unit, qty: l.qty, unitPrice: pu, source: officialLabel(off.code) });
+      continue;
+    }
+    if (p.cop <= 0) { sinPrecio.push({ material: l.material, qty: l.qty, unit: l.unit, category: l.category }); continue; }
     const moRatio = LABOR[l.category].mo, eqRatio = LABOR[l.category].eq;
     const mo = r2(p.cop * moRatio), eq = r2(p.cop * eqRatio);
     const directo = p.cop + mo + eq;
     items.push(apuItem(
       chapter.startsWith("3") ? `E-${cod()}` : chapter.startsWith("4") ? `M-${cod()}` : chapter.startsWith("5") ? `C-${cod()}` : chapter.startsWith("6") ? `K-${cod()}` : `A-${cod()}`,
       l.material.replace(" 3000 PSI — ", " — "), l.unit, l.qty,
-      [{ name: l.material, unit: l.unit, qty: l.qty, unitPrice: p.cop, subtotal: r2(l.qty * p.cop), source: p.source }],
+      [{ name: l.material, unit: lu(l.unit), qty: 1, unitPrice: p.cop, subtotal: p.cop, source: p.source }],
       [
-        { name: `Mano de obra (${Math.round(moRatio * 100)}% mat.)`, unit: l.unit, qty: l.qty, unitPrice: mo, subtotal: r2(l.qty * mo), source: "Cuadrilla regional" },
+        { name: `Mano de obra (${Math.round(moRatio * 100)}% mat.)`, unit: lu(l.unit), qty: 1, unitPrice: mo, subtotal: mo, source: REFERENCE_LABEL },
       ],
       [
-        { name: `Equipo (${Math.round(eqRatio * 100)}% mat.)`, unit: l.unit, qty: l.qty, unitPrice: eq, subtotal: r2(l.qty * eq), source: "Alquiler/dep." },
+        { name: `Equipo (${Math.round(eqRatio * 100)}% mat.)`, unit: lu(l.unit), qty: 1, unitPrice: eq, subtotal: eq, source: REFERENCE_LABEL },
       ],
       directo,
     ));
     trace.push({ chapter, material: l.material, unit: l.unit, qty: l.qty, unitPrice: p.cop, source: p.source });
+    nReferencia++;
   }
 
-  // ── Instalaciones + acabados de muro + aseo (APU por m² construido) ─────
-  // RETIE/RAS por puntos y m²: ~48k/m² eléctrica, ~56k/m² hidrosanitaria
-  // (APU regional 2026). Pintura: factor 2.8× área (muros 2 caras + cielos).
   const areaConstruida = r2(plan.outline.width * plan.outline.depth * Math.max(1, plan.levels));
+  // ── Instalaciones medidas: puntos, ml y aparatos de las redes del plano, cada
+  // uno con su partida oficial. Si el plano no tiene puntos, estimación por m²
+  // marcada como referencia.
+  const mep = officialMepItems(plan);
+  if (mep.length) {
+    for (const m of mep) officialItem("I", m.descripcion, m.unidad, m.cantidad, m.code, undefined, m.nota);
+  } else {
+    referenceItem("I", "Instalación eléctrica (estimada por m²: el plano no tiene puntos)", "m2", areaConstruida, "RETIE — puntos y canalización", 48000, 0.45, 0.05);
+    referenceItem("I", "Instalación hidrosanitaria (estimada por m²: el plano no tiene puntos)", "m2", areaConstruida, "RAS 2017 — baterías sanitarias", 56000, 0.45, 0.05);
+  }
   const areaLines: Array<[string, string, number, number, string, string]> = [
-    ["Instalación eléctrica (puntos, redes, acometida)", "m2", areaConstruida, 48000, "RETIE — puntos y canalización", "I"],
-    ["Instalación hidrosanitaria (redes, acometidas)", "m2", areaConstruida, 56000, "RAS 2017 — baterías sanitarias", "I"],
     ["Aseo final, ajustes y entregas", "m2", areaConstruida, 3500, "Limpieza entregable + desmonte andamios", "Z"],
   ];
   // La pintura de muros ya viene en las capas del ensamblaje de cada muro: si el
@@ -157,10 +215,11 @@ export function takeoffToBudget(plan: FloorPlan): ChainBudget {
   for (const [desc, unit, qty, pu, det, ch] of areaLines) {
     const mat = r2(pu * 0.45), mo = r2(pu * 0.5), eq = r2(pu * 0.05);
     items.push(apuItem(`${ch}-${cod()}`, desc, unit, qty,
-      [{ name: det, unit, qty, unitPrice: mat, subtotal: r2(qty * mat), source: "APU regional 2026" }],
-      [{ name: "Cuadrilla especializada", unit, qty, unitPrice: mo, subtotal: r2(qty * mo) }],
-      [{ name: "Herramienta menor", unit: "gl", qty: 1, unitPrice: eq, subtotal: eq }],
+      [{ name: det, unit: lu(unit), qty: 1, unitPrice: mat, subtotal: mat, source: REFERENCE_LABEL }],
+      [{ name: "Cuadrilla especializada", unit: lu(unit), qty: 1, unitPrice: mo, subtotal: mo, source: REFERENCE_LABEL }],
+      [{ name: "Herramienta menor", unit: lu(unit), qty: 1, unitPrice: eq, subtotal: eq, source: REFERENCE_LABEL }],
       pu));
+    nReferencia++;
   }
 
   const capitulos = orderChapters(items);
@@ -184,7 +243,8 @@ export function takeoffToBudget(plan: FloorPlan): ChainBudget {
     },
     sinPrecio,
   };
-  return { budget, lines: trace };
+  const fuentes = fuentesDe(items);
+  return { budget: { ...budget, ...(fuentes ? { fuentes } : {}) }, lines: trace, fuentes };
 }
 
 function apuItem(

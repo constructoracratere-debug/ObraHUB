@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { findProjectBySlug } from "@/lib/projects";
 import { saveBudget, listBudgets, setBudgetItemTask, getBudgetDetail } from "@/lib/project-controls";
 import { recalcTotals, type APUBudget } from "@/lib/budget";
+import { fuentesDe } from "@/lib/prices/official-apu";
 
 type RouteContext = {
   params: Promise<{ slug: string }>;
@@ -55,6 +56,8 @@ export async function GET(request: NextRequest, context: RouteContext) {
         });
         chapters.set(it.chapter, list);
       }
+      // La fuente de precios se lee de los renglones guardados (cada uno cita su APU oficial o su referencia)
+      const fuentes = fuentesDe(Array.from(chapters.values()).flat() as Array<{ materiales?: Array<{ source?: string }> }>);
       return NextResponse.json({
         budget: {
           titulo: detail.title,
@@ -76,6 +79,8 @@ export async function GET(request: NextRequest, context: RouteContext) {
             : (() => {
               return recalcTotals(Array.from(chapters.entries()).map(([nombre, items]) => ({ nombre, items: items as APUBudget["capitulos"][number]["items"] })), 19, "utilidad");
             })(),
+        // la pantalla lee budget.fuentes: la fuente viaja DENTRO del presupuesto
+        ...(fuentes ? { fuentes: fuentes as Record<string, unknown> } : {}),
         },
       });
     }

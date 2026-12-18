@@ -13,6 +13,7 @@ export async function POST(req: Request) {
       clientName: body.clientName,
       normNotes: body.normNotes,
       rows: body.rows,
+      fuentes: body.fuentes,
     });
     const safeName = (body.projectName || "Presupuesto_ObraHub").replace(/[^a-zA-Z0-9_-]+/g, "_");
     return new NextResponse(new Uint8Array(buf), {

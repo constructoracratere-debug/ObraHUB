@@ -20,6 +20,10 @@ export type TakeoffLine = {
   unit: "m3" | "m2" | "kg" | "und" | "ml";
   qty: number;
   detail: string;
+  /** m² de muro a los que corresponde la cantidad (líneas de ladrillo: el APU oficial se paga por m²) */
+  m2?: number;
+  /** espesor del muro en cm (líneas de ladrillo) */
+  e?: number;
 };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -66,6 +70,8 @@ export function takeoff(plan: FloorPlan): TakeoffLine[] {
         material,
         unit: isLadrillo ? "und" : isAcabado ? "m2" : "m3",
         qty: isLadrillo ? r2(vol / 0.0024) : isAcabado ? r2(area) : r2(vol), // H-10 macizo 0.30×0.20×0.40 equiv ≈ 2.4 L útil c/pegante
+        // el APU oficial del muro es por m²: se guarda la superficie y el espesor
+        ...(isLadrillo ? { m2: r2(area), e: r2(layer.thickness * 100) } : {}),
         detail: `Muro ${label === "ext" ? "exterior" : "interior"}: ${r2(area)} m² × e=${r2(layer.thickness * 100)} cm (${label === "ext" ? asm.ext.label : asm.int.label})`,
       });
     }
@@ -107,6 +113,8 @@ export function takeoff(plan: FloorPlan): TakeoffLine[] {
         unit: "und",
         qty: totalBricks,
         detail: `${nGables} tímpanos ${r2(gableBase)}×${r2(gableRise)} m a pendiente 30%: ${Math.round(wholeBricks)} enteros + ${cutBricks} cortados (${courses} hiladas/lado)`,
+        m2: r2(gableArea * nGables * wholeBricks / totalBricks),
+        e: r2(brickT * 100),
       });
       add({
         category: "mamposteria",
@@ -114,6 +122,9 @@ export function takeoff(plan: FloorPlan): TakeoffLine[] {
         unit: "und",
         qty: wasteBricks,
         detail: `≈50% de los ${cutBricks} ladrillos cortados a pendiente se pierde en obra`,
+        // el desperdicio no suma m² de muro: reparte la superficie de los ladrillos cortados
+        m2: r2(gableArea * nGables * cutBricks / totalBricks),
+        e: r2(brickT * 100),
       });
     }
     const gableVol = gableArea * brickT * nGables;
@@ -135,12 +146,15 @@ export function takeoff(plan: FloorPlan): TakeoffLine[] {
   const beamLen = (vs.reduce((s, x) => s + D - 2 * te, 0) + hs.reduce((s, y) => s + W - 2 * te, 0)) * levels;
   const vCol = nCol * CONCRETE.column.w * CONCRETE.column.d * fft * levels;
   const vBeam = beamLen * CONCRETE.beam.w * CONCRETE.beam.d;
-  const vSlab = W * D * CONCRETE.slab.thickness * levels;
+  // Losa maciza: una por entrepiso. Con cubierta de teja sobre cerchas el último
+  // nivel NO lleva losa (el techo es la cubierta de madera); con terraza plana sí.
+  const nLosas = plan.roofType === "terraza_plana" ? levels : Math.max(0, levels - 1);
+  const vSlab = W * D * CONCRETE.slab.thickness * nLosas;
   const vFoot = nCol * CONCRETE.footing.pad * CONCRETE.footing.pad * CONCRETE.footing.thickness;
   for (const [mat, v, det] of [
     ["Concreto 3000 PSI — columnas", vCol, `${nCol} columnas ${CONCRETE.column.w}×${CONCRETE.column.d}×${r2(fft)} m`],
     ["Concreto 3000 PSI — vigas", vBeam, `${r2(beamLen)} ml de viga ${CONCRETE.beam.w}×${CONCRETE.beam.d}`],
-    ["Concreto 3000 PSI — losas", vSlab, `${levels} losa(s) e=${CONCRETE.slab.thickness * 100}cm`],
+    ["Concreto 3000 PSI — losas", vSlab, `${nLosas} losa(s) e=${CONCRETE.slab.thickness * 100}cm`],
     ["Concreto 3000 PSI — zapatas", vFoot, `${nCol} zapatas ${CONCRETE.footing.pad}×${CONCRETE.footing.pad}×${CONCRETE.footing.thickness}`],
   ] as Array<[string, number, string]>) {
     if (v > 0) add({ category: "estructura", material: mat, unit: "m3", qty: r2(v), detail: det });
@@ -192,6 +206,17 @@ export function takeoff(plan: FloorPlan): TakeoffLine[] {
   }
   add({ category: "acabados", material: "Cerámica pisos zonas húmedas", unit: "m2", qty: r2(humeda * 1.08), detail: "+8% desperdicio de corte" });
   add({ category: "acabados", material: "Acabado piso zonas secas", unit: "m2", qty: r2(seca * 1.05), detail: "+5% desperdicio" });
+
+  // ── ACABADOS: base de los pisos y techos (antes no se cobraban: faltaba el
+  // alistado bajo el piso y el acabado del techo en toda la casa) ───────────
+  const planta = W * D;
+  add({ category: "acabados", material: "Alistado piso e=4cm 1:5", unit: "m2", qty: r2(planta * levels), detail: `${levels} nivel(es) × ${r2(planta)} m² (base del piso)` });
+  const bajoPlaca = plan.roofType === "terraza_plana" ? planta * levels : planta * Math.max(0, levels - 1);
+  add({ category: "acabados", material: "Estuco y vinilo tres manos bajo placa", unit: "m2", qty: r2(bajoPlaca), detail: `${r2(bajoPlaca)} m² de techo (cara inferior de losa)` });
+  if (plan.roofType !== "terraza_plana") {
+    add({ category: "acabados", material: "Cielorraso drywall 1/2 pulg", unit: "m2", qty: r2(planta), detail: `${r2(planta)} m² bajo cubierta de teja` });
+    add({ category: "acabados", material: "Pintura vinílica cielorraso 2 manos", unit: "m2", qty: r2(planta), detail: "Cielorraso del último nivel" });
+  }
 
   return out;
 }
