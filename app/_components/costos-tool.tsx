@@ -114,6 +114,8 @@ export function CostosTool({
         const t = plan ? kitMeasuresText(plan) : null;
         setKitText(t);
         setKitName(t && plan?.name ? String(plan.name) : null);
+        // las medidas quedan A LA VISTA en el cuadro (y se guardan con el presupuesto); sin kit se retiran
+        setPrompt((p) => (t ? appendSection(p, "kit", t) : hasSection(p, "kit") ? removeSection(p, "kit") : p));
       })
       .catch(() => { if (!cancelled) { setKitText(null); setKitName(null); } });
     return () => { cancelled = true; };
@@ -238,12 +240,10 @@ export function CostosTool({
     setError(null);
 
     try {
-      // Con plano en el kit, el presupuesto se hace sobre TODAS sus medidas (no sobre lo que se escriba a mano).
-      const full = kitText ? `${value}
-
-■ Medidas del plano del kit
-${kitText}
-■ fin` : value;
+      // 🏠 Obra total con plano en el kit: no se le pregunta a la IA — se COBRA lo medido en el plano.
+      if (kitText && pickedTrades.includes("obra_total")) { await handleKitBudget(); return; }
+      // Las medidas del plano del kit van dentro del cuadro (sección "Medidas del plano del kit").
+      const full = value;
       const res = await fetch("/api/budgets/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -439,7 +439,7 @@ function updateItemValues(ci: number, ii: number, patch: ItemPatch) {
           {kitText ? (
             <>
               <p className="text-xs font-semibold text-emerald-100">📐 Plano del kit: {kitName}</p>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-emerald-100/70">Todas las medidas de este plano van incluidas en cada presupuesto que generes aquí.</p>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-emerald-100/70">Todas las medidas de este plano van incluidas en cada presupuesto que generes aquí. Con 🏠 Obra Total el presupuesto sale medido del plano, sin IA.</p>
               <details className="mt-1.5">
                 <summary className="cursor-pointer text-[11px] font-semibold text-emerald-200">Ver medidas</summary>
                 <pre className="mt-1.5 max-h-44 overflow-auto whitespace-pre-wrap rounded-xl bg-black/30 p-2.5 text-[11px] leading-relaxed text-slate-200">{kitText}</pre>

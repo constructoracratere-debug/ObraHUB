@@ -35,6 +35,17 @@ export const PRICE_SYNONYMS: Record<string, string[]> = {
   "Tubería PVC sanitario": ["pvc sanitario", "sanitario", "desagüe", "desague", "alcantarillado"],
   "Cable THHN": ["cable", "thhn", "conductor", "cableado"],
   "Conduit": ["conduit", "tubería conduit", "tuberia conduit", "canalización", "canalizacion"],
+  "Teja": ["teja", "fibrocemento", "fibra de cemento", "lámina", "lamina asphaltica", "teja de barro"],
+  "Madera cercha": ["cercha", "lata de madera", "madera pino", "par", " alfarda "],
+};
+
+/** Unidad de medida de cada material (los insumos se cotizan en una sola unidad). */
+export const UNIT_OF: Record<string, string> = {
+  Ladrillo: "und", "Mortero de pega": "m3", Pañete: "m2", Estuco: "m2", Pintura: "m2",
+  "Concreto 3000 PSI": "m3", "Acero refuerzo": "kg", Flejes: "kg", DAL: "kg", Alambre: "kg",
+  Impermeabilización: "m2", "Mortero de nivelación": "m3", Puerta: "und", Ventana: "m2",
+  Cerámica: "m2", "Acabado piso": "m2", "Tubería PVC presión": "ml", "Tubería PVC sanitario": "ml",
+  "Cable THHN": "ml", Conduit: "ml", Teja: "m2", "Madera cercha": "m2",
 };
 
 /** Valores BASE — REFERENCIA, sin fuente verificada. Se reemplazan por una
@@ -60,6 +71,8 @@ const BASE_PRICES: Record<string, PriceLine> = {
   "Tubería PVC sanitario": { cop: 8600, unit: "ml", source: "Referencia (sin fuente verificada)", updated: "—", verified: false },
   "Cable THHN": { cop: 4200, unit: "ml", source: "Referencia (sin fuente verificada)", updated: "—", verified: false },
   "Conduit": { cop: 3100, unit: "ml", source: "Referencia (sin fuente verificada)", updated: "—", verified: false },
+  "Teja": { cop: 19500, unit: "m2", source: "Referencia (sin fuente verificada)", updated: "—", verified: false },
+  "Madera cercha": { cop: 21500, unit: "m2", source: "Referencia (sin fuente verificada)", updated: "—", verified: false },
 };
 
 let table: Record<string, PriceLine> = { ...BASE_PRICES };
@@ -67,20 +80,33 @@ let table: Record<string, PriceLine> = { ...BASE_PRICES };
 /** Catálogo vigente (clonado: nadie muta la tabla por accidente). */
 export function PRICES(): Record<string, PriceLine> { return { ...table }; }
 
-/** Casa un texto de material (del takeoff o de una lista) con su clave canónica. */
-export function matchPriceKey(material: string): string {
+const normUnit = (u: string) => u.toLowerCase().replace("²", "2").replace("³", "3").replace(/\s/g, "");
+
+/**
+ * Casa un texto de material (del takeoff o de una lista) con su clave canónica.
+ * Si se pasa la UNIDAD de la cantidad, gana la clave que se vende en esa misma
+ * unidad: "Pañete mortero 1:4" medido en m² casa con PAÑETE ($/m²) y no con
+ * "mortero 1:4" ($/m³) — antes salía 20 veces caro. Sin unidad compatible se
+ * conserva el sinónimo más largo.
+ */
+export function matchPriceKey(material: string, unit?: string): string {
   const m = material.toLowerCase();
+  const u = unit ? normUnit(unit) : "";
   // la clave con el sinónimo MÁS LARGO gana ("pañete exterior" > "pañete")
-  let best = "", bestLen = 0;
+  let best = "", bestLen = 0, bestAny = "", bestAnyLen = 0;
   for (const [key, syns] of Object.entries(PRICE_SYNONYMS)) {
-    for (const s of syns) if (m.includes(s) && s.length > bestLen) { best = key; bestLen = s.length; }
+    for (const s of syns) {
+      if (!m.includes(s)) continue;
+      if (s.length > bestAnyLen) { bestAny = key; bestAnyLen = s.length; }
+      if (u && table[key] && normUnit(table[key].unit) === u && s.length > bestLen) { best = key; bestLen = s.length; }
+    }
   }
-  return best;
+  return best || bestAny;
 }
 
-/** Precio vigente de un material (por sinónimos). Sin match → cop 0. */
-export function priceOf(material: string): PriceLine {
-  const k = matchPriceKey(material);
+/** Precio vigente de un material (por sinónimos, en la unidad en que se mide). Sin match → cop 0. */
+export function priceOf(material: string, unit?: string): PriceLine {
+  const k = matchPriceKey(material, unit);
   return k && table[k] ? table[k] : { cop: 0, unit: "und", source: "—", updated: "?", verified: false };
 }
 

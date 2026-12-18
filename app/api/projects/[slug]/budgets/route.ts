@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { findProjectBySlug } from "@/lib/projects";
 import { saveBudget, listBudgets, setBudgetItemTask, getBudgetDetail } from "@/lib/project-controls";
-import type { APUBudget } from "@/lib/budget";
+import { recalcTotals, type APUBudget } from "@/lib/budget";
 
 type RouteContext = {
   params: Promise<{ slug: string }>;
@@ -59,15 +59,23 @@ export async function GET(request: NextRequest, context: RouteContext) {
         budget: {
           titulo: detail.title,
           capitulos: Array.from(chapters.entries()).map(([nombre, items]) => ({ nombre, items })),
-          resumen: {
-            costosDirectos: detail.costosDirectos,
-            aiuTotal: 22,
-            valorAIU: Math.max(0, detail.total / 1.19 - detail.costosDirectos),
-            subtotalConAIU: detail.total / 1.19,
-            iva: 19,
-            valorIVA: detail.total - detail.total / 1.19,
-            total: detail.total,
-          },
+          // El resumen es el que se GUARDÓ (mismas cifras que al generarlo). Antes se
+          // reinventaba aquí con "total ÷ 1,19": el presupuesto cambiaba al reabrirse.
+          resumen: detail.valorIVA > 0 || detail.valorAIU > 0
+            ? {
+                costosDirectos: detail.costosDirectos,
+                aiuTotal: detail.aiuTotal,
+                valorAIU: detail.valorAIU,
+                subtotalConAIU: detail.subtotalConAIU,
+                iva: 19,
+                valorIVA: detail.valorIVA,
+                total: detail.total,
+                ivaBase: "utilidad",
+              }
+            // presupuesto viejo sin resumen guardado: se vuelve a calcular con la única fórmula
+            : (() => {
+              return recalcTotals(Array.from(chapters.entries()).map(([nombre, items]) => ({ nombre, items: items as APUBudget["capitulos"][number]["items"] })), 19, "utilidad");
+            })(),
         },
       });
     }

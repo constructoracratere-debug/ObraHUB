@@ -26,6 +26,12 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export function takeoff(plan: FloorPlan): TakeoffLine[] {
   const out: TakeoffLine[] = [];
+  // un material se anota UNA vez: "Mortero de pega" aparece en varias capas y muros
+  const add = (l: TakeoffLine) => {
+    const same = out.find((x) => x.category === l.category && x.material === l.material && x.unit === l.unit);
+    if (same) { same.qty = r2(same.qty + l.qty); if (!same.detail.includes(l.detail)) same.detail += ` + ${l.detail}`; }
+    else out.push(l);
+  };
   const asmKeys = Object.keys(WALL_ASSEMBLIES) as Array<keyof typeof WALL_ASSEMBLIES>;
   const asm = (plan.structure?.system && WALL_ASSEMBLIES[plan.structure.system as keyof typeof WALL_ASSEMBLIES]) ?? WALL_ASSEMBLIES[asmKeys[0]];
   const { width: W, depth: D } = plan.outline;
@@ -51,17 +57,24 @@ export function takeoff(plan: FloorPlan): TakeoffLine[] {
       const vol = area * layer.thickness;
       if (vol <= 0) continue;
       const isLadrillo = /ladrillo|mamposter/i.test(layer.name);
-      out.push({
+      // Un acabado de milímetros (pintura, estuco, pañete) se mide y se paga por m², NUNCA por m³:
+      // medido en volumen su precio caía en el de un mortero y salía 20 veces caro.
+      const isAcabado = /pintura|estuco|pa[nñ]ete|repello|sellador|impermeabili/i.test(layer.name);
+      const material = layer.name.replace(/ e=[0-9.,]+\s*cm/i, "").trim(); // "Pañete interior 1:4 e=1,5cm" = "Pañete interior 1:4"
+      add({
         category: "mamposteria",
-        material: layer.name,
-        unit: isLadrillo ? "und" : "m3",
-        qty: isLadrillo ? r2(vol / 0.0024) : r2(vol), // H-10 macizo 0.30×0.20×0.40 equiv ≈ 2.4 L útil c/pegante
-        detail: `Muro ${label === "ext" ? "exterior" : "interior"}: ${r2(area)} m² × e=${r2(layer.thickness)} m (${label === "ext" ? asm.ext.label : asm.int.label})`,
+        material,
+        unit: isLadrillo ? "und" : isAcabado ? "m2" : "m3",
+        qty: isLadrillo ? r2(vol / 0.0024) : isAcabado ? r2(area) : r2(vol), // H-10 macizo 0.30×0.20×0.40 equiv ≈ 2.4 L útil c/pegante
+        detail: `Muro ${label === "ext" ? "exterior" : "interior"}: ${r2(area)} m² × e=${r2(layer.thickness * 100)} cm (${label === "ext" ? asm.ext.label : asm.int.label})`,
       });
     }
   }
-  const pga = extArea + intArea * 2; // pañete 2 caras en interiores
-  out.push({ category: "mamposteria", material: "Pañete mortero 1:4", unit: "m2", qty: r2(pga), detail: "Dos caras, e=2cm (Plazola)" });
+  // El pañete genérico SOLO si el ensamblaje del sistema no trae sus propias capas
+  // (con ellas se contaba dos veces la misma superficie).
+  if (!out.some((l) => /pa[nñ]ete|repello/i.test(l.material))) {
+    add({ category: "mamposteria", material: "Pañete mortero 1:4", unit: "m2", qty: r2(extArea + intArea * 2), detail: "Dos caras, e=2cm (Plazola)" });
+  }
 
   // ── TÍMPANOS DEL ÁTICO: mampostería cortada a pendiente (misma geometría
   // que el IFC: base D−2·te, pendiente 30%, 2 tímpanos). De aquí sale el
@@ -88,14 +101,14 @@ export function takeoff(plan: FloorPlan): TakeoffLine[] {
     const wasteBricks = Math.round(cutBricks * 0.5); // ~50% del ladrillo cortado se pierde
     const totalBricks = Math.round(wholeBricks + cutBricks);
     if (brickLayer) {
-      out.push({
+      add({
         category: "mamposteria",
         material: `${brickLayer.name} — tímpanos de ático`,
         unit: "und",
         qty: totalBricks,
         detail: `${nGables} tímpanos ${r2(gableBase)}×${r2(gableRise)} m a pendiente 30%: ${Math.round(wholeBricks)} enteros + ${cutBricks} cortados (${courses} hiladas/lado)`,
       });
-      out.push({
+      add({
         category: "mamposteria",
         material: `${brickLayer.name} — desperdicio por corte de tímpanos`,
         unit: "und",
@@ -104,7 +117,7 @@ export function takeoff(plan: FloorPlan): TakeoffLine[] {
       });
     }
     const gableVol = gableArea * brickT * nGables;
-    out.push({
+    add({
       category: "mamposteria",
       material: "Mortero de pega 1:4 — tímpanos de ático",
       unit: "m3",
@@ -130,35 +143,46 @@ export function takeoff(plan: FloorPlan): TakeoffLine[] {
     ["Concreto 3000 PSI — losas", vSlab, `${levels} losa(s) e=${CONCRETE.slab.thickness * 100}cm`],
     ["Concreto 3000 PSI — zapatas", vFoot, `${nCol} zapatas ${CONCRETE.footing.pad}×${CONCRETE.footing.pad}×${CONCRETE.footing.thickness}`],
   ] as Array<[string, number, string]>) {
-    if (v > 0) out.push({ category: "estructura", material: mat, unit: "m3", qty: r2(v), detail: det });
+    if (v > 0) add({ category: "estructura", material: mat, unit: "m3", qty: r2(v), detail: det });
   }
   const vTotal = vCol + vBeam + vSlab + vFoot;
   const aceroMainKg = r2(vTotal * 100);
-  out.push({ category: "estructura", material: "Acero refuerzo 60000 PSI", unit: "kg", qty: aceroMainKg, detail: `${r2(vTotal)} m³ × cuantía 100 kg/m³ (NSR-10 E.3 aprox.)` });
+  add({ category: "estructura", material: "Acero refuerzo 60000 PSI", unit: "kg", qty: aceroMainKg, detail: `${r2(vTotal)} m³ × cuantía 100 kg/m³ (NSR-10 E.3 aprox.)` });
   // Detalle constructivo Skill 1: morteros, flejes, DAL, alambre recocido, impermeabilización y escalera
   const morteroPegaM3 = r2((extArea + intArea) * 0.025);
-  if (morteroPegaM3 > 0) out.push({ category: "mamposteria", material: "Mortero de pega 1:4", unit: "m3", qty: morteroPegaM3, detail: `0.025 m³/m² de muro (${r2(extArea + intArea)} m²)` });
+  if (morteroPegaM3 > 0) add({ category: "mamposteria", material: "Mortero de pega 1:4", unit: "m3", qty: morteroPegaM3, detail: `0.025 m³/m² de muro (${r2(extArea + intArea)} m²)` });
   const morteroNivM3 = r2(nCol * (CONCRETE.footing.pad + 0.1) * (CONCRETE.footing.pad + 0.1) * 0.03);
-  if (morteroNivM3 > 0) out.push({ category: "estructura", material: "Mortero de nivelación 1:4 zapatas e=3cm", unit: "m3", qty: morteroNivM3, detail: `${nCol} zapatas × e=3cm` });
+  if (morteroNivM3 > 0) add({ category: "estructura", material: "Mortero de nivelación 1:4 zapatas e=3cm", unit: "m3", qty: morteroNivM3, detail: `${nCol} zapatas × e=3cm` });
   const flejesColN = Math.round(nCol * levels * (fft / 0.13));
   const flejesKg = r2(flejesColN * 0.96 * 0.25); // Ø1/4" = 0.25 kg/ml, perímetro ~0.96m
-  if (flejesKg > 0) out.push({ category: "estructura", material: "Flejes (estribos) acero Ø1/4\"", unit: "kg", qty: flejesKg, detail: `${flejesColN} flejes @0.10–0.15m en columnas` });
+  if (flejesKg > 0) add({ category: "estructura", material: "Flejes (estribos) acero Ø1/4\"", unit: "kg", qty: flejesKg, detail: `${flejesColN} flejes @0.10–0.15m en columnas` });
   const dalMl = r2(2 * (W + D) * levels * Math.floor(fft / 0.40));
-  if (dalMl > 0) out.push({ category: "estructura", material: "Acero horizontal DAL Ø1/4\" (NSR-10 E.3.2)", unit: "ml", qty: dalMl, detail: `Cada 2 hiladas (@0.40m) en muros perimetrales` });
+  if (dalMl > 0) // el DAL se mide en metros pero se VENDE por kilo (Ø1/4\" = 0,25 kg/ml): se pasa a kg para que no se cobre 4 veces
+  add({ category: "estructura", material: "Acero horizontal DAL Ø1/4\" (NSR-10 E.3.2)", unit: "kg", qty: r2(dalMl * 0.25), detail: `${dalMl} ml cada 2 hiladas (@0.40m) en muros perimetrales` });
   const alambreKg = r2((aceroMainKg + flejesKg) * 0.015);
-  if (alambreKg > 0) out.push({ category: "estructura", material: "Alambre negro recocido #18 (amarre)", unit: "kg", qty: alambreKg, detail: `1.5% del peso total de acero de refuerzo` });
-  out.push({ category: "estructura", material: "Impermeabilización asfáltica contrapiso", unit: "m2", qty: r2(W * D), detail: `Película e=1.5mm bajo placa de contrapiso` });
+  if (alambreKg > 0) add({ category: "estructura", material: "Alambre negro recocido #18 (amarre)", unit: "kg", qty: alambreKg, detail: `1.5% del peso total de acero de refuerzo` });
+  add({ category: "estructura", material: "Impermeabilización asfáltica contrapiso", unit: "m2", qty: r2(W * D), detail: `Película e=1.5mm bajo placa de contrapiso` });
   const stairRooms = plan.rooms.filter((r) => r.type === "escalera");
   if (stairRooms.length > 0) {
     const stairVol = r2(stairRooms.reduce((s, r) => s + Math.min(r.width, r.depth) * Math.hypot(Math.max(r.width, r.depth), fft) * 0.22, 0));
-    out.push({ category: "estructura", material: "Concreto 3000 PSI — escalera monolítica", unit: "m3", qty: stairVol, detail: `${stairRooms.length} tramo(s) de escalera` });
-    out.push({ category: "estructura", material: "Acero refuerzo escalera Ø1/2\" y Ø3/8\"", unit: "kg", qty: r2(stairVol * 110), detail: `Longitudinal diagonal + transversal` });
+    add({ category: "estructura", material: "Concreto 3000 PSI — escalera monolítica", unit: "m3", qty: stairVol, detail: `${stairRooms.length} tramo(s) de escalera` });
+    add({ category: "estructura", material: "Acero refuerzo escalera Ø1/2\" y Ø3/8\"", unit: "kg", qty: r2(stairVol * 110), detail: `Longitudinal diagonal + transversal` });
   }
 
   // ── CARPINTERÍA: puertas, ventanas ───────────────────────────────────────
-  out.push({ category: "carpinteria", material: "Puerta madera", unit: "und", qty: plan.doors.length, detail: `${plan.doors.length} puertas (hoja ${MATERIALS.hojaPuerta ?? "madera"})` });
+  add({ category: "carpinteria", material: "Puerta madera", unit: "und", qty: plan.doors.length, detail: `${plan.doors.length} puertas (hoja ${MATERIALS.hojaPuerta ?? "madera"})` });
   const winArea = plan.windows.reduce((s, w) => s + w.width * w.height, 0);
-  out.push({ category: "carpinteria", material: "Ventana vidrio 6mm + PVC", unit: "m2", qty: r2(winArea), detail: `${plan.windows.length} ventanas` });
+  add({ category: "carpinteria", material: "Ventana vidrio 6mm + PVC", unit: "m2", qty: r2(winArea), detail: `${plan.windows.length} ventanas` });
+
+  // ── CUBIERTA: techo a dos aguas (pendiente 30 %, alero 0,50 m) o terraza plana ──
+  const alero = 0.5;
+  if (plan.roofType === "terraza_plana") {
+    add({ category: "cubiertas", material: "Impermeabilización terraza plana", unit: "m2", qty: r2(W * D), detail: "Membrana sobre losa de cubierta" });
+  } else {
+    const roofArea = r2((W + 2 * alero) * (D + 2 * alero) * Math.sqrt(1 + 0.3 * 0.3));
+    add({ category: "cubiertas", material: "Teja de barro", unit: "m2", qty: r2(roofArea * 1.05), detail: `${roofArea} m² de techo a 30 % con alero de ${alero} m, +5 % desperdicio` });
+    add({ category: "cubiertas", material: "Madera pino tratada para cerchas y latas", unit: "m2", qty: roofArea, detail: "Cerchas cada 1,0 m + latas" });
+  }
 
   // ── ACABADOS: pisos por espacio ──────────────────────────────────────────
   let humeda = 0, seca = 0;
@@ -166,8 +190,8 @@ export function takeoff(plan: FloorPlan): TakeoffLine[] {
     const a = r.width * r.depth;
     if (/ba[nñ]o|cocina|lavander/i.test(r.name)) humeda += a; else seca += a;
   }
-  out.push({ category: "acabados", material: "Cerámica pisos zonas húmedas", unit: "m2", qty: r2(humeda * 1.08), detail: "+8% desperdicio de corte" });
-  out.push({ category: "acabados", material: "Acabado piso zonas secas", unit: "m2", qty: r2(seca * 1.05), detail: "+5% desperdicio" });
+  add({ category: "acabados", material: "Cerámica pisos zonas húmedas", unit: "m2", qty: r2(humeda * 1.08), detail: "+8% desperdicio de corte" });
+  add({ category: "acabados", material: "Acabado piso zonas secas", unit: "m2", qty: r2(seca * 1.05), detail: "+5% desperdicio" });
 
   return out;
 }

@@ -27,6 +27,11 @@ export type SavedBudgetSummary = {
 
 export type SavedBudgetDetail = SavedBudgetSummary & {
   prompt: string | null;
+  /** resumen guardado al generar el presupuesto */
+  aiuTotal: number;
+  valorAIU: number;
+  subtotalConAIU: number;
+  valorIVA: number;
   items: Array<{
     id: string;
     chapter: string;
@@ -147,7 +152,7 @@ export async function getBudgetDetail(
 ): Promise<SavedBudgetDetail | null> {
   const { data: row, error } = await supabase
     .from("budgets")
-    .select("id, title, source, costos_directos, total, created_at, prompt")
+    .select("id, title, source, costos_directos, aiu_total, valor_aiu, subtotal_con_aiu, valor_iva, total, created_at, prompt")
     .eq("id", budgetId)
     .maybeSingle();
   if (error || !row) return null;
@@ -164,6 +169,11 @@ export async function getBudgetDetail(
     title: row.title,
     source: row.source,
     costosDirectos: Number(row.costos_directos ?? 0),
+    // el resumen GUARDADO, tal cual se calculó al generar (antes se reinventaba al abrir)
+    aiuTotal: Number(row.aiu_total ?? 0),
+    valorAIU: Number(row.valor_aiu ?? 0),
+    subtotalConAIU: Number(row.subtotal_con_aiu ?? 0),
+    valorIVA: Number(row.valor_iva ?? 0),
     total: Number(row.total ?? 0),
     itemCount: (items ?? []).length,
     createdAt: row.created_at,

@@ -6,6 +6,9 @@ import assert from "node:assert/strict";
 import { sanitizeApuBudget, escenariosDe } from "../lib/budget";
 import { isInternalMemory } from "../lib/memories";
 import { measurePlan, planMeasuresText, kitMeasuresText } from "../lib/kit-measures";
+import { matchPriceKey } from "../lib/passport/price-table";
+import { takeoff } from "../lib/passport/takeoff";
+import { takeoffToBudget } from "../lib/pipeline";
 import { sanitizeFloorPlan, type FloorPlan } from "../lib/design/schema";
 
 let n = 0;
@@ -111,4 +114,29 @@ ok("sin plano válido en el kit no se inventan medidas", () => {
   assert.ok((kitMeasuresText(JSON.parse(JSON.stringify(plan))) ?? "").includes("96 m²"));
 });
 
-const TOTAL = 9;
+// ── Presupuesto medido: precios y unidades ────────────────────────────────
+ok("el precio casa con la unidad en que se mide: pañete en m² → $/m² (antes caía en el mortero por m³)", () => {
+  assert.equal(matchPriceKey("Pañete mortero 1:4", "m2"), "Pañete");
+  assert.equal(matchPriceKey("Mortero de pega 1:4", "m3"), "Mortero de pega");
+  assert.equal(matchPriceKey("Ladrillo H-10 tableado", "und"), "Ladrillo");
+  // sin unidad se conserva el sinónimo más largo
+  assert.equal(matchPriceKey("Estuco interior"), "Estuco");
+});
+ok("ninguna partida del presupuesto medido cuesta más que el 25 % del total (ninguna se dispara)", () => {
+  const b = takeoffToBudget(plan).budget;
+  const total = b.resumen.total;
+  for (const c of b.capitulos) for (const it of c.items) assert.ok(it.subtotal < total * 0.25, `${it.descripcion}: ${it.subtotal}`);
+  assert.equal(b.resumen.ivaBase, "utilidad");
+  assert.equal(b.resumen.valorIVA, Math.round(b.resumen.costosDirectos * 0.1 * 0.19));
+});
+ok("la pintura y el estuco se miden en m², el acero DAL en kg y siempre hay cubierta", () => {
+  const ls = takeoff(plan);
+  assert.ok(ls.filter((l) => /pintura|estuco|pa[nñ]ete/i.test(l.material)).every((l) => l.unit === "m2"));
+  assert.equal(ls.find((l) => /acero horizontal DAL/i.test(l.material))?.unit, "kg");
+  assert.ok(ls.some((l) => l.category === "cubiertas"));
+  // ningún material repetido con la misma unidad
+  const keys = ls.map((l) => `${l.category}|${l.material}|${l.unit}`);
+  assert.equal(new Set(keys).size, keys.length);
+});
+
+const TOTAL = 12;

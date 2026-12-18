@@ -31,6 +31,7 @@ export const SECTION_TITLES = {
   video: "Captura en sitio (video / fotos)",
   plano: "Plano leído por la IA",
   measures: "Medidas tomadas en sitio",
+  kit: "Medidas del plano del kit",
 } as const;
 export type SectionKey = keyof typeof SECTION_TITLES;
 

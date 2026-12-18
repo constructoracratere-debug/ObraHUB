@@ -335,10 +335,15 @@ ok("aviso cuando el precio por unidad queda muy alto para ese tipo de partida", 
   assert.equal(unitCostAlert("m²", "Pintura de muros", 9000), null);
   assert.equal(unitCostAlert("m³", "Concreto 4000 psi", 900000), null);
 });
-ok("los totales del presupuesto usan la misma fórmula que el PDF (IVA sobre directos + AIU)", () => {
+ok("UNA sola fórmula de IVA: el PDF y la pantalla muestran el del presupuesto (IVA solo sobre la utilidad en Colombia)", () => {
   const b = sanitizeApuBudget(apu({ descripcion: "Pintura de muros", unidad: "m²", cantidad: 50, costoDirecto: 0, aiu: { administracion: 13, imprevistos: 3, utilidad: 6 }, materiales: [L("Pintura", 0.067, "galón", 48000)] }));
   const r = recalcTotals(b.capitulos);
-  assert.equal(r.total, b.resumen.total); assert.equal(r.valorIVA, Math.round((r.costosDirectos + r.valorAIU) * 0.19));
+  assert.equal(r.total, b.resumen.total);
+  const utilidad = Math.round(r.costosDirectos * 0.06);
+  assert.equal(r.valorIVA, Math.round(utilidad * 0.19)); // antes: 19 % sobre TODO el subtotal
+  assert.equal(r.ivaBase, "utilidad"); assert.equal(b.resumen.ivaBase, "utilidad");
+  assert.equal(r.total, r.costosDirectos + r.valorAIU + r.valorIVA);
+  assert.ok(r.aiuTotal >= 21.9 && r.aiuTotal <= 22.1); // porcentaje, no pesos
 });
 
 console.log(`\n${n} pruebas OK\n`);

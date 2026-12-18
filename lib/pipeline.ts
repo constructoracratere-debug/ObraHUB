@@ -23,7 +23,7 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 
 // Precio por SINÓNIMOS desde la tabla en runtime (lib/passport/price-table.ts):
 // la misma función que usa el importador de listas del proveedor.
-const priceOf = (material: string): PriceLine => _priceOf(material);
+const priceOf = (material: string, unit?: string): PriceLine => _priceOf(material, unit);
 
 /** % mano de obra y equipo sobre materiales por categoría (APU regional). */
 const LABOR: Record<TakeoffLine["category"], { mo: number; eq: number }> = {
@@ -119,7 +119,7 @@ export function takeoffToBudget(plan: FloorPlan): ChainBudget {
 
   const sinPrecio: Array<{ material: string; qty: number; unit: string; category: string }> = [];
   for (const l of lines) {
-    const p = priceOf(l.material);
+    const p = priceOf(l.material, l.unit);
     if (p.cop <= 0 || l.qty <= 0) { sinPrecio.push({ material: l.material, qty: l.qty, unit: l.unit, category: l.category }); continue; }
     const chapter = CHAPTER_OF[l.category];
     const moRatio = LABOR[l.category].mo, eqRatio = LABOR[l.category].eq;
@@ -147,9 +147,13 @@ export function takeoffToBudget(plan: FloorPlan): ChainBudget {
   const areaLines: Array<[string, string, number, number, string, string]> = [
     ["Instalación eléctrica (puntos, redes, acometida)", "m2", areaConstruida, 48000, "RETIE — puntos y canalización", "I"],
     ["Instalación hidrosanitaria (redes, acometidas)", "m2", areaConstruida, 56000, "RAS 2017 — baterías sanitarias", "I"],
-    ["Pintura vinilo interior y exterior", "m2", r2(areaConstruida * 2.8), 12500, "Imprimación + 2 manos (muros y cielos)", "A"],
     ["Aseo final, ajustes y entregas", "m2", areaConstruida, 3500, "Limpieza entregable + desmonte andamios", "Z"],
   ];
+  // La pintura de muros ya viene en las capas del ensamblaje de cada muro: si el
+  // takeoff la trae, la partida general de pintura NO se suma otra vez.
+  if (!lines.some((l) => /pintura/i.test(l.material))) {
+    areaLines.push(["Pintura vinilo interior y exterior", "m2", r2(areaConstruida * 2.8), 12500, "Imprimación + 2 manos (muros y cielos)", "A"]);
+  }
   for (const [desc, unit, qty, pu, det, ch] of areaLines) {
     const mat = r2(pu * 0.45), mo = r2(pu * 0.5), eq = r2(pu * 0.05);
     items.push(apuItem(`${ch}-${cod()}`, desc, unit, qty,
@@ -176,6 +180,7 @@ export function takeoffToBudget(plan: FloorPlan): ChainBudget {
       iva: 19,
       valorIVA: tot.valorIVA,
       total: tot.total,
+      ivaBase: "utilidad",
     },
     sinPrecio,
   };

@@ -59,12 +59,19 @@ export type APUBudget = {
   }>;
   resumen: {
     costosDirectos: number;
+    /** AIU total en PORCENTAJE sobre el costo directo (los pesos van en valorAIU) */
     aiuTotal: number;
     valorAIU: number;
     subtotalConAIU: number;
     iva: number;
     valorIVA: number;
     total: number;
+    /**
+     * Sobre qué se liquida el IVA — UNA sola regla:
+     *  - "utilidad": contrato de obra de bien inmueble (Colombia): solo sobre la utilidad.
+     *  - "total": donde el IVA va sobre todo el valor de la obra.
+     */
+    ivaBase?: "utilidad" | "total";
   };
   /** Materiales del takeoff SIN precio de referencia en la KB: NO entran al
    *  costo. El presupuesto los declara en vez de omitirlos en silencio, para
@@ -232,18 +239,37 @@ export function recalcItem(it: APUItem): APUItem {
   return it.escenarios ? { ...next, escenarios: escenariosDe(next) } : next;
 }
 
-export function recalcTotals(capitulos: APUBudget["capitulos"], ivaPct = 19): APUBudget["resumen"] {
-  let costosDirectos = 0, valorAIU = 0, total = 0;
+export function recalcTotals(capitulos: APUBudget["capitulos"], ivaPct = 19, ivaBase: "utilidad" | "total" = "utilidad"): APUBudget["resumen"] {
+  let costosDirectos = 0, valorAIU = 0, valorUtilidad = 0;
   for (const cap of capitulos) for (const it of cap.items) {
     const cantidad = Number(it.cantidad) || 0;
     costosDirectos += Math.round(it.costoDirecto * cantidad);
     valorAIU += Math.round((it.precioUnitarioTotal - it.costoDirecto) * cantidad);
-    total += it.subtotal;
+    valorUtilidad += Math.round((it.costoDirecto * ((Number(it.aiu?.utilidad) || 0) / 100)) * cantidad);
   }
   const subtotalConAIU = costosDirectos + valorAIU;
-  const valorIVA = Math.round((subtotalConAIU * (Number(ivaPct) || 0)) / 100);
-  return { costosDirectos, aiuTotal: valorAIU, valorAIU, subtotalConAIU, iva: ivaPct, valorIVA, total: subtotalConAIU + valorIVA };
+  const valorIVA = ivaIVA(subtotalConAIU, valorUtilidad, ivaPct, ivaBase);
+  return resumenDe(costosDirectos, valorAIU, valorUtilidad, ivaPct, ivaBase);
 }
+
+/** IVA según la regla del presupuesto (misma fórmula que lib/prices/aiu-iva.ts). */
+export function ivaIVA(subtotalConAIU: number, valorUtilidad: number, ivaPct: number, base: "utilidad" | "total" = "utilidad"): number {
+  return base === "utilidad" ? Math.round((valorUtilidad * (Number(ivaPct) || 0)) / 100) : Math.round((subtotalConAIU * (Number(ivaPct) || 0)) / 100);
+}
+
+/** Resumen de un presupuesto: una sola forma de armarlo. */
+export function resumenDe(costosDirectos: number, valorAIU: number, valorUtilidad: number, ivaPct: number, ivaBase: "utilidad" | "total"): APUBudget["resumen"] {
+  const subtotalConAIU = costosDirectos + valorAIU;
+  return {
+    costosDirectos, valorAIU, subtotalConAIU, iva: ivaPct, ivaBase,
+    aiuTotal: costosDirectos > 0 ? Math.round((valorAIU / costosDirectos) * 1000) / 10 : 0,
+    valorIVA: ivaIVA(subtotalConAIU, valorUtilidad, ivaPct, ivaBase),
+    total: subtotalConAIU + ivaIVA(subtotalConAIU, valorUtilidad, ivaPct, ivaBase),
+  };
+}
+
+/** Regla de IVA: Colombia (19 %, obra de inmueble) → solo sobre la utilidad; otro porcentaje → sobre todo el valor. */
+export const ivaBaseFor = (ivaPct: number): "utilidad" | "total" => (Number(ivaPct) === 19 ? "utilidad" : "total");
 
 /**
  * Guardrail determinista APU: corrige automáticamente el error clásico del LLM de
@@ -253,6 +279,7 @@ export function recalcTotals(capitulos: APUBudget["capitulos"], ivaPct = 19): AP
 export function sanitizeApuBudget(budget: APUBudget): APUBudget {
   let totalDirectos = 0;
   let totalAIUVal = 0;
+  let totalUtilidad = 0;
 
   for (const cap of budget.capitulos ?? []) {
     for (const it of cap.items ?? []) {
@@ -317,18 +344,13 @@ export function sanitizeApuBudget(budget: APUBudget): APUBudget {
 
       totalDirectos += Math.round(it.costoDirecto * itemQty);
       totalAIUVal += Math.round((it.precioUnitarioTotal - it.costoDirecto) * itemQty);
+      totalUtilidad += Math.round(((it.costoDirecto * (Number(it.aiu?.utilidad) || 0)) / 100) * itemQty);
     }
   }
 
   if (budget.resumen) {
-    const subtotalConAIU = totalDirectos + totalAIUVal;
     const ivaPct = Number(budget.resumen.iva) || 19;
-    const valorIVA = Math.round((subtotalConAIU * ivaPct) / 100);
-    budget.resumen.costosDirectos = totalDirectos;
-    budget.resumen.valorAIU = totalAIUVal;
-    budget.resumen.subtotalConAIU = subtotalConAIU;
-    budget.resumen.valorIVA = valorIVA;
-    budget.resumen.total = subtotalConAIU + valorIVA;
+    budget.resumen = resumenDe(totalDirectos, totalAIUVal, totalUtilidad, ivaPct, budget.resumen.ivaBase ?? ivaBaseFor(ivaPct));
   }
 
   return budget;
