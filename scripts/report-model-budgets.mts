@@ -11,7 +11,7 @@ for (const t of ARCHITECTURAL_LIBRARY) {
   const b = takeoffToBudget(plan).budget;
   const m = measurePlan(plan);
   const area = m.builtM2;
-  console.log(`\n=== ${t.name} — ${area} m² · ${m.levels} nivel(es) · ${plan.roofType} · ${m.structure}`);
+  console.log(`\n=== ${t.name}${t.enclosure ? ` [cerramiento: ${t.enclosure}]` : ""} — ${area} m² · ${m.levels} nivel(es) · ${plan.roofType} · ${m.structure}`);
   for (const c of b.capitulos) for (const it of c.items) {
     console.log(`  ${it.codigo}  ${it.descripcion.slice(0, 58).padEnd(58)} ${String(it.cantidad).padStart(10)} ${it.unidad.padEnd(4)} x ${f(it.costoDirecto).padStart(11)} = ${f(it.subtotal).padStart(13)}  (${(it.subtotal / b.resumen.total * 100).toFixed(1).padStart(4)} %)  ${it.materiales[0]?.source ?? ""}`);
   }

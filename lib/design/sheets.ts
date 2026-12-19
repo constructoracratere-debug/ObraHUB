@@ -352,7 +352,7 @@ export function sheetContents(plan: FloorPlan, opts: { urbanization?: MiniUrbani
   //    despieces — lib/structural/sheets.ts).
   if ((plan.structure?.axes?.length ?? 0) >= 2) {
     sheets.push({ code: "S-00", title: "MEMORIA GRÁFICA ESTRUCTURAL — NSR-10", prims: memoriaPrimitives(plan), pkg: "S" });
-    sheets.push({ code: "S-01", title: "PLANTA DE CIMENTACIÓN — ZAPATAS AISLADAS", prims: cimentacionPrimitives(plan), pkg: "S" });
+    sheets.push({ code: "S-01", title: plan.structure?.system === "acero_estructural" ? "PLANTA DE CIMENTACIÓN — ZAPATAS CON PEDESTAL BAJO PLACA BASE" : "PLANTA DE CIMENTACIÓN — ZAPATAS AISLADAS", prims: cimentacionPrimitives(plan), pkg: "S" });
     for (let lvl = 0; lvl < levels; lvl++) {
       if (!plan.rooms.some((r) => r.level === lvl)) continue;
       sheets.push({

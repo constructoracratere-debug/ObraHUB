@@ -50,6 +50,12 @@ const ITEM_RATE: Array<[RegExp, number, string]> = [
   [/solado|nivelaci/i, 30, "30 m²/día"],
   [/pedestal/i, 10, "10 und/día"],
   [/placa|contrapiso/i, 40, "40 m²/día (fundida placa)"],
+  [/estructura met[aá]lica|riostra/i, 600, "600 kg/día (montaje metálico)"],
+  [/pintura.*estructura met/i, Infinity, "incluida en el montaje"],
+  [/steel deck|losa aligerada/i, 60, "60 m²/día (deck + fundida)"],
+  [/malla electrosoldada/i, Infinity, "incluida en la losa"],
+  [/dry ?wall|tablero yeso/i, 25, "25 m²/día (drywall)"],
+  [/bloquel/i, 12, "12 m²/día (bloquelón)"],
   [/ladrillo/i, 800, "800 ladrillos/día"],
   [/mamposter/i, 12, "12 m²/día (mampostería)"],
   [/mortero de pega/i, Infinity, "incluido en muro"],
@@ -368,6 +374,7 @@ const STAGE_OF: Array<[RegExp, Stage]> = [
   // ACABADOS primero: "pañete"/"estuco" vienen en categoría mampostería del
   // takeoff, pero constructivamente son acabado (van DESPUÉS de instalaciones).
   [/pañete|repello|estuco|pintura|cer[áa]mica|acabado piso/i, "acabados"],
+  [/dry ?wall|tablero yeso|panel met|bloquel|aislante/i, "mamposteria"],
   [/localizaci|replanteo|cerca|campamento/i, "prelim"],
   [/excavaci|nivelaci|solado/i, "excava"],
   [/zapata|viga de cimentaci|pedestal/i, "cimenta"],
@@ -378,7 +385,7 @@ const STAGE_OF: Array<[RegExp, Stage]> = [
   [/puerta|ventana/i, "carpinteria"],
   [/aseo|limpieza|entrega/i, "entrega"],
   // estructura SIEMPRE al final: así "acero de zapata" no roba la etapa
-  [/columna|viga|losa|entrepiso|escalera|acero|fleje|alambre/i, "estructura"],
+  [/columna|viga|losa|entrepiso|escalera|acero|fleje|alambre|estructura met|steel deck/i, "estructura"],
 ];
 const stageOf = (desc: string): Stage => STAGE_OF.find(([re]) => re.test(desc))?.[1] ?? "acabados";
 

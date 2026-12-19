@@ -367,7 +367,7 @@ check("IFC tímpano sin hueco: pentágono del ancho de la casa, lados a la pendi
     })());
   }
 }
-check("LIBRERÍA ESTRUCTURAL 3D × sistema: F con perfil I + pletinas + pernos y riostras · C/E.3 con rebar COMPLETO (flejes + cadena + malla zapata + dinteles) · E.4 con guadua hueca · timber empernado", (() => {
+check("LIBRERÍA ESTRUCTURAL 3D × sistema: F con perfil I + pletinas + pernos y riostras · C/E.3 con rebar COMPLETO (flejes + cadena + malla zapata, sin dinteles) · E.4 con guadua hueca · timber empernado", (() => {
   const mk = (sys) => planToIfcFn(sanitizeFloorPlan({ ...rawPlan, levels: 1, structure: { ...rawPlan.structure, system: sys } }));
   const ac = mk("acero_estructural");
   const con = mk("concreto");
@@ -385,7 +385,7 @@ check("LIBRERÍA ESTRUCTURAL 3D × sistema: F con perfil I + pletinas + pernos y
     && /Fleje Cad/.test(mam)                     // cadenas: flejes @0.20
     && /Malla Zap Ø3\/8"/.test(mam)              // zapatas: malla ambos sentidos
     && /Ø1\/2" Pedestal/.test(mam)               // zapatas: 4Ø1/2" pedestal
-    && /Ø3\/8" Dintel/.test(mam)                 // dinteles: 2Ø3/8" sobre vanos
+    && !/Dintel/.test(mam)                      // sin armadura de dintel: los vanos van hasta la cadena
     && /Fleje [^']* G[12]/.test(mam)         // flejes: ganchos a 135° NSR-10
     && /Gancho 90°/.test(mam)                    // ganchos 90° columna → cadena
     && /Mortero de nivelación/.test(mam)         // mortero bajo zapatas

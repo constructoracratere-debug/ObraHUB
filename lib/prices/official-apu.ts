@@ -105,6 +105,12 @@ export const OFFICIAL_ITEMS: OfficialItem[] = [
   { code: "1.16.10", item: "SUMINISTRO E INSTALACION LAVAMANOS DE COLGAR INC. GRIFERIA", unit: "und", total: 106236.29, mo: 27010.75 },
   { code: "6.01.05", item: "MORTERO 1:4", unit: "m3", total: 409741.65, mo: 45186.65 },
   { code: "6.03.02", item: "SUMINISTRO FIGURADA Y AMARRE DE ACERO 60000 PSI 420 MPa", unit: "kg", total: 4427.28, mo: 1004.41 },
+  // ── Skill 3 · casa en acero (Título F): pórtico, deck y cerramiento ──
+  // (es del capítulo de vías: la única partida del catálogo con suministro, fabricación, ensamblaje y montaje por kg)
+  { code: "3.13.22", item: "SUMINISTRO, TRANSPORTE, FABRICACION, ENSAMBLAJE Y MONTAJE DE ESTRUCTURA METALICA", unit: "kg", total: 17935.72, mo: 5598.29 },
+  { code: "3.13.34", item: "PINTURA DE LA ESTRUCTURA METALICA", unit: "kg", total: 2981.73, mo: 489.81 },
+  { code: "1.03.13", item: "PLACA CON STEEL DECK 21 MPa - (3000 PSI) E=0.10 MTS", unit: "m2", total: 103271.25, mo: 22507.01 },
+  { code: "1.03.22", item: "REFUERZOS MALLA ELECTROSOLDADA", unit: "kg", total: 4814.83, mo: 834.88 },
 ];
 
 /** Un APU oficial a precios de hoy. `mat` = materiales y equipo (total − mano de obra). */
@@ -149,6 +155,14 @@ export function officialForLine(l: TakeoffLine, floorToFloor = 2.8): OfficialLin
     const a = officialApu(nearest(MUROS, l.e / 100));
     return a ? { code: a.code, pu: a.total * l.m2 / l.qty, nota: `${a.item} × ${l.m2} m²` } : null;
   }
+  // ── Skill 3 · acero estructural (PRIMERAS: el perfil A36 no es varilla ni pintura de muro) ──
+  if (/estructura met[aá]lica.*(columna|viga|riostra)|perfil (i|l) a36/i.test(m)) return pu("3.13.22", "suministro, fabricación y montaje por kg (partida del capítulo de vías)");
+  if (/pintura.*estructura met/i.test(m)) return pu("3.13.34");
+  if (/steel deck|losa aligerada/i.test(m)) return pu("1.03.13");
+  if (/malla electrosoldada/i.test(m)) return pu("1.03.22");
+  // muro en drywall (el cielo raso en drywall es otra partida: 1.13.06, más abajo)
+  if (!/cielorraso|cielo raso/i.test(m) && /dry ?wall|tablero yeso/i.test(m)) return pu("1.04.17");
+  if (/bloquel/i.test(m)) return pu("1.04.15", "el bloquelón no está en el catálogo: se paga como muro en bloque No. 5 e=0,12");
   // ── acabados de muro ──
   if (/pa[nñ]ete.*malla/i.test(m)) return pu("1.05.06");
   if (/pa[nñ]ete exterior/i.test(m)) return pu("1.05.15");

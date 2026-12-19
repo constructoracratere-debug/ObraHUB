@@ -10,10 +10,12 @@
  *  - infraestructura   (Próximamente: puentes, aeropuertos, equipamiento urbano)
  */
 
-import { sanitizeFloorPlan, type FloorPlan } from "./schema";
+import { sanitizeFloorPlan, type Enclosure, type FloorPlan } from "./schema";
+import { ACERO_LIBRARY } from "./library-acero";
 
 export type LibraryCategory =
   | "vivienda_titulo_e"
+  | "vivienda_acero"
   | "edificios_acero"
   | "salud_educacion"
   | "infraestructura";
@@ -27,6 +29,8 @@ export type LibraryTemplate = {
   levels: 1 | 2;
   roofType: "dos_aguas" | "terraza_plana";
   badge: string;
+  /** Casa en acero (Skill 3): cerramiento con el que se arma. */
+  enclosure?: Enclosure;
   /** Cuántas unidades caben en una mini-urbanización ≤ 1,900 m² sin STI */
   maxUnits1900: number;
   build: () => FloorPlan;
@@ -34,6 +38,7 @@ export type LibraryTemplate = {
 
 export const LIBRARY_CATEGORIES: Array<{ id: LibraryCategory; label: string; ready: boolean }> = [
   { id: "vivienda_titulo_e", label: "🏡 Casas Título E (Mampostería Confinada)", ready: true },
+  { id: "vivienda_acero", label: "⬛ Casas en Acero (Título F · Skill 3)", ready: true },
   { id: "edificios_acero", label: "🏢 Edificios en Acero / Concreto (Próximamente)", ready: false },
   { id: "salud_educacion", label: "🏥 Hospitales & Universidades (Próximamente)", ready: false },
   { id: "infraestructura", label: "🌉 Puentes & Aeropuertos (Próximamente)", ready: false },
@@ -507,4 +512,6 @@ export const ARCHITECTURAL_LIBRARY: LibraryTemplate[] = [
         ] },
       }),
   },
+  // ── SKILL 3: casas modernas en acero (lib/design/library-acero.ts) ──
+  ...ACERO_LIBRARY,
 ];

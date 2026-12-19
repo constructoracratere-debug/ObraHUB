@@ -78,8 +78,9 @@ ok("un material sin partida oficial se marca como referencia, nunca como oficial
 });
 
 // ── Las casas modelo de la biblioteca ─────────────────────────────────────
-const casas = ARCHITECTURAL_LIBRARY.map((t) => ({ t, plan: t.build() }));
-ok("la biblioteca trae las 6 casas modelo", () => { assert.equal(casas.length, 6); });
+// Las casas de mampostería (Título E); las de acero tienen su propia prueba (test-skill3.mts)
+const casas = ARCHITECTURAL_LIBRARY.filter((t) => t.category === "vivienda_titulo_e").map((t) => ({ t, plan: t.build() }));
+ok("la biblioteca trae las 6 casas modelo de mampostería", () => { assert.equal(casas.length, 6); });
 
 for (const { t, plan } of casas) {
   ok(`Casa modelo "${t.name}": todo con precio oficial, suma que cierra y $/m² coherente`, () => {

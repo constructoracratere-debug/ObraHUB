@@ -204,13 +204,13 @@ export function gateDraft(plan: FloorPlan): Gate {
     {
       // Skill 1 = viviendas 1-2 pisos (Título E). Skill 2 = VIS 5-20.
       id: "niveles-skill",
-      label: plan.skill === 2 ? "VIS 5-20 pisos (Skill 2 · Título C/F)" : "Vivienda 1-2 pisos (Skill 1 · Título E)",
+      label: plan.skill === 2 ? "VIS 5-20 pisos (Skill 2 · Título C/F)" : plan.skill === 3 ? "Casa en acero 1-3 pisos (Skill 3 · Título F)" : "Vivienda 1-2 pisos (Skill 1 · Título E)",
       pass: plan.skill === 2
         ? (plan.levels ?? 1) >= 5 && (plan.levels ?? 1) <= 20
-        : (plan.levels ?? 1) <= 2,
+        : (plan.levels ?? 1) <= (plan.skill === 3 ? 3 : 2),
       detail: plan.skill === 2
         ? (plan.levels ?? 1) >= 5 && (plan.levels ?? 1) <= 20 ? `${plan.levels} pisos` : "VIS requiere 5-20 pisos"
-        : (plan.levels ?? 1) <= 2 ? `${plan.levels} nivel(es)` : "3+ pisos = Skill 2 (VIS · Títulos C/F)",
+        : (plan.levels ?? 1) <= (plan.skill === 3 ? 3 : 2) ? `${plan.levels} nivel(es)` : `${plan.skill === 3 ? "4+ pisos = Skill 2 (VIS · Títulos C/F)" : "3+ pisos = Skill 2 (VIS · Títulos C/F)"}`,
     },
     ...(plan.skill === 2 ? [{
       // Skill 2: la PLANTA TIPO es la esencia del producto VIS

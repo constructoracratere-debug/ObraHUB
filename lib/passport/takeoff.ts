@@ -11,7 +11,7 @@
  * 0.30×0.24×0.10 m con 1.5% mortero de pega por m².
  */
 import type { FloorPlan } from "../design/schema";
-import { WALL_ASSEMBLIES, CONCRETE, MATERIALS } from "../design/materials";
+import { WALL_ASSEMBLIES, CONCRETE, MATERIALS, STEEL, STEEL_KG_M, wallAssemblyOf } from "../design/materials";
 import { structureOf } from "../design/geometry";
 
 export type TakeoffLine = {
@@ -37,7 +37,11 @@ export function takeoff(plan: FloorPlan): TakeoffLine[] {
     else out.push(l);
   };
   const asmKeys = Object.keys(WALL_ASSEMBLIES) as Array<keyof typeof WALL_ASSEMBLIES>;
-  const asm = (plan.structure?.system && WALL_ASSEMBLIES[plan.structure.system as keyof typeof WALL_ASSEMBLIES]) ?? WALL_ASSEMBLIES[asmKeys[0]];
+  // Skill 3 (acero): la fachada sigue el cerramiento elegido (bloquelón o drywall).
+  const sysName0 = plan.structure?.system ?? "";
+  const enclosure = plan.structure?.enclosure ?? "drywall";
+  const steel = sysName0 === "acero_estructural";
+  const asm = steel ? wallAssemblyOf("acero_estructural", enclosure) : (sysName0 ? WALL_ASSEMBLIES[sysName0 as keyof typeof WALL_ASSEMBLIES] ?? WALL_ASSEMBLIES[asmKeys[0]] : WALL_ASSEMBLIES[asmKeys[0]]);
   const { width: W, depth: D } = plan.outline;
   const fft = plan.floorToFloor;
   const levels = Math.max(1, plan.levels);
@@ -64,21 +68,23 @@ export function takeoff(plan: FloorPlan): TakeoffLine[] {
       // Un acabado de milímetros (pintura, estuco, pañete) se mide y se paga por m², NUNCA por m³:
       // medido en volumen su precio caía en el de un mortero y salía 20 veces caro.
       const isAcabado = /pintura|estuco|pa[nñ]ete|repello|sellador|impermeabili/i.test(layer.name);
+      // Skill 3: drywall, panel, aislante y bloquelón también se miden (y se pagan) por m².
+      const isCerramiento = /dry ?wall|tablero yeso|panel met[aá]lico|aislante|bloquel/i.test(layer.name);
       const material = layer.name.replace(/ e=[0-9.,]+\s*cm/i, "").trim(); // "Pañete interior 1:4 e=1,5cm" = "Pañete interior 1:4"
       add({
         category: "mamposteria",
         material,
-        unit: isLadrillo ? "und" : isAcabado ? "m2" : "m3",
-        qty: isLadrillo ? r2(vol / 0.0024) : isAcabado ? r2(area) : r2(vol), // H-10 macizo 0.30×0.20×0.40 equiv ≈ 2.4 L útil c/pegante
+        unit: isLadrillo ? "und" : isAcabado || isCerramiento ? "m2" : "m3",
+        qty: isLadrillo ? r2(vol / 0.0024) : isAcabado || isCerramiento ? r2(area) : r2(vol), // H-10 macizo 0.30×0.20×0.40 equiv ≈ 2.4 L útil c/pegante
         // el APU oficial del muro es por m²: se guarda la superficie y el espesor
-        ...(isLadrillo ? { m2: r2(area), e: r2(layer.thickness * 100) } : {}),
+        ...(isLadrillo || /bloquel/i.test(layer.name) ? { m2: r2(area), e: r2(layer.thickness * 100) } : {}),
         detail: `Muro ${label === "ext" ? "exterior" : "interior"}: ${r2(area)} m² × e=${r2(layer.thickness * 100)} cm (${label === "ext" ? asm.ext.label : asm.int.label})`,
       });
     }
   }
   // El pañete genérico SOLO si el ensamblaje del sistema no trae sus propias capas
   // (con ellas se contaba dos veces la misma superficie).
-  if (!out.some((l) => /pa[nñ]ete|repello/i.test(l.material))) {
+  if (!steel && !out.some((l) => /pa[nñ]ete|repello/i.test(l.material))) {
     add({ category: "mamposteria", material: "Pañete mortero 1:4", unit: "m2", qty: r2(extArea + intArea * 2), detail: "Dos caras, e=2cm (Plazola)" });
   }
 
@@ -146,6 +152,46 @@ export function takeoff(plan: FloorPlan): TakeoffLine[] {
   const beamLen = (vs.reduce((s, x) => s + D - 2 * te, 0) + hs.reduce((s, y) => s + W - 2 * te, 0)) * levels;
   const vCol = nCol * CONCRETE.column.w * CONCRETE.column.d * fft * levels;
   const vBeam = beamLen * CONCRETE.beam.w * CONCRETE.beam.d;
+  if (steel) {
+    // ── SKILL 3 · TÍTULO F: pórtico en perfil I + riostras, losa aligerada sobre deck ──
+    const plateKg = Math.round(STEEL.plate ** 2 * 0.012 * STEEL.rho * 100) / 100;
+    add({ category: "estructura", material: "Estructura metálica A36 — columnas I 160×160", unit: "kg", qty: r2(geo.nodes.length * (fft * levels * STEEL_KG_M.column + plateKg)), detail: `${geo.nodes.length} columnas × ${r2(fft)} m × ${levels} nivel(es) × ${r2(STEEL_KG_M.column)} kg/m + placas base` });
+    let beamLen = 0;
+    for (const y of geo.ys) beamLen += (geo.xs[geo.xs.length - 1] - geo.xs[0]) * levels;
+    for (const x of geo.xs) beamLen += (geo.ys[geo.ys.length - 1] - geo.ys[0]) * levels;
+    beamLen = r2(beamLen);
+    add({ category: "estructura", material: "Estructura metálica A36 — vigas I 200×100", unit: "kg", qty: r2(beamLen * STEEL_KG_M.beam), detail: `${beamLen} ml de viga × ${r2(STEEL_KG_M.beam)} kg/m (${levels} nivel(es))` });
+    // Riostras en vanos perimetrales alternados (la misma regla que dibuja el IFC)
+    let braceLen = 0, nBr = 0;
+    const rise = fft - 0.45;
+    for (let i = 0; i + 1 < geo.xs.length; i++) { braceLen += 2 * Math.hypot(geo.xs[i + 1] - geo.xs[i], rise); nBr += 2; }
+    for (let j = 0; j + 1 < geo.ys.length; j++) { braceLen += 2 * Math.hypot(geo.ys[j + 1] - geo.ys[j], rise); nBr += 2; }
+    braceLen = r2(braceLen * levels);
+    if (nBr > 0) add({ category: "estructura", material: "Estructura metálica A36 — riostras L 50×50×5", unit: "kg", qty: r2(braceLen * STEEL_KG_M.brace), detail: `${nBr * levels} riostras perimetrales, ${braceLen} ml × ${r2(STEEL_KG_M.brace)} kg/m` });
+    const kgTotal = r2(out.filter((l) => /Estructura met[aá]lica/.test(l.material)).reduce((a, l) => a + l.qty, 0));
+    add({ category: "estructura", material: "Pintura de estructura metálica (anticorrosiva)", unit: "kg", qty: kgTotal, detail: "Por kg de estructura: limpieza + imprimante + 2 manos" });
+    // Cimentación: zapata + pedestal de concreto bajo cada placa base, con su refuerzo
+    const ped = CONCRETE.pedestal;
+    const vPed = r2(geo.nodes.length * (ped.pad * ped.pad * ped.thickness + 0.30 * 0.30 * ped.height));
+    add({ category: "estructura", material: "Concreto 3000 PSI — zapatas", unit: "m3", qty: vPed, detail: `${geo.nodes.length} zapatas ${ped.pad}×${ped.pad}×${ped.thickness} + pedestal 0.30×0.30×${ped.height}` });
+    add({ category: "estructura", material: "Acero refuerzo 60000 PSI", unit: "kg", qty: r2(vPed * 100), detail: `${r2(vPed)} m³ × cuantía 100 kg/m³` });
+    add({ category: "estructura", material: "Mortero de nivelación 1:4 zapatas e=3cm", unit: "m3", qty: r2(geo.nodes.length * (ped.pad + 0.1) ** 2 * 0.03), detail: `${geo.nodes.length} zapatas × e=3cm` });
+    // Piso del primer nivel sobre terreno y losas aligeradas (entrepisos + cubierta plana)
+    const planta = W * D;
+    add({ category: "estructura", material: "Concreto 3000 PSI — losas", unit: "m3", qty: r2(planta * 0.10), detail: `1 losa e=10cm de piso sobre terreno (${r2(planta)} m²)` });
+    const nDeck = plan.roofType === "terraza_plana" ? levels : Math.max(0, levels - 1);
+    if (nDeck > 0) {
+      add({ category: "estructura", material: "Losa aligerada sobre steel deck e=10cm", unit: "m2", qty: r2(planta * nDeck), detail: `${nDeck} losa(s) aligerada(s): deck metálico + malla + concreto e=10cm` });
+      add({ category: "estructura", material: "Malla electrosoldada en losa deck", unit: "kg", qty: r2(planta * nDeck * 3.95), detail: `${r2(planta * nDeck)} m² × 3,95 kg/m²` });
+    }
+    add({ category: "estructura", material: "Impermeabilización asfáltica contrapiso", unit: "m2", qty: r2(W * D), detail: `Película e=1.5mm bajo placa de piso` });
+    const stairRoomsS = plan.rooms.filter((r) => r.type === "escalera");
+    if (stairRoomsS.length > 0) {
+      const stairVol = r2(stairRoomsS.reduce((a, r) => a + Math.min(r.width, r.depth) * Math.hypot(Math.max(r.width, r.depth), fft) * 0.22, 0));
+      add({ category: "estructura", material: "Concreto 3000 PSI — escalera monolítica", unit: "m3", qty: stairVol, detail: `${stairRoomsS.length} tramo(s) de escalera` });
+      add({ category: "estructura", material: "Acero refuerzo escalera Ø1/2 y Ø3/8", unit: "kg", qty: r2(stairVol * 110), detail: `Longitudinal diagonal + transversal` });
+    }
+  } else {
   // Losa maciza: una por entrepiso. Con cubierta de teja sobre cerchas el último
   // nivel NO lleva losa (el techo es la cubierta de madera); con terraza plana sí.
   const nLosas = plan.roofType === "terraza_plana" ? levels : Math.max(0, levels - 1);
@@ -181,6 +227,8 @@ export function takeoff(plan: FloorPlan): TakeoffLine[] {
     const stairVol = r2(stairRooms.reduce((s, r) => s + Math.min(r.width, r.depth) * Math.hypot(Math.max(r.width, r.depth), fft) * 0.22, 0));
     add({ category: "estructura", material: "Concreto 3000 PSI — escalera monolítica", unit: "m3", qty: stairVol, detail: `${stairRooms.length} tramo(s) de escalera` });
     add({ category: "estructura", material: "Acero refuerzo escalera Ø1/2\" y Ø3/8\"", unit: "kg", qty: r2(stairVol * 110), detail: `Longitudinal diagonal + transversal` });
+  }
+
   }
 
   // ── CARPINTERÍA: puertas, ventanas ───────────────────────────────────────

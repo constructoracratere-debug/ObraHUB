@@ -51,6 +51,14 @@ export const MAT3D: Record<string, Mat3D> = {
   [MATERIALS.concreto]: { hex: 0xb6b3a8, roughness: 0.88, metalness: 0.0, label: "Concreto 3000 PSI" },
   [MATERIALS.losa]: { hex: 0xc4c1b6, roughness: 0.85, metalness: 0.0, label: "Losa de concreto" },
   "Losa ligera steel deck": { hex: 0xb9bcc2, roughness: 0.7, metalness: 0.2, label: "Losa ligera steel deck" },
+  "Losa aligerada steel deck": { hex: 0xb9bcc2, roughness: 0.7, metalness: 0.2, label: "Losa aligerada sobre deck" },
+  // ── Skill 3 · casa moderna en acero: negro por fuera, blanco por dentro ──
+  "Panel metálico prepintado negro mate": { hex: 0x1b1b1d, roughness: 0.62, metalness: 0.25, label: "Panel metálico negro mate" },
+  "Pintura fachada negro mate": { hex: 0x1b1b1d, roughness: 0.7, metalness: 0.0, label: "Fachada negro mate" },
+  "Bloquelón e=14cm": { hex: 0xb4b1a8, roughness: 0.9, metalness: 0.0, label: "Bloquelón" },
+  "Muro en drywall 1/2 pulg doble cara": { hex: 0xf4f4f2, roughness: 0.5, metalness: 0.0, label: "Drywall" },
+  "Tablero yeso 12.7mm": { hex: 0xf4f4f2, roughness: 0.5, metalness: 0.0, label: "Tablero de yeso" },
+  "Aislante lana de roca 50mm + montantes C 89mm": { hex: 0xd9c27a, roughness: 0.95, metalness: 0.0, label: "Aislante + steel framing" },
   [MATERIALS.acero]: { hex: 0x9fa8b0, roughness: 0.38, metalness: 0.85, label: "Acero galvanizado" },
   // ── Carpintería ──────────────────────────────────────────────────────
   [MATERIALS.vidrio]: { hex: 0xaed6e8, roughness: 0.06, metalness: 0.1, opacity: 0.32, label: "Vidrio templado 6mm" },
@@ -121,8 +129,12 @@ export function mat3d(name?: string): Mat3D {
 }
 
 /** Muro DOMINANTE por sistema (Título E): lo que el muro "es" a la vista. */
-export function wallMatOf(system: string, face: "ext" | "int" = "ext"): string {
+export function wallMatOf(system: string, face: "ext" | "int" = "ext", enclosure?: "bloquelon" | "drywall"): string {
   switch (system) {
+    case "acero_estructural":
+      // Skill 3: la fachada lee negro mate (panel o pintura) y por dentro va blanco.
+      if (face === "int") return "Muro en drywall 1/2 pulg doble cara";
+      return enclosure === "drywall" ? "Panel metálico prepintado negro mate" : "Pintura fachada negro mate";
     case "bahareque_encamisado":
       // El muro LEE como bahareque: guadua a la vista del diafragma.
       return face === "ext" ? MATERIALS.guaduaMat : "Esterilla de guadua + montantes 0.08";
@@ -136,6 +148,7 @@ export function wallMatOf(system: string, face: "ext" | "int" = "ext"): string {
 
 /** Cubierta por sistema: teja de barro (cafetera) salvo steel framing. */
 export function roofMatOf(system: string): string {
+  if (system === "acero_estructural") return "Losa aligerada steel deck";
   return system === "acero_liviano" ? "Teja fibrocemento" : "Teja de barro";
 }
 

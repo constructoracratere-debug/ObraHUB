@@ -74,7 +74,8 @@ export function structureOf(plan: FloorPlan): StructureGeo {
   // con ejes intermedios — antes una casa 12×9 sin retícula salía con 4
   // columnas y luces de 9 m: ilegal.
   const hLibre = plan.floorToFloor - 0.25; // menos el canto de la viga de amarre
-  const maxSpan = Math.min(35 * te, 1.5 * hLibre, 4.0);
+  // En acero (Título F) manda el pórtico: luces de hasta 6.0 m sin columnas de confinamiento.
+  const maxSpan = kind === "steel" ? 6.0 : Math.min(35 * te, 1.5 * hLibre, 4.0);
   // Tolerancia de 0.30 m cuando el plano YA trae ejes definidos para no
   // duplicar columnas en un vano de 4.10 m.
   const triggerSpan = rawXs.length >= 2 || rawYs.length >= 2 ? maxSpan + 0.30 : maxSpan;

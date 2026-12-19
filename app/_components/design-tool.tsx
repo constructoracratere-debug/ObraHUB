@@ -238,7 +238,7 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
   const [revisions, setRevisions] = useState<RevisionLog[]>(restored?.revisions ?? []);
   const [revBusy, setRevBusy] = useState(false);
   // Vista del centro: planta, corte, fachadas o LÁMINA completa.
-  const [skill, setSkill] = useState<1 | 2>(1);
+  const [skill, setSkill] = useState<1 | 2 | 3>(1);
   const [freestyleOpen, setFreestyleOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [libCat, setLibCat] = useState<LibraryCategory>("vivienda_titulo_e");
@@ -276,17 +276,18 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
       const saved = localStorage.getItem(`obrahub-skill-${projectSlug}`);
       if (saved === "0") setFreestyleOpen(true);
       else if (saved === "2") { setFreestyleOpen(false); setSkill(2); }
+      else if (saved === "3") { setFreestyleOpen(false); setSkill(3); }
       else if (saved === "1") { setFreestyleOpen(false); setSkill(1); }
     } catch { /* ignore */ }
   }, [projectSlug]);
 
-  const onChangeSkill = (val: "0" | "1" | "2") => {
+  const onChangeSkill = (val: "0" | "1" | "2" | "3") => {
     if (plan && ((val === "0" && !freestyleOpen) || (val !== "0" && freestyleOpen))) {
       if (!window.confirm("Ya tienes un diseño en curso en este proyecto. ¿Seguro que quieres cambiar de Skill?")) return;
     }
     if (projectSlug) { try { localStorage.setItem(`obrahub-skill-${projectSlug}`, val); } catch { /* ignore */ } }
     if (val === "0") { setFreestyleOpen(true); }
-    else { setFreestyleOpen(false); setSkill(val === "2" ? 2 : 1); }
+    else { setFreestyleOpen(false); setSkill(val === "3" ? 3 : val === "2" ? 2 : 1); }
   };
   const [view, setView] = useState<"planta" | "corte" | "fachadas" | "lamina" | "pasaporte" | "split" | "three" | "conocimiento">("split");
   // 🖨️ Vista previa de IMPRESIÓN B/N: curaduría imprime en láser blanco y
@@ -842,6 +843,8 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
                 ? "🌿 SKILL 0.0 · FREESTYLE ESTRUCTURAL — GUADUA (G.12) · TIMBERFRAME (G) · STEELFRAME (F) · UMBRALES, PARADEROS, KIOSKOS, GRADAS"
                 : skill === 1
                   ? "🎯 SKILL 1 · CASAS DE 1–2 PISOS · NSR-10 TÍTULO E — MAMPOSTERÍA CONFINADA (E.3) · BAHAREQUE ENCEMENTADO (E.4)"
+                  : skill === 3
+                    ? "⬛ SKILL 3 · CASA MODERNA EN ACERO 1–3 PISOS · NSR-10 TÍTULO F — PÓRTICO I + RIOSTRAS · LOSA SOBRE DECK · CERRAMIENTO BLOQUELÓN O DRYWALL"
                   : "🏘️ SKILL 2 · MAMPOSTERÍA CONFINADA EN MASA (≤ 1,900 m² · SIN STI) · NSR-10 TÍTULO E — 9 FASES NATURALES"}
         </p>
         <div className="flex shrink-0 items-center gap-2">
@@ -853,15 +856,33 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
           >
             📚 Biblioteca
           </button>
+          {plan?.structure?.system === "acero_estructural" && plan.structure && (
+            <label className="flex items-center gap-1.5 text-[10px] font-semibold text-slate-400">
+              <span>Cerramiento:</span>
+              <select
+                value={plan.structure.enclosure ?? "drywall"}
+                onChange={(e) => {
+                  const enclosure = e.target.value === "bloquelon" ? "bloquelon" : "drywall";
+                  // cambia muros, 3D, IFC y presupuesto a la vez
+                  applyPlan(sanitizeFloorPlan({ ...plan, structure: { ...plan.structure, enclosure } }));
+                }}
+                className="rounded-lg border border-white/15 bg-[#0a1224] px-2.5 py-1 text-[10.5px] font-bold text-emerald-200 outline-none focus:border-emerald-400/50"
+              >
+                <option value="bloquelon">Bloquelón</option>
+                <option value="drywall">Drywall + steel framing</option>
+              </select>
+            </label>
+          )}
           <label className="flex items-center gap-1.5 text-[10px] font-semibold text-slate-400">
             <span>Skill:</span>
             <select
               value={freestyleOpen ? "0" : String(skill)}
-              onChange={(e) => onChangeSkill(e.target.value as "0" | "1" | "2")}
+              onChange={(e) => onChangeSkill(e.target.value as "0" | "1" | "2" | "3")}
               className="rounded-lg border border-white/15 bg-[#0a1224] px-2.5 py-1 text-[10.5px] font-bold text-emerald-200 outline-none focus:border-emerald-400/50"
             >
               <option value="1">🎯 Skill 1 · Casa individual 1–2 pisos (NSR-10 Título E)</option>
               <option value="2">🏘️ Skill 2 · Conjunto en Masa ≤ 1,900 m² (Mampostería Confinada · Sin STI)</option>
+              <option value="3">⬛ Skill 3 · Casa moderna en acero 1–3 pisos (NSR-10 Título F)</option>
               <option value="0">🌿 Skill 0.0 · Freestyle (Guadua · Timber · Steel)</option>
             </select>
           </label>
@@ -1344,7 +1365,7 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
               <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
                 <div>
                   <h3 className="text-sm font-bold text-white">📚 Biblioteca de Tipologías Arquitectónicas ObraHub</h3>
-                  <p className="text-[11px] text-slate-400">Carga una casa tipo verificada (NSR-10 Título E) en 1 clic para Skill 1 o para armar Mini-Urbanizaciones en Skill 2.</p>
+                  <p className="text-[11px] text-slate-400">Carga una casa tipo verificada en 1 clic: mampostería confinada (NSR-10 Título E) para Skill 1 y 2, o moderna en acero (Título F) para la Skill 3.</p>
                 </div>
                 <button type="button" onClick={() => setLibraryOpen(false)} className="rounded-lg bg-white/10 px-2.5 py-1 text-xs text-slate-300 hover:bg-white/20">✕</button>
               </div>
@@ -1365,7 +1386,7 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
                 ))}
               </div>
               <div className="flex-1 overflow-y-auto p-5">
-                {libCat !== "vivienda_titulo_e" ? (
+                {libCat !== "vivienda_titulo_e" && libCat !== "vivienda_acero" ? (
                   <div className="rounded-2xl border border-dashed border-white/15 bg-white/[0.02] p-10 text-center">
                     <p className="text-sm font-semibold text-white">Categoría en hoja de ruta ObraHub</p>
                     <p className="mx-auto mt-1 max-w-md text-xs text-slate-400">
@@ -1379,6 +1400,11 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
                       const pw = sample.outline.width, pd = sample.outline.depth;
                       const isFlat = tpl.roofType === "terraza_plana";
                       const is2 = tpl.levels === 2;
+                      // Skill 3: la casa en acero lee blanco y negro (fachada negra, vidrio, losa clara)
+                      const acero = tpl.category === "vivienda_acero";
+                      const cFront = acero ? "#1b1b1d" : "#e2e8f0", cFrontSt = acero ? "#3a3a3f" : "#94a3b8";
+                      const cSide = acero ? "#2b2b30" : "#94a3b8", cSideSt = acero ? "#4b4b52" : "#64748b";
+                      const cDoor = acero ? "#f8fafc" : "#7c2d12";
                       return (
                       <div key={tpl.id} className="flex flex-col justify-between rounded-xl border border-white/10 bg-white/[0.03] p-4 transition hover:border-emerald-400/40">
                         <div>
@@ -1394,16 +1420,16 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
                               {/* Fachada frontal izquierda (iluminada) */}
                               <polygon
                                 points={is2 ? "36,74 92,92 92,46 36,28" : "36,76 92,92 92,62 36,46"}
-                                fill="#e2e8f0" stroke="#94a3b8" strokeWidth="0.8"
+                                fill={cFront} stroke={cFrontSt} strokeWidth="0.8"
                               />
                               {/* Fachada lateral derecha (en sombra) */}
                               <polygon
                                 points={is2 ? "92,92 146,74 146,28 92,46" : "92,92 146,76 146,46 92,62"}
-                                fill="#94a3b8" stroke="#64748b" strokeWidth="0.8"
+                                fill={cSide} stroke={cSideSt} strokeWidth="0.8"
                               />
                               {/* Ventanales + puerta en fachada frontal */}
-                              <polygon points="44,76 55,80 55,62 44,58" fill="#7c2d12" />
-                              <polygon points="62,78 84,85 84,68 62,61" fill="#38bdf8" fillOpacity="0.65" stroke="#0284c7" strokeWidth="0.7" />
+                              <polygon points="44,76 55,80 55,62 44,58" fill={cDoor} />
+                              <polygon points={acero ? "60,80 88,88 88,58 60,50" : "62,78 84,85 84,68 62,61"} fill="#38bdf8" fillOpacity="0.65" stroke="#0284c7" strokeWidth="0.7" />
                               {/* Ventanal + balcón voladizo vidrio en P2 */}
                               {is2 && (
                                 <>
@@ -1449,12 +1475,22 @@ function DesignToolInner({ projectSlug, initialPrompt }: { projectSlug?: string;
                           </div>
                           <h4 className="mt-2.5 text-sm font-bold text-white">{tpl.name}</h4>
                           <p className="mt-1 text-[11px] leading-relaxed text-slate-400">{tpl.subtitle}</p>
-                          <p className="mt-2 text-[10.5px] text-sky-300">🏘️ En Skill 2: hasta {tpl.maxUnits1900} casas (≤ 1,900 m² sin STI)</p>
+                          {acero ? (
+                            <p className="mt-2 text-[10.5px] text-slate-300">⬛ Skill 3 · Título F: pórtico de acero + losa sobre deck · cerramiento en {tpl.enclosure === "bloquelon" ? "bloquelón" : "drywall"}</p>
+                          ) : (
+                            <p className="mt-2 text-[10.5px] text-sky-300">🏘️ En Skill 2: hasta {tpl.maxUnits1900} casas (≤ 1,900 m² sin STI)</p>
+                          )}
                         </div>
                         <button
                           type="button"
                           onClick={() => {
                             const built = tpl.build();
+                            // una casa en acero activa la Skill 3 en este proyecto (sin pedir confirmación: es deliberado)
+                            if (tpl.category === "vivienda_acero") {
+                              setFreestyleOpen(false);
+                              setSkill(3);
+                              try { if (projectSlug) localStorage.setItem(`obrahub-skill-${projectSlug}`, "3"); } catch { /* ignore */ }
+                            }
                             applyPlan(built);
                             setLocation(`${built.site?.city ?? "Chía"}, ${built.site?.department ?? "Cundinamarca"}`);
                             setPrompt(`${tpl.name} — ${tpl.subtitle}`);
@@ -1809,7 +1845,7 @@ type Review = {
 } | null;
 
 function StagePanel(props: {
-  skill: 1 | 2;
+  skill: 1 | 2 | 3;
   stage: Stage; prompt: string; setPrompt: (v: string) => void;
   location: string; setLocation: (v: string) => void;
   siteMemo: SiteMemo | null; plan: FloorPlan | null;

@@ -18,7 +18,7 @@
 import type { FloorPlan } from "../design/schema";
 import type { Prim } from "../design/views";
 import { deadLoads, liveLoads, seismicWeight, combos, columnCheck } from "./loads";
-import { CONCRETE } from "../design/materials";
+import { CONCRETE, STEEL, STEEL_KG_M } from "../design/materials";
 import { STRUCTURE_LABELS } from "../design/schema";
 
 /** Ejes (vertical/horizontal) con fallback de retícula razonable. */
@@ -549,6 +549,7 @@ function primsBoundsOf(prims: Prim[]): { minX: number; minY: number; maxX: numbe
 /** S-05 — DESPIECES: cuadros de vigas, columnas y zapatas por retícula,
  *  banco de barras y esquema de refuerzo — en cuadrícula 2×2 (QA de plot). */
 export function despiecesPrimitives(plan: FloorPlan): Prim[] {
+  if (plan.structure?.system === "acero_estructural") return despiecesAceroPrimitives(plan);
   const { vX, hY, labelsX, labelsY } = axesOf(plan);
   const W = plan.outline.width;
   const D = plan.outline.depth;
@@ -708,5 +709,56 @@ export function despiecesPrimitives(plan: FloorPlan): Prim[] {
     { code: "C", title: `DESPIECE DE COLUMNAS (${nCols} u. · PATAS L)`, prims: b2 },
     { code: "T", title: `BANCO DE BARRAS Y PEDIDO (CURADURÍA)`, prims: b3 },
     { code: "E", title: `EJES DE VIGAS Y ESPECIFICACIONES NSR-10`, prims: b4 },
+  ]);
+}
+
+/** S-05 (Skill 3 · Título F) — DESPIECE DE ACERO: perfiles, longitudes, pesos,
+ *  placas base y cimentación por eje. La numeración DEFINITIVA la diseña y
+ *  firma el ingeniero matriculado. */
+function despiecesAceroPrimitives(plan: FloorPlan): Prim[] {
+  const { vX, hY } = axesOf(plan);
+  const W = plan.outline.width;
+  const D = plan.outline.depth;
+  const levels = Math.max(1, plan.levels ?? 1);
+  const fft = plan.floorToFloor || 2.8;
+  const nCols = vX.length * hY.length;
+  const colKg = Math.round(STEEL_KG_M.column * 10) / 10, vigKg = Math.round(STEEL_KG_M.beam * 10) / 10, rioKg = Math.round(STEEL_KG_M.brace * 100) / 100;
+  const lenCol = Math.round(nCols * fft * levels * 100) / 100;
+  const lenVig = Math.round((hY.length * W + vX.length * D) * levels * 100) / 100;
+  const nRio = 2 * Math.max(0, vX.length - 1) + 2 * Math.max(0, hY.length - 1);
+  const lenRio = Math.round(nRio * levels * Math.hypot(Math.min(W, D) / Math.max(1, Math.min(vX.length, hY.length) - 1), fft - 0.45) * 100) / 100;
+  const totKg = Math.round(lenCol * STEEL_KG_M.column + lenVig * STEEL_KG_M.beam + lenRio * STEEL_KG_M.brace);
+  const b1: Prim[] = [], b2: Prim[] = [], b3: Prim[] = [], b4: Prim[] = [];
+  tabla(b1, 0, 0, `DESPIECE DE PERFILES — TOTAL ${totKg.toLocaleString("es-CO")} kg (${(totKg / 1000).toFixed(1)} t)`,
+    ["PERFIL", "n", "L (m)", "kg/m", "kg"],
+    [
+      ["Columna I 160×160×8×12", String(nCols * levels), String(lenCol), String(colKg), String(Math.round(lenCol * STEEL_KG_M.column))],
+      ["Viga I 200×100×6×9", String((vX.length + hY.length) * levels), String(lenVig), String(vigKg), String(Math.round(lenVig * STEEL_KG_M.beam))],
+      ["Riostra L 50×50×5", String(nRio * levels), String(lenRio), String(rioKg), String(Math.round(lenRio * STEEL_KG_M.brace))],
+    ], [1.95, 0.5, 0.8, 0.6, 0.8]);
+  tabla(b2, 0, 0, "UNIONES Y PLACAS",
+    ["ELEMENTO", "DIMENSIÓN", "n", "PERNOS"],
+    [
+      ["Placa base", "220×220 e=12", String(nCols), "2 anclajes A325 Ø5/8"],
+      ["Pletina de riostra", "260×260 e=8", String(nRio * levels * 2), "2 A325 Ø5/8 c/u"],
+      ["Unión viga-columna", "articulada (F.4)", String((vX.length * hY.length) * levels), "según diseño"],
+    ], [1.5, 1.25, 0.6, 1.5]);
+  const ped = CONCRETE.pedestal;
+  tabla(b3, 0, 0, "CIMENTACIÓN Y LOSAS",
+    ["ELEMENTO", "DIMENSIÓN", "n / área", "NOTA"],
+    [
+      ["Zapata de concreto", `${ped.pad}×${ped.pad}×${ped.thickness}`, String(nCols), "21 MPa"],
+      ["Pedestal", "0.30×0.30×" + ped.height, String(nCols), "21 MPa"],
+      ["Losa sobre deck", `e=${STEEL.deck.thickness * 100} cm`, `${Math.round(W * D * levels)} m²`, "malla electrosoldada"],
+    ], [1.5, 1.35, 1.0, 1.0]);
+  b4.push({ t: "T", l: "S-DESPIECE", x: 0, y: 0, h: 0.12, s: `Retícula ${vX.length} ejes en X × ${hY.length} ejes en Y · ${levels} nivel(es) · altura piso a piso ${fft.toFixed(2)} m` });
+  b4.push({ t: "T", l: "S-DESPIECE", x: 0, y: -0.25, h: 0.12, s: `Luces: X ${vX.slice(1).map((v, i) => (v - vX[i]).toFixed(2)).join(" · ") || "—"} m · Y ${hY.slice(1).map((v, i) => (v - hY[i]).toFixed(2)).join(" · ") || "—"} m` });
+  b4.push({ t: "T", l: "S-DESPIECE", x: 0, y: -3.6, h: 0.12, s: "NSR-10 Título F · Acero ASTM A36 · uniones articuladas con pletinas y pernos A325 (F.4)" });
+  b4.push({ t: "T", l: "S-DESPIECE", x: 0, y: -3.85, h: 0.12, s: "Predimensionamiento: la sección definitiva y el diseño sismo-resistente los firma el ingeniero." });
+  return gridBoxes([
+    { code: "P", title: "DESPIECE DE PERFILES", prims: b1 },
+    { code: "U", title: "UNIONES Y PLACAS", prims: b2 },
+    { code: "C", title: "CIMENTACIÓN Y LOSAS", prims: b3 },
+    { code: "E", title: "RETÍCULA Y ESPECIFICACIONES NSR-10 TÍTULO F", prims: b4 },
   ]);
 }

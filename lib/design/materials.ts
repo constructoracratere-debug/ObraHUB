@@ -7,7 +7,7 @@
  * Neufert/Panero — seleccionables por nombre en el visor IFC propio.
  */
 
-import type { StructuralSystem } from "./schema";
+import type { Enclosure, StructuralSystem } from "./schema";
 
 export type MaterialSpec = { name: string; thickness: number };
 
@@ -70,6 +70,45 @@ const LADRILLO_INT_MASA: WallAssembly = {
   ],
 };
 
+const DRYWALL_INT: WallAssembly = { label: "División drywall s/pórtico", layers: [{ name: "Muro en drywall 1/2 pulg doble cara", thickness: 0.10 }] };
+
+/** Variante con cerramiento liviano: steel framing + drywall por dentro y por fuera. */
+export const STEEL_DRYWALL_EXT: WallAssembly = {
+  label: "Fachada panel negro mate sobre steel framing (s/pórtico de acero)",
+  layers: [
+    { name: "Panel metálico prepintado negro mate", thickness: 0.005 },
+    { name: "Aislante lana de roca 50mm + montantes C 89mm", thickness: 0.09 },
+    { name: "Tablero yeso 12.7mm", thickness: 0.013 },
+  ],
+};
+
+/** Ensamble de muro según sistema y, en la casa en acero, según el cerramiento elegido. */
+export function wallAssemblyOf(system: StructuralSystem, enclosure?: Enclosure): { ext: WallAssembly; int: WallAssembly } {
+  const base = WALL_ASSEMBLIES[system];
+  if (system === "acero_estructural" && enclosure === "drywall") return { ext: STEEL_DRYWALL_EXT, int: base.int };
+  return base;
+}
+
+/** SKILL 3 · Título F: perfiles del pórtico (predimensionamiento S-00), deck y densidad. */
+export const STEEL = {
+  column: { h: 0.16, b: 0.16, tw: 0.008, tf: 0.012 }, // I 160×160×8×12
+  beam: { h: 0.20, b: 0.10, tw: 0.006, tf: 0.009 },   // I 200×100×6×9
+  brace: { leg: 0.05, t: 0.005 },                    // L 50×50×5
+  plate: 0.22,                                      // placa base
+  deck: { thickness: 0.10 },                        // losa aligerada: deck + concreto 10 cm
+  rho: 7850,                                        // kg/m³
+};
+/** Área (m²) de un perfil I simétrico. */
+export const areaI = (p: { h: number; b: number; tw: number; tf: number }) => 2 * p.b * p.tf + (p.h - 2 * p.tf) * p.tw;
+/** Área (m²) de un perfil L de lados iguales. */
+export const areaL = (p: { leg: number; t: number }) => 2 * p.leg * p.t - p.t * p.t;
+/** Peso lineal (kg/m) de los perfiles del pórtico. */
+export const STEEL_KG_M = {
+  column: areaI(STEEL.column) * STEEL.rho,
+  beam: areaI(STEEL.beam) * STEEL.rho,
+  brace: areaL(STEEL.brace) * STEEL.rho,
+};
+
 export const WALL_ASSEMBLIES: Record<StructuralSystem, { ext: WallAssembly; int: WallAssembly }> = {
   // SKILL 1 (NSR-10 Título E): confinada = mampostería con cadenas y
   // columnas de confinamiento; bahareque encamisado = estructura de madera
@@ -91,18 +130,22 @@ export const WALL_ASSEMBLIES: Record<StructuralSystem, { ext: WallAssembly; int:
       layers: [{ name: "Tablero yeso + perfil C 70 + aislante", thickness: 0.09 }],
     },
   },
-  // TÍTULO F: muro cortina ligero sobre pórtico de acero (panel + lana +
-  // panel — el pórtico es el sistema; la envolvente va aparte).
+  // TÍTULO F · SKILL 3 (casa moderna en acero): el pórtico carga; el cerramiento
+  // va aparte y se ELIGE: bloquelón (mampostería de relleno) o steel framing con
+  // drywall. Fachada negro mate por fuera, blanco por dentro.
   acero_estructural: {
     ext: {
-      label: "Envolvente panel metálico s/pórtico F",
+      label: "Fachada bloquelón e=14cm pintada (s/pórtico de acero)",
       layers: [
-        { name: "Panel metálico prepintado 0.5mm", thickness: 0.005 },
-        { name: "Lana de vidrio 50mm + aire", thickness: 0.055 },
-        { name: "Panel yeso-cemento 10mm", thickness: 0.010 },
+        { name: "Pintura fachada negro mate", thickness: 0.0003 },
+        { name: "Pañete exterior 1:3", thickness: 0.02 },
+        { name: "Bloquelón e=14cm", thickness: 0.14 },
+        { name: "Pañete interior 1:4", thickness: 0.015 },
+        { name: "Estuco interior", thickness: 0.002 },
+        { name: "Pintura vinílica 2 manos", thickness: 0.0003 },
       ],
     },
-    int: { label: "División drywall s/pórtico", layers: [{ name: "Tablero yeso doble 12.7mm", thickness: 0.025 }] },
+    int: DRYWALL_INT,
   },
   madera: {
     ext: {
@@ -164,6 +207,8 @@ export const CONCRETE = {
   beam: { w: 0.30, d: 0.25 },
   slab: { thickness: 0.12 },             // losa maciza; steel framing → losa ligera
   slabLigera: { thickness: 0.10 },
+  /** Casa en acero (Título F): pedestales bajo placa base. */
+  pedestal: { pad: 1.0, thickness: 0.25, height: 0.30 },
   footing: { pad: 1.1, thickness: 0.30, pedestal: 0.30 },
 };
 

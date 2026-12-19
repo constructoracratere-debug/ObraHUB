@@ -12,7 +12,7 @@ import { buildElectricalNetwork } from "@/lib/design/electrical";
 import { planToIfc } from "@/lib/design/ifc";
 import { mat3d, wallMatOf, roofMatOf, furnitureMatOf, type Mat3D } from "@/lib/design/materials3d";
 import { STRUCTURE_LABELS } from "@/lib/design/schema";
-import { MATERIALS, WALL_ASSEMBLIES } from "@/lib/design/materials";
+import { MATERIALS, wallAssemblyOf } from "@/lib/design/materials";
 import { LiveBuildStage } from "./live-build-stage";
 import { renderMaterial, withUvs, buildEnvironment, makeSky, disposeSky, type RenderSky } from "@/lib/design/render-scene";
 import { sunLightFor } from "@/lib/design/textures3d";
@@ -114,7 +114,7 @@ export function IfcLive({
         if (/t[ií]mpano|porche|acento|lateral|antepecho/i.test(name)) return mat3d(wallMatOf(system, "ext"));
         return { label: "Pañete estucado blanco cálido", hex: 0xeae6de, roughness: 0.88, metalness: 0.0 }; // contemporáneo
       }
-      return mat3d(wallMatOf(system, /interior|divisi/i.test(name) ? "int" : "ext"));
+      return mat3d(wallMatOf(system, /interior|divisi/i.test(name) ? "int" : "ext", plan.structure?.enclosure));
     }
     // Cerchas y cumbrera metálicas de cubierta = ACERO
     if (tId === IFCBEAM && /cercha|cumbrera|par|metálic/i.test(name)) return mat3d(MATERIALS.acero);
@@ -325,7 +325,7 @@ export function IfcLive({
   const buildCapas = (): THREE.Group => {
     const g = new THREE.Group();
     const system = plan.structure?.system ?? "concreto";
-    const asm = WALL_ASSEMBLIES[system as keyof typeof WALL_ASSEMBLIES] ?? WALL_ASSEMBLIES.concreto;
+    const asm = wallAssemblyOf(system, plan.structure?.enclosure);
     const HL = 2.6; // largo de la muestra de muro
     // Capas explotadas a lo largo de X: espesor VISUAL mínimo 0.09, real en
     // la etiqueta (cm). Orden: exterior → interior.

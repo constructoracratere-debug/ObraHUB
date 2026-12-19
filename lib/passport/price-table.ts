@@ -37,6 +37,8 @@ export const PRICE_SYNONYMS: Record<string, string[]> = {
   "Conduit": ["conduit", "tubería conduit", "tuberia conduit", "canalización", "canalizacion"],
   "Teja": ["teja", "fibrocemento", "fibra de cemento", "lámina", "lamina asphaltica", "teja de barro"],
   "Madera cercha": ["cercha", "lata de madera", "madera pino", "par", " alfarda "],
+  "Panel metálico": ["panel metálico", "panel metalico", "panel prepintado"],
+  "Aislante": ["aislante", "lana de roca", "lana de vidrio"],
 };
 
 /** Unidad de medida de cada material (los insumos se cotizan en una sola unidad). */
@@ -46,6 +48,7 @@ export const UNIT_OF: Record<string, string> = {
   Impermeabilización: "m2", "Mortero de nivelación": "m3", Puerta: "und", Ventana: "m2",
   Cerámica: "m2", "Acabado piso": "m2", "Tubería PVC presión": "ml", "Tubería PVC sanitario": "ml",
   "Cable THHN": "ml", Conduit: "ml", Teja: "m2", "Madera cercha": "m2",
+  "Panel metálico": "m2", "Aislante": "m2",
 };
 
 /** Valores BASE — REFERENCIA, sin fuente verificada. Se reemplazan por una
@@ -72,6 +75,8 @@ const BASE_PRICES: Record<string, PriceLine> = {
   "Cable THHN": { cop: 4200, unit: "ml", source: "Referencia (sin fuente verificada)", updated: "—", verified: false },
   "Conduit": { cop: 3100, unit: "ml", source: "Referencia (sin fuente verificada)", updated: "—", verified: false },
   "Teja": { cop: 19500, unit: "m2", source: "Referencia (sin fuente verificada)", updated: "—", verified: false },
+  "Panel metálico": { cop: 95000, unit: "m2", source: "Referencia (sin fuente verificada)", updated: "—", verified: false },
+  "Aislante": { cop: 22000, unit: "m2", source: "Referencia (sin fuente verificada)", updated: "—", verified: false },
   "Madera cercha": { cop: 21500, unit: "m2", source: "Referencia (sin fuente verificada)", updated: "—", verified: false },
 };
 

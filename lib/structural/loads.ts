@@ -32,20 +32,26 @@ export function deadLoads(plan: FloorPlan): { lines: LoadLine[]; totalKgf: numbe
   const lines: LoadLine[] = [];
   // Losa: 12 cm concreto (o 10 ligera) + acabado piso 50 kgf/m2 + pañetes.
   const esLigera = plan.structure?.system === "acero_liviano";
-  const hLosa = esLigera ? 0.1 : 0.12;
-  const qLosa = hLosa * (esLigera ? UNIT_W.losaLigera : UNIT_W.concreto);
+  // Skill 3 (Título F): losa aligerada sobre deck = 10 cm de concreto + la lámina del deck.
+  const esAcero = plan.structure?.system === "acero_estructural";
+  const hLosa = esLigera || esAcero ? 0.1 : 0.12;
+  const qLosa = hLosa * (esLigera ? UNIT_W.losaLigera : UNIT_W.concreto) + (esAcero ? 15 : 0);
   const qAcabado = 50; // enchape+afinado tipico
   const qPliker = 30; // cielo + instalaciones colgantes
   const qTecho = esLigera ? 25 : 0;
   const qTotal = qLosa + qAcabado + qPliker + qTecho;
-  lines.push({ item: `Losa e=${hLosa * 100} cm (${esLigera ? "ligera" : "concreto 2400"})`, value: r2(qLosa), unit: "kgf/m2", ref: "NSR-10 A.9.1 + Plazola" });
+  lines.push({ item: `Losa e=${hLosa * 100} cm (${esAcero ? "aligerada sobre deck" : esLigera ? "ligera" : "concreto 2400"})`, value: r2(qLosa), unit: "kgf/m2", ref: "NSR-10 A.9.1 + Plazola" });
   lines.push({ item: "Acabados (enchape + afinado)", value: qAcabado, unit: "kgf/m2", ref: "Plazola acabados tipicos" });
   lines.push({ item: "Cielo rasos + instalaciones", value: qPliker, unit: "kgf/m2", ref: "practica" });
   if (qTecho) lines.push({ item: "Cubierta teja fibrocemento", value: qTecho, unit: "kgf/m2", ref: "fabricante" });
   // Muros por m2 de piso: perimetro x altura x espesor x 1800 con vanos 0.8.
   const perim = 2 * (W + D);
-  const qMuros = (perim / area) * plan.floorToFloor * 0.12 * UNIT_W.mamposteria * (1 - 0.18);
-  lines.push({ item: "Mamposteria perimetral (aligerada por vanos)", value: r2(qMuros), unit: "kgf/m2", ref: "NSR-10 A.9.1 mamposteria 1800" });
+  // Skill 3: el cerramiento manda — bloquelón e=14 (mampostería 1800) o steel framing + drywall e=11 (≈900)
+  const cerramiento = plan.structure?.enclosure ?? "drywall";
+  const eMuro = esAcero ? (cerramiento === "bloquelon" ? 0.14 : 0.11) : 0.12;
+  const gammaMuro = esAcero && cerramiento === "drywall" ? 900 : UNIT_W.mamposteria;
+  const qMuros = (perim / area) * plan.floorToFloor * eMuro * gammaMuro * (1 - 0.18);
+  lines.push({ item: esAcero ? `Cerramiento perimetral en ${cerramiento} e=${eMuro * 100} cm (aligerado por vanos)` : "Mamposteria perimetral (aligerada por vanos)", value: r2(qMuros), unit: "kgf/m2", ref: esAcero && cerramiento === "drywall" ? "fabricante steel framing" : "NSR-10 A.9.1 mamposteria 1800" });
   const wPerM2 = r2(qTotal + qMuros);
   lines.push({ item: "TOTAL carga muerta por nivel", value: wPerM2, unit: "kgf/m2", ref: "sumatoria" });
   return { lines, totalKgf: r2(wPerM2 * area * levels), wPerM2 };

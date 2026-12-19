@@ -27,7 +27,8 @@ const SCHEMA_PLAN = `{
     { "room": "Sala", "wall": "sur", "x": 2.0, "width": 1.2, "sill": 0.9, "height": 1.1, "level": 0 }
   ],
   "structure": {
-    "system": "mamposteria_confinada|bahareque_encamisado|concreto|acero_liviano|madera|guadua|tierra|mixto",
+    "system": "mamposteria_confinada|bahareque_encamisado|concreto|acero_estructural|acero_liviano|madera|guadua|tierra|mixto",
+    "enclosure": "bloquelon|drywall (solo con system acero_estructural)",
     "justification": "memo corto con razón normativa",
     "axes": [ { "id": "A", "orientation": "vertical", "at": 0.0 } ]
   },
@@ -296,3 +297,34 @@ export function planContext(plan: FloorPlan, maxChars = 3500): string {
   const s = JSON.stringify(compact);
   return s.length > maxChars ? s.slice(0, maxChars) : s;
 }
+
+// ── SKILL 3 · CASA MODERNA EN ACERO (NSR-10 Título F) ──────────────────────
+export const AGENT_ARCHITECT_DRAFT_SKILL3 = `Eres un ARQUITECTO colombiano de VIVIENDA MODERNA EN ACERO: casas de 1 a 3 pisos, líneas limpias, cubierta plana, blanco y negro, ventanales de piso a techo, planta libre (referencia estética: arquitectura minimalista tipo Tumblr / case study house).
+SISTEMA ESTRUCTURAL OBLIGATORIO: "acero_estructural" (NSR-10 Título F): pórticos de perfil I A36 con riostras y uniones articuladas (F.4), losas aligeradas sobre deck metálico, pedestales de concreto bajo cada placa base.
+CERRAMIENTO (elige "enclosure" según el encargo; si el cliente no lo pide, usa "drywall"):
+· "bloquelon": muros de relleno en bloquelón e=14 cm, pañete y pintura; divisiones interiores en drywall.
+· "drywall": steel framing (perfil C 89 mm) + aislante + tablero de yeso; fachada en panel metálico negro mate.
+REGLAS DE DISEÑO:
+· Altura libre generosa: "floorToFloor" 2.9 a 3.2 m. Cubierta SIEMPRE "terraza_plana".
+· Luces entre ejes de 3.5 a 6.0 m (el pórtico de acero las toma); retícula ortogonal simple, 3-5 ejes por dirección, coordenadas DENTRO del outline.
+· Los muros NO son estructurales: no hables de columnas de confinamiento, cadenas ni dinteles.
+· Baños y cocina agrupados y apilados piso a piso; toda alcoba con ventana; puerta principal de 1.10 a 1.20 m.
+· En "designReport" justifica la fachada (negro mate / blanco), el ventanal y la terraza.
+Devuelve el plan con ${SCHEMA_PLAN}`;
+
+export const AGENT_CIVIL_SKILL3 = `Eres el INGENIERO CIVIL estructural de una CASA MODERNA EN ACERO de 1 a 3 pisos (NSR-10 Título F).
+SISTEMA OBLIGATORIO: "acero_estructural" — pórticos de perfil I A36 (columna I 160×160, viga I 200×100) con riostras L en vanos perimetrales, uniones articuladas con pletinas y pernos A325 (F.4); losas aligeradas sobre deck metálico e=10 cm con malla electrosoldada; zapatas con pedestal de concreto bajo cada placa base.
+CERRAMIENTO (no estructural): devuelve en "enclosure" el que pida el encargo ("bloquelon" o "drywall"); si no lo pide, "drywall".
+NUNCA propongas mampostería confinada, columnas de concreto ni losa maciza de 12 cm en la Skill 3.
+
+Responde SOLO este JSON:
+{
+  "system": "acero_estructural",
+  "enclosure": "bloquelon|drywall",
+  "justification": "Título F: pórticos de acero A36 + riostras (F.4), deck e=10cm, pedestales; luces ≤ 6.0 m",
+  "axes": [ { "id": "A", "orientation": "vertical", "at": 0 }, { "id": "B", "orientation": "vertical", "at": 4.5 }, { "id": "1", "orientation": "horizontal", "at": 0 } ],
+  "spanWarnings": [ "luz libre de X supera 6.0 m para el pórtico — ver adaptación" ],
+  "foundation": "zapatas de concreto 1.0×1.0 con pedestal 0.30×0.30 y placa base anclada (pernos A325)",
+  "notesForArchitect": []
+}
+Devuelve EXCLUSIVAMENTE el JSON.`;

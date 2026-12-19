@@ -15,7 +15,7 @@
 
 import type { FloorPlan, Room } from "./schema";
 import { balconySpot } from "./schema";
-import { WALL_ASSEMBLIES, CONCRETE, MEP_BLOCKS, MATERIALS } from "./materials";
+import { WALL_ASSEMBLIES, wallAssemblyOf, CONCRETE, STEEL, MEP_BLOCKS, MATERIALS } from "./materials";
 import { mat3d, wallMatOf, roofMatOf, furnitureMatOf } from "./materials3d";
 import { furniture3D } from "./symbols";
 import { structureOf, chainPerimeter } from "./geometry";
@@ -64,6 +64,7 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
   const fft = plan.floorToFloor;
   const { width: W, depth: D } = plan.outline;
   const system = plan.structure?.system ?? "concreto";
+  const enclosure = plan.structure?.enclosure;
   const asm = WALL_ASSEMBLIES[system] ?? WALL_ASSEMBLIES.concreto;
 
   // ── Header + contexto ─────────────────────────────────────────────────────
@@ -193,12 +194,13 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
   };
   const CO2_CONCRETO = 305, CO2_ACERO = 1.9; // kgCO2e — EPD LATAM (KB passport)
 
-  const extSet = layerSet(asm.ext.label, asm.ext.layers);
+  const extAsm = wallAssemblyOf(system, enclosure).ext; // Skill 3: la fachada sigue el cerramiento elegido
+  const extSet = layerSet(extAsm.label, extAsm.layers);
   const intSet = layerSet(asm.int.label, asm.int.layers);
   // Material DOMINANTE a la vista por cara (Título E) — alimenta el color
   // del IFC (styled) y del visor vivo.
-  const wallMatExtName = wallMatOf(system, "ext");
-  const wallMatIntName = wallMatOf(system, "int");
+  const wallMatExtName = wallMatOf(system, "ext", enclosure);
+  const wallMatIntName = wallMatOf(system, "int", enclosure);
   const relAssoc = (product: number, matOrSet: number, tag: string, isSet = false) =>
     ent(`RA:${tag}:${product}:${matOrSet}`, (n) =>
       isSet
@@ -1144,7 +1146,8 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
       }
     }
     // Losa de pisotecho (encima del nivel) — entrepiso o sistemas no cerchados.
-    const slabT = system === "acero_liviano" ? CONCRETE.slabLigera.thickness : CONCRETE.slab.thickness;
+    // Skill 3 (Título F): losa aligerada sobre deck, e=10 cm
+    const slabT = steelFrame ? STEEL.deck.thickness : system === "acero_liviano" ? CONCRETE.slabLigera.thickness : CONCRETE.slab.thickness;
     if (esCubierta) {
       // sin losa plana en la corona: la cubierta cerchada la reemplaza
     } else {
@@ -1152,7 +1155,7 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
     const vol = isFlatTerrace ? 0.45 : 0; // voladizo modernista de 0.45 m en terraza plana
     const slabSolid = solidBox(W / 2, D / 2, fft, W + 2 * vol, D + 2 * vol, slabT, "x");
     // La losa del ÚLTIMO nivel en terraza plana lleva concreto arquitectónico impermeabilizado.
-    styled(slabSolid, isFlatTerrace ? MATERIALS.concreto : lvl === levels - 1 ? roofMatOf(system) : slabT === 0.1 ? "Losa ligera steel deck" : MATERIALS.losa);
+    styled(slabSolid, isFlatTerrace ? MATERIALS.concreto : steelFrame ? "Losa aligerada steel deck" : lvl === levels - 1 ? roofMatOf(system) : slabT === 0.1 ? "Losa ligera steel deck" : MATERIALS.losa);
     const slabPrd = shapeRep(slabSolid, `SL${z0}`);
     const slabPl = ent(`SLPL:${z0}`, (n) => `#${n}= IFCLOCALPLACEMENT(#${storeyPlace},#${axisZ});`);
     // 🌧️ Drenaje de la losa del último nivel: una losa plana sin desagüe se
@@ -1254,8 +1257,8 @@ export function planToIfc(plan: FloorPlan, opts: { includeFoundations?: boolean 
       }
     }
     const slab = id();
-    lines.push(`#${slab}= IFCSLAB('${guid(`SL${lvl}`)}',#${owner},'Losa N${lvl + 1} — ${slabT === 0.1 ? "ligera e=10cm" : "concreto e=12cm"}',$,$,#${slabPl},#${slabPrd},$,.FLOOR.);`);
-    relAssoc(slab, material(slabT === 0.1 ? "Losa ligera steel deck" : MATERIALS.losa), `SLM${lvl}`);
+    lines.push(`#${slab}= IFCSLAB('${guid(`SL${lvl}`)}',#${owner},'Losa N${lvl + 1} — ${steelFrame ? "aligerada sobre deck e=10cm" : slabT === 0.1 ? "ligera e=10cm" : "concreto e=12cm"}',$,$,#${slabPl},#${slabPrd},$,.FLOOR.);`);
+    relAssoc(slab, material(steelFrame ? "Losa aligerada steel deck" : slabT === 0.1 ? "Losa ligera steel deck" : MATERIALS.losa), `SLM${lvl}`);
     const slabVol = W * D * slabT;
     pset(slab, "Pset_ObraHub_5D6D", [["Fase", "Estructura"], ["Codigo", "S-LOSA"], ["CO2e_kg", Math.round(slabVol * CO2_CONCRETO + slabVol * 100 * CO2_ACERO)], ["Fuente_CO2", "EPD LATAM · acero 100 kg/m3"]], `P5SL:${lvl}`);
     qto(slab, [["A", "Área losa", W * D], ["V", "Concreto m3", slabVol], ["W", "Acero kg", slabVol * 100]], `Q5SL:${lvl}`);
